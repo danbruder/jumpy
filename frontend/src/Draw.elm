@@ -1096,7 +1096,7 @@ pip p =
         bubble =
             case p.emote of
                 Just ( e, age ) ->
-                    [ Svg.text_ [ A.x (f cx), A.y (f (by - 0.8 - age * 0.35)), A.textAnchor "middle", A.class "emote", A.opacity (f (clamp 0 1 (2 - age))) ] [ Svg.text e ] ]
+                    [ Svg.text_ [ A.x (f cx), A.y (f (by - 1.15 - age * 0.35)), A.textAnchor "middle", A.class "emote", A.opacity (f (clamp 0 1 (2 - age))) ] [ Svg.text e ] ]
 
                 Nothing ->
                     []
@@ -1144,7 +1144,7 @@ skinColors p =
 -}
 skinPreview : String -> Int -> Svg msg
 skinPreview skin color =
-    Svg.svg [ A.viewBox "0 -1.05 1 1", A.class "preview" ]
+    Svg.svg [ A.viewBox "-0.1 -0.3 1.2 1.1", A.class "preview" ]
         [ pip { x = 0, y = 0, lift = 0, facing = 2, color = color, name = Nothing, dead = Nothing, skin = skin, collar = False, emote = Nothing } ]
 
 

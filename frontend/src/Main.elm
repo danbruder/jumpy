@@ -1936,7 +1936,7 @@ soloHud model =
                     div [ class "tip" ]
                         [ text
                             (if model.page == Daily then
-                                "Daily challenge: everyone gets this road today. Hop to start"
+                                "Today's road · hop to start"
 
                              else
                                 "Hop to start"
