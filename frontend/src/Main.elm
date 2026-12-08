@@ -1153,6 +1153,11 @@ frame now model0 =
             ( updated
             , Cmd.batch
                 [ cmd
+                , if run2.me.dead == Nothing && not run2.watching && trainComing run run2 then
+                    sound "ding"
+
+                  else
+                    Cmd.none
                 , if gained > 0 then
                     wallet updated
 
@@ -1179,6 +1184,21 @@ frame now model0 =
 wallet : Model -> Cmd Msg
 wallet model =
     saveWallet { coins = model.coins, owned = model.owned, skin = model.skin }
+
+
+{-| A crossing near you just started flashing: a train is on its way.
+-}
+trainComing : Run -> Run -> Bool
+trainComing before after =
+    List.range (after.me.y - 1) (after.me.y + 5)
+        |> List.any
+            (\y ->
+                let
+                    r =
+                        World.row y after.world
+                in
+                r.kind == World.Rail && World.trainWarning r after.lastT && not (World.trainWarning r before.lastT)
+            )
 
 
 step : Model -> Float -> Run -> ( Run, Cmd Msg )

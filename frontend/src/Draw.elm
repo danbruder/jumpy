@@ -100,6 +100,7 @@ scene s =
         , g [] (List.map (\y -> water s.t (rowOf y)) ys)
         , g [] (List.concatMap (\y -> layer s.t s.taken (rowOf y) (pipsIn y) (fxIn y)) ys)
         , edges top s.height
+        , g [] (List.map (\y -> crossings s (rowOf y)) ys)
         , case s.fog of
             Just fy ->
                 fog s.t fy s.left s.width (top + s.height)
@@ -418,8 +419,7 @@ layer t taken r pips fx =
                     List.map (\m -> floater zone (World.city r.y) (r.dir > 0) t (World.moverX r t m) y m) r.movers
 
                 Rail ->
-                    [ signal y (World.trainWarning r t) t
-                    , case World.trainX r t of
+                    [ case World.trainX r t of
                         Just x ->
                             train x y r.dir
 
@@ -1105,17 +1105,91 @@ log x y m =
         ]
 
 
-signal : Float -> Bool -> Float -> Svg msg
-signal y warn t =
+{-| Railway crossing signals at both sides of the screen beside every
+track: a crossbuck over two red lamps that flash in turn while a train is
+on its way.
+-}
+crossings : Scene -> Row -> Svg msg
+crossings s r =
+    if r.kind /= Rail then
+        g [] []
+
+    else
+        let
+            y =
+                toFloat -r.y
+
+            warn =
+                World.trainWarning r s.t
+
+            leftX =
+                max (s.left + 0.08) -0.95
+
+            rightX =
+                min (s.left + s.width - 0.72) (toFloat World.cols + 0.3)
+        in
+        g [] [ crossing leftX y warn s.t, crossing rightX y warn s.t ]
+
+
+crossing : Float -> Float -> Bool -> Float -> Svg msg
+crossing x y warn t =
     let
-        on =
-            warn && modBy 2 (floor (t * 5)) == 0
+        cx =
+            x + 0.32
+
+        foot =
+            y + 0.2
+
+        top =
+            foot - 1.55
+
+        flip =
+            modBy 2 (floor (t * 3)) == 0
+
+        lamp lx on =
+            g []
+                ((if on then
+                    [ circle [ A.cx (f lx), A.cy (f (top + 0.74)), A.r "0.24", A.fill "rgba(255,70,50,0.35)" ] [] ]
+
+                  else
+                    []
+                 )
+                    ++ [ circle [ A.cx (f lx), A.cy (f (top + 0.74)), A.r "0.12", A.fill "#1d1f26" ] []
+                       , circle
+                            [ A.cx (f lx)
+                            , A.cy (f (top + 0.74))
+                            , A.r "0.085"
+                            , A.fill
+                                (if on then
+                                    "#ff3b30"
+
+                                 else
+                                    "#5a2a2a"
+                                )
+                            ]
+                            []
+                       , Svg.path [ A.d ("M" ++ f (lx - 0.13) ++ " " ++ f (top + 0.68) ++ " q0.13 -0.16 0.26 0"), A.stroke "#1d1f26", A.strokeWidth "0.05", A.fill "none", A.strokeLinecap "round" ] []
+                       ]
+                )
+
+        arm deg =
+            g [ A.transform ("rotate(" ++ String.fromInt deg ++ " " ++ f cx ++ " " ++ f (top + 0.22) ++ ")") ]
+                [ rect [ A.x (f (cx - 0.38)), A.y (f (top + 0.15)), A.width "0.76", A.height "0.14", A.rx "0.03", A.fill "#d63a2f" ] []
+                , rect [ A.x (f (cx - 0.35)), A.y (f (top + 0.175)), A.width "0.7", A.height "0.09", A.rx "0.02", A.fill "#ffffff" ] []
+                ]
     in
-    g []
-        [ rect [ A.x "-0.62", A.y (f (y - 0.55)), A.width "0.1", A.height "1.2", A.fill "#596070" ] []
-        , rect [ A.x "-0.8", A.y (f (y - 0.7)), A.width "0.46", A.height "0.3", A.rx "0.1", A.fill "#2f3440" ] []
-        , circle [ A.cx "-0.68", A.cy (f (y - 0.55)), A.r "0.09", A.fill (if on then "#ff4d4d" else "#6b3a3a") ] []
-        , circle [ A.cx "-0.46", A.cy (f (y - 0.55)), A.r "0.09", A.fill (if warn && not on then "#ff4d4d" else "#6b3a3a") ] []
+    g [ A.class "crossing" ]
+        [ ellipse [ A.cx (f (cx + 0.05)), A.cy (f foot), A.rx "0.22", A.ry "0.07", A.fill "rgba(20,25,40,0.25)" ] []
+        , rect [ A.x (f (cx - 0.045)), A.y (f (top + 0.1)), A.width "0.09", A.height (f (foot - top - 0.1)), A.rx "0.03", A.fill "#e6e9ef" ] []
+        , rect [ A.x (f (cx - 0.045)), A.y (f (foot - 0.45)), A.width "0.09", A.height "0.12", A.fill "#2b2f3a" ] []
+        , rect [ A.x (f (cx - 0.045)), A.y (f (foot - 0.25)), A.width "0.09", A.height "0.12", A.fill "#2b2f3a" ] []
+        , rect [ A.x (f (cx - 0.12)), A.y (f (foot - 0.06)), A.width "0.24", A.height "0.08", A.rx "0.03", A.fill "#8a8f9c" ] []
+        , arm 32
+        , arm -32
+        , rect [ A.x (f (cx - 0.33)), A.y (f (top + 0.7)), A.width "0.66", A.height "0.08", A.rx "0.03", A.fill "#2b2f3a" ] []
+        , lamp (cx - 0.22) (warn && flip)
+        , lamp (cx + 0.22) (warn && not flip)
+        , circle [ A.cx (f cx), A.cy (f (top + 0.22)), A.r "0.05", A.fill "#2b2f3a" ] []
         ]
 
 
