@@ -240,7 +240,7 @@ pavement r y =
                 x =
                     toFloat c + 0.2 + toFloat (modBy 50 h) / 100
             in
-            if modBy 11 h == 0 && not (List.member c r.trees) then
+            if modBy 70 h == 0 && not (List.member c r.trees) then
                 Just
                     (g []
                         [ rect [ A.x (f x), A.y (f (y + 0.46)), A.width "0.14", A.height "0.24", A.rx "0.04", A.fill "#e0533f" ] []
