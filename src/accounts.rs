@@ -1,8 +1,8 @@
 //! Claimed names and friends.
 //!
 //! Anyone can play as a guest under any name that isn't claimed. Claiming a
-//! name takes a password (no email); the page is shown a recovery code once,
-//! which can set a new password later. A claimed name is the only kind that
+//! name takes a password. There's no email and no recovery: the page tells
+//! people to remember it. A claimed name is the only kind that
 //! goes on the leaderboards, and it carries the player's coins and hoppers
 //! from device to device.
 //!
@@ -54,16 +54,6 @@ fn verify(secret: &str, stored: &str) -> bool {
     PasswordHash::new(stored).is_ok_and(|h| Argon2::default().verify_password(secret.as_bytes(), &h).is_ok())
 }
 
-/// A recovery code as people type it: dashes and spaces don't matter.
-fn fold_code(code: &str) -> String {
-    code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase()
-}
-
-fn new_recovery() -> String {
-    let t = token(12);
-    format!("{}-{}-{}", &t[..4], &t[4..8], &t[8..])
-}
-
 fn check_password(p: &str) -> Result<()> {
     let n = p.chars().count();
     if n < MIN_PASSWORD {
@@ -98,9 +88,8 @@ pub struct Wallet<'a> {
     pub skin: &'a str,
 }
 
-/// Claim a name. Returns the session token and the recovery code (shown
-/// once, never again).
-pub fn claim(conn: &Connection, name: &str, password: &str, wallet: Wallet) -> Result<(Account, String, String)> {
+/// Claim a name. Returns the account and a session token.
+pub fn claim(conn: &Connection, name: &str, password: &str, wallet: Wallet) -> Result<(Account, String)> {
     let shown = clean_name(name);
     if shown.is_empty() || key_of(&shown) != key_of(name) {
         return Err(oops("Pick another name to claim."));
@@ -110,18 +99,17 @@ pub fn claim(conn: &Connection, name: &str, password: &str, wallet: Wallet) -> R
         return Err(oops(format!("“{shown}” is already claimed.")));
     }
     let key = key_of(&shown);
-    let recovery = new_recovery();
     let owned = clean_owned(wallet.owned);
     let skin = if owned.iter().any(|o| o == wallet.skin) || wallet.skin == "pip" { wallet.skin } else { "pip" };
     conn.execute(
         "INSERT INTO accounts (key, name, pass_hash, recovery_hash, coins, owned, skin, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![key, shown, hash(password)?, hash(&fold_code(&recovery))?, wallet.coins.clamp(0, MAX_COINS), serde_json::to_string(&owned)?, skin, now()],
+        params![key, shown, hash(password)?, "", wallet.coins.clamp(0, MAX_COINS), serde_json::to_string(&owned)?, skin, now()],
     )?;
     // Runs played under this name before anyone claimed it come along.
     conn.execute("UPDATE scores SET account = ?1 WHERE account IS NULL AND lower(trim(name)) = ?1", [&key])?;
     let token = start_session(conn, &key)?;
     let account = by_key(conn, &key)?.ok_or_else(|| anyhow::anyhow!("account vanished"))?;
-    Ok((account, token, recovery))
+    Ok((account, token))
 }
 
 const WRONG: &str = "That name and password don't match.";
@@ -135,24 +123,6 @@ pub fn login(conn: &Connection, name: &str, password: &str) -> Result<(Account, 
             Ok((by_key(conn, &key)?.ok_or_else(|| oops(WRONG))?, token))
         }
         _ => Err(oops(WRONG)),
-    }
-}
-
-/// Set a new password with the recovery code. Signs out everywhere else, and
-/// gives a fresh recovery code (the old one is used up).
-pub fn recover(conn: &Connection, name: &str, code: &str, password: &str) -> Result<(Account, String, String)> {
-    check_password(password)?;
-    let key = key_of(name);
-    let stored: Option<String> = conn.query_row("SELECT recovery_hash FROM accounts WHERE key = ?1", [&key], |r| r.get(0)).optional()?;
-    match stored {
-        Some(h) if verify(&fold_code(code), &h) => {
-            let recovery = new_recovery();
-            conn.execute("UPDATE accounts SET pass_hash = ?2, recovery_hash = ?3 WHERE key = ?1", params![key, hash(password)?, hash(&fold_code(&recovery))?])?;
-            conn.execute("DELETE FROM sessions WHERE key = ?1", [&key])?;
-            let token = start_session(conn, &key)?;
-            Ok((by_key(conn, &key)?.ok_or_else(|| oops(WRONG))?, token, recovery))
-        }
-        _ => Err(oops("That name and recovery code don't match.")),
     }
 }
 
@@ -275,11 +245,11 @@ mod tests {
     }
 
     #[test]
-    fn claim_login_recover() {
+    fn claim_and_login() {
         let db = crate::db::Db::temp();
         let w = db.write();
         assert!(claim(&w, "Dan", "short", wallet()).is_err(), "password too short");
-        let (acc, token, code) = claim(&w, "  Dan ", "hopper123", wallet()).unwrap();
+        let (acc, token) = claim(&w, "  Dan ", "hopper123", wallet()).unwrap();
         assert_eq!(acc.name, "Dan");
         assert_eq!(acc.coins, 50);
         assert!(claimed(&w, "DAN").unwrap());
@@ -288,13 +258,6 @@ mod tests {
         assert!(login(&w, "dan", "wrongpass").is_err());
         let (_, t2) = login(&w, "DAN", "hopper123").unwrap();
         assert!(by_token(&w, &t2).unwrap().is_some());
-        assert!(recover(&w, "dan", "nope-nope-nope", "newpass1").is_err());
-        let (_, t3, code2) = recover(&w, "dan", &code.to_uppercase().replace('-', " "), "newpass1").unwrap();
-        assert!(by_token(&w, &token).unwrap().is_none(), "old sessions end");
-        assert!(by_token(&w, &t3).unwrap().is_some());
-        assert!(recover(&w, "dan", &code, "again123").is_err(), "codes are single use");
-        assert!(recover(&w, "dan", &code2, "again123").is_ok());
-        assert!(login(&w, "dan", "again123").is_ok());
         // Rude names can't be claimed.
         assert!(claim(&w, "poopface shit", "hopper123", wallet()).is_err());
     }

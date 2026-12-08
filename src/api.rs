@@ -53,13 +53,6 @@ struct LoginIn {
 }
 
 #[derive(Deserialize)]
-struct RecoverIn {
-    name: String,
-    code: String,
-    password: String,
-}
-
-#[derive(Deserialize)]
 struct SaveWalletIn {
     #[serde(default)]
     token: String,
@@ -139,18 +132,13 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
         // ---- Claimed names.
         "claim" => {
             let b: ClaimIn = parse(body)?;
-            let (acc, token, recovery) = accounts::claim(&app.db.write(), &b.name, &b.password, wallet(&b.wallet))?;
-            Ok(json!({"token": token, "recovery": recovery, "account": acc.json()}))
+            let (acc, token) = accounts::claim(&app.db.write(), &b.name, &b.password, wallet(&b.wallet))?;
+            Ok(json!({"token": token, "account": acc.json()}))
         }
         "login" => {
             let b: LoginIn = parse(body)?;
             let (acc, token) = accounts::login(&app.db.write(), &b.name, &b.password)?;
             Ok(json!({"token": token, "account": acc.json()}))
-        }
-        "recover" => {
-            let b: RecoverIn = parse(body)?;
-            let (acc, token, recovery) = accounts::recover(&app.db.write(), &b.name, &b.code, &b.password)?;
-            Ok(json!({"token": token, "recovery": recovery, "account": acc.json()}))
         }
         "logout" => {
             let b: TokenIn = parse(body)?;

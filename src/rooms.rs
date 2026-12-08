@@ -497,7 +497,7 @@ mod tests {
     fn signed_in_names_knocks_and_guests() {
         let hub = Hub::new(Db::temp());
         let w = crate::accounts::Wallet { coins: 0, owned: &[], skin: "pip" };
-        let (_, token, _) = crate::accounts::claim(&hub.db.write(), "Ann", "hopper123", w).unwrap();
+        let (_, token) = crate::accounts::claim(&hub.db.write(), "Ann", "hopper123", w).unwrap();
         let room = hub.room("knock1").unwrap();
         hub.act(&room, "a", Action::Join { pid: "a".into(), name: "whatever".into(), skin: None, token: Some(token) }).unwrap();
         hub.act(&room, "g", Action::Join { pid: "g".into(), name: "ann".into(), skin: None, token: None }).unwrap();

@@ -214,8 +214,7 @@ type alias Score =
 type Panel
     = ClaimP
     | LoginP
-    | RecoverP
-    | RecoveryP String
+    | RememberP
     | FriendsP
 
 
@@ -582,9 +581,8 @@ type Msg
     | ClosePanel
     | FormName String
     | FormPass String
-    | FormCode String
     | SubmitForm
-    | GotAuth Panel (Result String { token : String, recovery : String, account : Account })
+    | GotAuth Panel (Result String { token : String, account : Account })
     | GotMe (Result String Account)
     | LogOut
     | FriendDraft String
@@ -599,7 +597,6 @@ type Msg
     | KnockStatus (Result String String)
     | CancelKnock
     | Admit String Bool
-    | CopyRecovery String
     | CloseShop
     | Wear String
     | Buy String Int
@@ -866,9 +863,6 @@ update msg model =
         FormPass v ->
             ( { model | form = setFormPass v model.form }, Cmd.none )
 
-        FormCode v ->
-            ( { model | form = setFormCode v model.form }, Cmd.none )
-
         SubmitForm ->
             case model.panel of
                 Just panel ->
@@ -877,9 +871,8 @@ update msg model =
                             model.form
 
                         auth =
-                            D.map3 (\t r a -> { token = t, recovery = r, account = a })
+                            D.map2 (\t a -> { token = t, account = a })
                                 (D.field "token" D.string)
-                                (D.oneOf [ D.field "recovery" D.string, D.succeed "" ])
                                 (D.field "account" accountDecoder)
 
                         fields =
@@ -897,9 +890,6 @@ update msg model =
 
                                 LoginP ->
                                     Just ( "login", [ ( "name", JE.string fm.name ), ( "password", JE.string fm.pass ) ] )
-
-                                RecoverP ->
-                                    Just ( "recover", [ ( "name", JE.string fm.name ), ( "code", JE.string fm.code ), ( "password", JE.string fm.pass ) ] )
 
                                 _ ->
                                     Nothing
@@ -936,8 +926,8 @@ update msg model =
                         , owned = unique (model.owned ++ acc.owned)
                         , skin = acc.skin
                         , panel =
-                            if r.recovery /= "" then
-                                Just (RecoveryP r.recovery)
+                            if panel == ClaimP then
+                                Just RememberP
 
                             else
                                 Nothing
@@ -1041,9 +1031,6 @@ update msg model =
 
         CancelKnock ->
             ( { model | knock = Nothing }, Cmd.none )
-
-        CopyRecovery code ->
-            ( model, copyText code )
 
         Admit who ok ->
             ( model, wsSend (JE.object [ ( "type", JE.string "admit" ), ( "name", JE.string who ), ( "ok", JE.bool ok ) ]) )
@@ -1556,11 +1543,6 @@ setFormName v fm =
 setFormPass : String -> Form -> Form
 setFormPass v fm =
     { fm | pass = String.left 128 v, error = Nothing }
-
-
-setFormCode : String -> Form -> Form
-setFormCode v fm =
-    { fm | code = String.left 20 v, error = Nothing }
 
 
 {-| POST to /rpc/{method}; a 400's message comes back as the error.
@@ -2093,7 +2075,7 @@ panelView panel model =
     case panel of
         ClaimP ->
             sheet "Claim your name"
-                [ p [ class "muted" ] [ text "Pick a password and the name is yours: nobody else can play as it. Your coins and hoppers come with you, and you'll show up on the leaderboards." ]
+                [ p [ class "muted" ] [ text "Pick a password and the name is yours: nobody else can play as it. Your coins and hoppers come with you, and you'll show up on the leaderboards. There's no email, so a forgotten password can't be reset." ]
                 , authForm
                     [ nameField
                     , passField "Password (6 or more characters)" True
@@ -2112,30 +2094,19 @@ panelView panel model =
                     , submit "Log in"
                     ]
                 , p [ class "sheet-foot" ]
-                    [ button [ class "link", E.onClick (OpenPanel RecoverP) ] [ text "Forgot your password?" ]
-                    , text " · "
+                    [ text "Not claimed yet? "
                     , button [ class "link", E.onClick (OpenPanel ClaimP) ] [ text "Claim a name" ]
                     ]
                 ]
 
-        RecoverP ->
-            sheet "New password"
-                [ p [ class "muted" ] [ text "Use the recovery code you saved when you claimed your name." ]
-                , authForm
-                    [ nameField
-                    , field "Recovery code" [ A.value fm.code, E.onInput FormCode, A.placeholder "xxxx-xxxx-xxxx", A.autocomplete False, A.spellcheck False, A.attribute "autocapitalize" "off" ]
-                    , passField "New password" True
-                    , errorLine
-                    , submit "Set password"
+        RememberP ->
+            sheet "It's yours!"
+                [ div [ class "remember" ]
+                    [ span [ class "remember-icon", A.attribute "aria-hidden" "true" ] [ text "🔑" ]
+                    , p [] [ b [] [ text ("“" ++ Maybe.withDefault "" model.account ++ "” is claimed.") ] ]
+                    , p [] [ text "Remember your password. There's no email and no way to recover it, so if you forget it, nobody (not even us) can get you back in." ]
                     ]
-                ]
-
-        RecoveryP code ->
-            sheet "Save this code"
-                [ p [] [ text "If you ever forget your password, this code lets you set a new one. It's the only way back in, and we'll only show it this once." ]
-                , div [ class "join-code recovery" ] [ b [] [ text code ] ]
-                , button [ class "btn small", E.onClick (CopyRecovery code) ] [ text "Copy code" ]
-                , div [ class "actions" ] [ button [ class "btn primary big", E.onClick ClosePanel ] [ text "I've saved it" ] ]
+                , div [ class "actions" ] [ button [ class "btn primary big", E.onClick ClosePanel ] [ text "Got it" ] ]
                 ]
 
         FriendsP ->

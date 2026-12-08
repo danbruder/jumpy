@@ -385,7 +385,6 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["account"]["coins"], 12);
         assert_eq!(v["account"]["owned"], json!(["frog"]));
-        assert!(v["recovery"].as_str().unwrap().len() == 14);
         let token = v["token"].as_str().unwrap().to_string();
         let (_, v) = send(&app, rpc_req("cleanName", json!({"name": "pip"}))).await;
         assert_eq!(v["claimed"], true);
