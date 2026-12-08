@@ -1,4 +1,4 @@
-// Keeps Jumpy on this device so solo runs play with no connection.
+// Keeps Jump! on this device so solo runs play with no connection.
 // Registered as /sw.js?v=<build>: a new deploy is a new worker that caches
 // the new build.
 //

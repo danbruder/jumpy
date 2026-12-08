@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Jumpy">
+  <meta name="apple-mobile-web-app-title" content="Jump!">
   <title>__TITLE__</title>
   <meta name="description" content="__DESCRIPTION__">
   <meta property="og:title" content="__TITLE__">
@@ -25,7 +25,7 @@
   <script src="/assets/main.js?v=__BUILD__" defer></script>
 </head>
 <body>
-  <noscript>Jumpy needs JavaScript to run.</noscript>
+  <noscript>Jump! needs JavaScript to run.</noscript>
   <script>
     addEventListener("DOMContentLoaded", function () {
       function load(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
@@ -146,7 +146,7 @@
 
       app.ports.copyText.subscribe(function (text) {
         if (navigator.share && matchMedia("(pointer: coarse)").matches) {
-          navigator.share({ title: "Hop with me on Jumpy", url: text }).catch(function () {});
+          navigator.share({ title: "Hop with me on Jump!", url: text }).catch(function () {});
         } else if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
         var input = document.getElementById("share-link");
         if (input) input.select();

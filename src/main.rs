@@ -1,4 +1,4 @@
-//! Jumpy: an endless hopping game. Hop across roads, rivers and rails, alone
+//! Jump!: an endless hopping game. Hop across roads, rivers and rails, alone
 //! (it works offline) or with up to three friends in a shared room. One
 //! Rust binary serves the JSON RPC API, a websocket per room, and the Elm
 //! app (embedded in release builds, read from disk in debug).
@@ -326,11 +326,11 @@ fn page(title: &str, description: &str) -> Response {
 const TAGLINE: &str = "Hop across roads, rivers and rails. Play alone, even offline, or with up to three friends.";
 
 async fn index() -> Response {
-    page("Jumpy · hop across everything", TAGLINE)
+    page("Jump! · hop across everything", TAGLINE)
 }
 
 async fn room_page(Path(_id): Path<String>) -> Response {
-    page("Hop with me · Jumpy", "Tap to join the room. Up to four hoppers, one road.")
+    page("Hop with me · Jump!", "Tap to join the room. Up to four hoppers, one road.")
 }
 
 #[cfg(test)]

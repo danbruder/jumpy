@@ -1,4 +1,4 @@
-/* Jumpy: a bright toy world under a soft sky. The game fills the screen;
+/* Jump!: a bright toy world under a soft sky. The game fills the screen;
    cards float over it like stickers. Baloo 2 for the big playful type,
    Nunito for everything else. Motion calms down under reduced motion. */
 
@@ -110,6 +110,7 @@ html, body {
 .logo span:nth-child(2) { color: var(--coral); text-shadow: 0 4px 0 #de5546, 0 8px 16px rgba(43, 36, 51, 0.18); }
 .logo span:nth-child(3) { color: var(--mint); text-shadow: 0 4px 0 #25ae82, 0 8px 16px rgba(43, 36, 51, 0.18); }
 .logo span:nth-child(4) { color: var(--sky); text-shadow: 0 4px 0 #4a83e0, 0 8px 16px rgba(43, 36, 51, 0.18); }
+.logo span:nth-child(5) { color: var(--coral); text-shadow: 0 4px 0 #de5546, 0 8px 16px rgba(43, 36, 51, 0.18); }
 
 .tagline { margin: 0 0 14px; color: var(--ink-2); font-weight: 700; }
 .hint, .muted { color: var(--muted); font-size: 14px; margin: 10px 0 0; }

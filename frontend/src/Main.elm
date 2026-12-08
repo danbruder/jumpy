@@ -1,6 +1,6 @@
 port module Main exposing (main)
 
-{-| Jumpy: hop forward across roads, rivers and rails for as long as you
+{-| Jump!: hop forward across roads, rivers and rails for as long as you
 can. Solo runs play entirely on this page (offline too); party rooms share
 one seeded world with up to three friends over a websocket.
 -}
@@ -1518,7 +1518,7 @@ viewWidth model =
 
 view : Model -> Browser.Document Msg
 view model =
-    { title = "Jumpy"
+    { title = "Jump!"
     , body =
         [ div [ class "stage", A.style "transform" (shake model) ] [ stage model ]
         , case model.page of
@@ -1739,7 +1739,7 @@ coinChip n =
 logo : Html msg
 logo =
     h1 [ class "logo" ]
-        (List.indexedMap (\i c -> span [ A.style "--i" (String.fromInt i) ] [ text (String.fromChar c) ]) (String.toList "Jumpy"))
+        (List.indexedMap (\i c -> span [ A.style "--i" (String.fromInt i) ] [ text (String.fromChar c) ]) (String.toList "Jump!"))
 
 
 nameForm : Model -> String -> Html Msg
@@ -1877,7 +1877,7 @@ installHint model =
 
         "prompt" ->
             div [ class "card install" ]
-                [ p [] [ b [] [ text "Play it like an app. " ], text "Install Jumpy; it works offline too." ]
+                [ p [] [ b [] [ text "Play it like an app. " ], text "Install Jump!; it works offline too." ]
                 , button [ class "btn small primary", E.onClick Install ] [ text "Install" ]
                 , button [ class "icon-btn", E.onClick DismissInstall, A.attribute "aria-label" "Dismiss" ] [ text "✕" ]
                 ]

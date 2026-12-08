@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Jumpy",
-  "short_name": "Jumpy",
+  "name": "Jump!",
+  "short_name": "Jump!",
   "description": "Hop across roads, rivers and rails. Play alone, even offline, or with up to three friends.",
   "start_url": "/",
   "scope": "/",

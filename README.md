@@ -1,4 +1,4 @@
-# Jumpy
+# Jump!
 
 An endless hopping game. Hop your little round hopper across roads, rivers
 and railway lines for as long as you can, and don't let the fog catch up.
