@@ -48,8 +48,10 @@
         name: load("jumpy-name", ""), best: parseInt(load("jumpy-best", "0"), 10) || 0, pid: pid,
         w: innerWidth, h: innerHeight, online: navigator.onLine !== false, now: Date.now(), origin: location.origin,
         coins: wallet.coins | 0, owned: Array.isArray(wallet.owned) ? wallet.owned : [], skin: typeof wallet.skin === "string" ? wallet.skin : "pip",
-        muted: muted, today: today, dailyBest: daily.date === today ? daily.best | 0 : 0, install: installHint
+        muted: muted, today: today, dailyBest: daily.date === today ? daily.best | 0 : 0, install: installHint,
+        token: load("jumpy-token", ""), account: load("jumpy-account", "")
       } });
+      app.ports.saveAccount.subscribe(function (a) { save("jumpy-token", a.token); save("jumpy-account", a.name); here(); });
       app.ports.saveWallet.subscribe(function (w) { save("jumpy-wallet", JSON.stringify(w)); });
       app.ports.saveDaily.subscribe(function (v) { save("jumpy-daily", JSON.stringify(v)); });
       app.ports.setMuted.subscribe(function (m) { muted = m; save("jumpy-muted", m ? "1" : ""); });
@@ -73,7 +75,7 @@
         var q = queue();
         if (flushing || !q.length || navigator.onLine === false) return;
         flushing = true;
-        fetch("/rpc/submitScore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q[0]) })
+        fetch("/rpc/submitScore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, q[0], { token: load("jumpy-token", "") })) })
           .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status >= 500 ? "retry" : "drop"); })
           .then(function (v) { save("jumpy-queue", JSON.stringify(queue().slice(1))); app.ports.topScores.send(v.top); })
           .catch(function (why) { if (why === "drop") save("jumpy-queue", JSON.stringify(queue().slice(1))); else throw why; })
@@ -89,7 +91,7 @@
       if (!sid) { sid = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); sessionStorage.setItem("jumpy-sid", sid); }
       function here() {
         if (document.hidden || navigator.onLine === false) return;
-        fetch("/rpc/here", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sid: sid }) })
+        fetch("/rpc/here", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sid: sid, token: load("jumpy-token", "") }) })
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (v) { if (v) app.ports.liveCount.send(v); })
           .catch(function () {});
@@ -159,7 +161,7 @@
       });
 
       app.ports.copyText.subscribe(function (text) {
-        if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+        if (navigator.share && /^https?:/.test(text) && matchMedia("(pointer: coarse)").matches) {
           navigator.share({ title: "Hop with me on Jump!", url: text }).catch(function () {});
         } else if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
         var input = document.getElementById("share-link");

@@ -3,6 +3,7 @@
 //! Rust binary serves the JSON RPC API, a websocket per room, and the Elm
 //! app (embedded in release builds, read from disk in debug).
 
+mod accounts;
 mod api;
 mod app;
 mod db;
@@ -377,18 +378,50 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["players"], 1);
         assert_eq!(v["rooms"], 0);
-        let (s, v) = send(&app, rpc_req("submitScore", json!({"name": "Pip", "score": 31}))).await;
+        // Guests' runs don't make the board; claimed names do.
+        let (s, _) = send(&app, rpc_req("submitScore", json!({"score": 31}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, v) = send(&app, rpc_req("claim", json!({"name": "Pip", "password": "hopper123", "coins": 12, "owned": ["frog", "dragon"], "skin": "frog"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["account"]["coins"], 12);
+        assert_eq!(v["account"]["owned"], json!(["frog"]));
+        assert!(v["recovery"].as_str().unwrap().len() == 14);
+        let token = v["token"].as_str().unwrap().to_string();
+        let (_, v) = send(&app, rpc_req("cleanName", json!({"name": "pip"}))).await;
+        assert_eq!(v["claimed"], true);
+        let (s, v) = send(&app, rpc_req("submitScore", json!({"token": token, "score": 31}))).await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["top"][0]["score"], 31);
         let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
         assert_eq!(v["top"][0]["name"], "Pip");
         let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        let (s, _) = send(&app, rpc_req("submitScore", json!({"name": "Day", "score": 5, "daily": today}))).await;
+        let (s, _) = send(&app, rpc_req("submitScore", json!({"token": token, "score": 5, "daily": today}))).await;
         assert_eq!(s, StatusCode::OK);
         let (_, v) = send(&app, rpc_req("scores", json!({"daily": today}))).await;
         assert_eq!(v["top"].as_array().unwrap().len(), 1);
-        assert_eq!(v["top"][0]["name"], "Day");
-        let (s, _) = send(&app, rpc_req("submitScore", json!({"name": "Old", "score": 5, "daily": "2001-01-01"}))).await;
+        assert_eq!(v["top"][0]["name"], "Pip");
+        // Wallet and friends.
+        let (s, _) = send(&app, rpc_req("saveWallet", json!({"token": token, "coins": 99, "owned": ["frog", "duck"], "skin": "duck"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, v) = send(&app, rpc_req("me", json!({"token": token}))).await;
+        assert_eq!(v["account"]["skin"], "duck");
+        let (_, v) = send(&app, rpc_req("claim", json!({"name": "Bo", "password": "hopper123"}))).await;
+        let bo = v["token"].as_str().unwrap().to_string();
+        send(&app, rpc_req("addFriend", json!({"token": token, "name": "bo"}))).await;
+        let (s, _) = send(&app, rpc_req("knock", json!({"token": token, "name": "bo"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "not friends yet");
+        send(&app, rpc_req("acceptFriend", json!({"token": bo, "name": "Pip"}))).await;
+        send(&app, rpc_req("here", json!({"sid": "bo12345678", "token": bo}))).await;
+        let (_, v) = send(&app, rpc_req("friends", json!({"token": token}))).await;
+        assert_eq!(v["friends"][0]["name"], "Bo");
+        assert_eq!(v["friends"][0]["status"], "friend");
+        assert_eq!(v["friends"][0]["online"], true);
+        assert_eq!(v["friends"][0]["inRoom"], false);
+        let (s, _) = send(&app, rpc_req("logout", json!({"token": token}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = send(&app, rpc_req("me", json!({"token": token}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _) = send(&app, rpc_req("submitScore", json!({"score": 5, "daily": "2001-01-01"}))).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
         assert_eq!(send(&app, rpc_req("nope", json!({}))).await.0, StatusCode::BAD_REQUEST);
         let form = Request::post("/rpc/scores").header("content-type", "text/plain").body(Body::empty()).unwrap();

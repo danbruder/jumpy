@@ -5,6 +5,7 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::accounts;
 use crate::app::App;
 use crate::scores;
 use crate::util::{clean_name, oops};
@@ -17,6 +18,76 @@ struct NameIn {
 #[derive(Deserialize)]
 struct HereIn {
     sid: String,
+    #[serde(default)]
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct TokenIn {
+    #[serde(default)]
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct WalletIn {
+    #[serde(default)]
+    coins: i64,
+    #[serde(default)]
+    owned: Vec<String>,
+    #[serde(default)]
+    skin: String,
+}
+
+#[derive(Deserialize)]
+struct ClaimIn {
+    name: String,
+    password: String,
+    #[serde(flatten)]
+    wallet: WalletIn,
+}
+
+#[derive(Deserialize)]
+struct LoginIn {
+    name: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct RecoverIn {
+    name: String,
+    code: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct SaveWalletIn {
+    #[serde(default)]
+    token: String,
+    #[serde(flatten)]
+    wallet: WalletIn,
+}
+
+#[derive(Deserialize)]
+struct FriendIn {
+    #[serde(default)]
+    token: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct KnockStatusIn {
+    #[serde(default)]
+    token: String,
+    room: String,
+}
+
+/// The signed-in account, or a "sign in" error.
+fn signed_in(app: &App, token: &str) -> Result<accounts::Account> {
+    accounts::by_token(&app.db.read(), token)?.ok_or_else(|| oops("Please sign in again."))
+}
+
+fn wallet(w: &WalletIn) -> accounts::Wallet<'_> {
+    accounts::Wallet { coins: w.coins, owned: &w.owned, skin: &w.skin }
 }
 
 #[derive(Deserialize)]
@@ -26,7 +97,8 @@ struct CodeIn {
 
 #[derive(Deserialize)]
 struct ScoreIn {
-    name: String,
+    #[serde(default)]
+    token: String,
     score: i64,
     /// The daily challenge's date (YYYY-MM-DD), for a daily run.
     #[serde(default)]
@@ -60,7 +132,91 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
         // A page checking in: how many hoppers and rooms are live.
         "here" => {
             let b: HereIn = parse(body)?;
-            Ok(json!({"players": app.presence.here(&b.sid), "rooms": app.hub.live()}))
+            let account = accounts::by_token(&app.db.read(), &b.token)?.map(|a| a.key);
+            Ok(json!({"players": app.presence.here(&b.sid, account), "rooms": app.hub.live()}))
+        }
+
+        // ---- Claimed names.
+        "claim" => {
+            let b: ClaimIn = parse(body)?;
+            let (acc, token, recovery) = accounts::claim(&app.db.write(), &b.name, &b.password, wallet(&b.wallet))?;
+            Ok(json!({"token": token, "recovery": recovery, "account": acc.json()}))
+        }
+        "login" => {
+            let b: LoginIn = parse(body)?;
+            let (acc, token) = accounts::login(&app.db.write(), &b.name, &b.password)?;
+            Ok(json!({"token": token, "account": acc.json()}))
+        }
+        "recover" => {
+            let b: RecoverIn = parse(body)?;
+            let (acc, token, recovery) = accounts::recover(&app.db.write(), &b.name, &b.code, &b.password)?;
+            Ok(json!({"token": token, "recovery": recovery, "account": acc.json()}))
+        }
+        "logout" => {
+            let b: TokenIn = parse(body)?;
+            accounts::logout(&app.db.write(), &b.token)?;
+            Ok(json!({}))
+        }
+        "me" => {
+            let b: TokenIn = parse(body)?;
+            Ok(json!({"account": signed_in(app, &b.token)?.json()}))
+        }
+        "saveWallet" => {
+            let b: SaveWalletIn = parse(body)?;
+            let acc = signed_in(app, &b.token)?;
+            accounts::save_wallet(&app.db.write(), &acc.key, wallet(&b.wallet))?;
+            Ok(json!({}))
+        }
+
+        // ---- Friends.
+        "friends" => {
+            let b: TokenIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            let list = accounts::friends(&app.db.read(), &me.key)?;
+            Ok(json!({"friends": list.iter().map(|f| {
+                let friend = f.status == "friend";
+                json!({
+                    "name": f.name,
+                    "status": f.status,
+                    "online": friend && app.presence.online(&f.key),
+                    "inRoom": friend && app.hub.where_is(&f.key).is_some(),
+                })
+            }).collect::<Vec<_>>()}))
+        }
+        "addFriend" => {
+            let b: FriendIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            let name = accounts::befriend(&app.db.write(), &me.key, &b.name)?;
+            Ok(json!({"name": name}))
+        }
+        "acceptFriend" => {
+            let b: FriendIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            accounts::accept(&app.db.write(), &me.key, &b.name)?;
+            Ok(json!({}))
+        }
+        "removeFriend" => {
+            let b: FriendIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            accounts::unfriend(&app.db.write(), &me.key, &b.name)?;
+            Ok(json!({}))
+        }
+        // Ask a friend's room to let you in. The host says yes or no.
+        "knock" => {
+            let b: FriendIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            let them = accounts::key_of(&b.name);
+            if !accounts::are_friends(&app.db.read(), &me.key, &them)? {
+                return Err(oops("You can only join friends."));
+            }
+            let room = app.hub.where_is(&them).ok_or_else(|| oops("They're not in a room right now."))?;
+            app.hub.knock(&room, &me.key, &me.name)?;
+            Ok(json!({"room": room}))
+        }
+        "knockStatus" => {
+            let b: KnockStatusIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            Ok(json!({"status": app.hub.knock_status(&b.room, &me.key)}))
         }
         // A typed join code: the room's id, if it's open.
         "findRoom" => {
@@ -73,7 +229,8 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
         // What a name will show as, so the page can say so straight away.
         "cleanName" => {
             let b: NameIn = parse(body)?;
-            Ok(json!({"name": clean_name(&b.name)}))
+            let name = clean_name(&b.name);
+            Ok(json!({"name": name, "claimed": accounts::claimed(&app.db.read(), &name)?}))
         }
         "scores" => {
             let b: ScoresIn = parse(body).unwrap_or_default();
@@ -87,7 +244,11 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
                 Some(d) => daily_mode(d)?,
                 None => "solo".into(),
             };
-            scores::record(&app.db.write(), &b.name, b.score, &mode, None)?;
+            // Guests' runs don't count: the leaderboards are for claimed names.
+            let Some(acc) = accounts::by_token(&app.db.read(), &b.token)? else {
+                return Err(oops("Claim your name to get on the leaderboard."));
+            };
+            scores::record(&app.db.write(), &acc.name, b.score, &mode, None, Some(&acc.key))?;
             Ok(json!({"top": scores::top(&app.db.read(), 10, None)?}))
         }
         _ => Err(oops(format!("No such method: {method}"))),

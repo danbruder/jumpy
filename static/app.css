@@ -527,3 +527,45 @@ input {
   .home-side { width: 380px; }
   .overlay.home .top-bar { width: 816px; }
 }
+
+/* ------------------------------------------------------ accounts, friends */
+
+.link { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-weight: 800; color: #3f7ee0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.account-links { margin: 8px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.account-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--paper-2); }
+.signed-in { font-weight: 700; color: var(--ink-2); }
+.signed-in b { color: var(--ink); }
+.badge { margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--coral); color: #fff; font-size: 12px; line-height: 18px; }
+
+.card.sheet { text-align: left; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.sheet-head h2 { margin: 0; }
+.sheet .icon-btn { width: 34px; height: 34px; font-size: 14px; box-shadow: none; background: var(--paper-2); }
+.sheet-foot { margin: 14px 0 0; font-size: 14px; font-weight: 700; color: var(--muted); text-align: center; }
+.auth-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.auth-form .btn { margin-top: 4px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 800; color: var(--ink-2); }
+.join-code.recovery b { font-size: 28px; letter-spacing: 2px; }
+
+.friends { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.friend { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: var(--paper-2); }
+.status-dot { width: 10px; height: 10px; border-radius: 50%; background: #cfc8d6; flex: none; }
+.status-dot.on { background: var(--mint); }
+.friend-name { flex: 1; display: flex; flex-direction: column; font-weight: 800; }
+.friend-status { font-size: 12px; font-weight: 700; color: var(--muted); }
+
+.claim-nudge { appearance: none; border: 0; background: #eef5ff; color: #3f7ee0; font: inherit; font-weight: 800; font-size: 14px; padding: 8px 12px; border-radius: 12px; margin-top: 10px; cursor: pointer; }
+
+.knock-ask {
+  position: fixed; left: 50%; top: calc(70px + var(--safe-t)); transform: translateX(-50%); z-index: 7;
+  width: min(360px, calc(100% - 24px)); padding: 12px 14px; border-radius: 18px; background: var(--paper); box-shadow: var(--shadow);
+  animation: rise 0.35s var(--spring) both; pointer-events: auto;
+}
+.knock-ask p { margin: 0 0 8px; font-weight: 700; }
+.knock-buttons { display: flex; gap: 8px; }
+.knock-buttons .btn { flex: 1; }
+.knocking {
+  position: fixed; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%); z-index: 7;
+  display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 999px;
+  background: var(--paper); box-shadow: var(--shadow); font-weight: 800; font-size: 14px; white-space: nowrap;
+}

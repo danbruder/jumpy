@@ -86,6 +86,11 @@ port topScores : (D.Value -> msg) -> Sub msg
 port sound : String -> Cmd msg
 
 
+{-| Remember who's signed in (empty strings: nobody).
+-}
+port saveAccount : { token : String, name : String } -> Cmd msg
+
+
 {-| How many hoppers and rooms are live right now (nothing when offline).
 -}
 port liveCount : (D.Value -> msg) -> Sub msg
@@ -126,6 +131,8 @@ type alias Flags =
     , today : String
     , dailyBest : Int
     , install : String
+    , token : String
+    , account : String
     }
 
 
@@ -190,6 +197,7 @@ type alias Room =
     , you : Maybe Int
     , full : Bool
     , seats : List Seat
+    , knocks : List String
     }
 
 
@@ -199,6 +207,39 @@ type alias Other =
 
 type alias Score =
     { name : String, score : Int }
+
+
+{-| The sign-in and friends sheets.
+-}
+type Panel
+    = ClaimP
+    | LoginP
+    | RecoverP
+    | RecoveryP String
+    | FriendsP
+
+
+type alias Form =
+    { name : String, pass : String, code : String, error : Maybe String, busy : Bool }
+
+
+emptyForm : Form
+emptyForm =
+    { name = "", pass = "", code = "", error = Nothing, busy = False }
+
+
+type alias Friend =
+    { name : String, status : String, online : Bool, inRoom : Bool }
+
+
+{-| Asking a friend's room to let you in.
+-}
+type alias Knock =
+    { friend : String, room : String, at : Float }
+
+
+type alias Account =
+    { name : String, coins : Int, owned : List String, skin : String }
 
 
 type alias Model =
@@ -240,6 +281,13 @@ type alias Model =
     , toast : Maybe ( String, Float )
     , banner : Maybe ( Int, Float )
     , live : Maybe ( Int, Int )
+    , token : String
+    , account : Maybe String
+    , panel : Maybe Panel
+    , form : Form
+    , friends : List Friend
+    , friendDraft : String
+    , knock : Maybe Knock
     }
 
 
@@ -318,12 +366,35 @@ init flags url key =
             , toast = Nothing
             , banner = Nothing
             , live = Nothing
+            , token = flags.token
+            , account =
+                if flags.token /= "" && flags.account /= "" then
+                    Just flags.account
+
+                else
+                    Nothing
+            , panel = Nothing
+            , form = emptyForm
+            , friends = []
+            , friendDraft = ""
+            , knock = Nothing
             }
 
         ( routed, cmd ) =
             route url model
     in
-    ( routed, Cmd.batch [ cmd, fetchScores, fetchDaily flags.today ] )
+    ( routed
+    , Cmd.batch
+        [ cmd
+        , fetchScores
+        , fetchDaily flags.today
+        , if flags.token /= "" && flags.online then
+            rpc "me" [ ( "token", JE.string flags.token ) ] GotMe (D.field "account" accountDecoder)
+
+          else
+            Cmd.none
+        ]
+    )
 
 
 route : Url -> Model -> ( Model, Cmd Msg )
@@ -491,7 +562,7 @@ type Msg
     | Go String
     | Draft String
     | SaveName
-    | NameChecked String (Result Http.Error String)
+    | NameChecked String (Result Http.Error ( String, Bool ))
     | CreateRoom
     | TypeCode String
     | JoinCode
@@ -507,6 +578,28 @@ type Msg
     | Again
     | Copy
     | OpenShop
+    | OpenPanel Panel
+    | ClosePanel
+    | FormName String
+    | FormPass String
+    | FormCode String
+    | SubmitForm
+    | GotAuth Panel (Result String { token : String, recovery : String, account : Account })
+    | GotMe (Result String Account)
+    | LogOut
+    | FriendDraft String
+    | AddFriend
+    | FriendAction String String
+    | GotFriends (Result String (List Friend))
+    | FriendDone (Result String ())
+    | FriendsTick Time.Posix
+    | JoinFriend String
+    | Knocked String (Result String String)
+    | KnockTick Time.Posix
+    | KnockStatus (Result String String)
+    | CancelKnock
+    | Admit String Bool
+    | CopyRecovery String
     | CloseShop
     | Wear String
     | Buy String Int
@@ -587,7 +680,7 @@ update msg model =
                 , Http.post
                     { url = "/rpc/cleanName"
                     , body = Http.jsonBody (JE.object [ ( "name", JE.string n ) ])
-                    , expect = Http.expectJson (NameChecked n) (D.field "name" D.string)
+                    , expect = Http.expectJson (NameChecked n) (D.map2 Tuple.pair (D.field "name" D.string) (D.field "claimed" D.bool))
                     }
                 )
 
@@ -595,7 +688,15 @@ update msg model =
                 setName n model
 
         NameChecked typed result ->
-            setName (Result.withDefault typed result) model
+            case result of
+                Ok ( n, True ) ->
+                    ( { model | notice = Just ("“" ++ n ++ "” is claimed. Log in if it's yours, or pick another name.") }, Cmd.none )
+
+                Ok ( n, False ) ->
+                    setName n { model | notice = Nothing }
+
+                Err _ ->
+                    setName typed model
 
         CreateRoom ->
             ( model
@@ -745,6 +846,208 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        OpenPanel panel ->
+            let
+                m =
+                    { model | panel = Just panel, form = { emptyForm | name = model.form.name }, shop = False }
+            in
+            if panel == FriendsP then
+                ( m, fetchFriends m )
+
+            else
+                ( m, Cmd.none )
+
+        ClosePanel ->
+            ( { model | panel = Nothing, form = emptyForm }, Cmd.none )
+
+        FormName v ->
+            ( { model | form = setFormName v model.form }, Cmd.none )
+
+        FormPass v ->
+            ( { model | form = setFormPass v model.form }, Cmd.none )
+
+        FormCode v ->
+            ( { model | form = setFormCode v model.form }, Cmd.none )
+
+        SubmitForm ->
+            case model.panel of
+                Just panel ->
+                    let
+                        fm =
+                            model.form
+
+                        auth =
+                            D.map3 (\t r a -> { token = t, recovery = r, account = a })
+                                (D.field "token" D.string)
+                                (D.oneOf [ D.field "recovery" D.string, D.succeed "" ])
+                                (D.field "account" accountDecoder)
+
+                        fields =
+                            case panel of
+                                ClaimP ->
+                                    Just
+                                        ( "claim"
+                                        , [ ( "name", JE.string fm.name )
+                                          , ( "password", JE.string fm.pass )
+                                          , ( "coins", JE.int model.coins )
+                                          , ( "owned", JE.list JE.string model.owned )
+                                          , ( "skin", JE.string model.skin )
+                                          ]
+                                        )
+
+                                LoginP ->
+                                    Just ( "login", [ ( "name", JE.string fm.name ), ( "password", JE.string fm.pass ) ] )
+
+                                RecoverP ->
+                                    Just ( "recover", [ ( "name", JE.string fm.name ), ( "code", JE.string fm.code ), ( "password", JE.string fm.pass ) ] )
+
+                                _ ->
+                                    Nothing
+                    in
+                    case fields of
+                        Just ( method, body ) ->
+                            ( { model | form = { fm | busy = True, error = Nothing } }, rpc method body (GotAuth panel) auth )
+
+                        Nothing ->
+                            ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GotAuth panel (Ok r) ->
+            let
+                acc =
+                    r.account
+
+                -- Signing in on this device: the account's hoppers join the
+                -- ones here, and its coins and pick win.
+                m =
+                    { model
+                        | token = r.token
+                        , account = Just acc.name
+                        , name = acc.name
+                        , draft = acc.name
+                        , coins =
+                            if panel == ClaimP then
+                                model.coins
+
+                            else
+                                acc.coins
+                        , owned = unique (model.owned ++ acc.owned)
+                        , skin = acc.skin
+                        , panel =
+                            if r.recovery /= "" then
+                                Just (RecoveryP r.recovery)
+
+                            else
+                                Nothing
+                        , form = emptyForm
+                        , notice = Nothing
+                    }
+            in
+            ( m, Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m ] )
+
+        GotAuth _ (Err e) ->
+            let
+                fm =
+                    model.form
+            in
+            ( { model | form = { fm | busy = False, error = Just e } }, Cmd.none )
+
+        GotMe (Ok acc) ->
+            let
+                m =
+                    { model | account = Just acc.name, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = acc.skin }
+            in
+            ( m, Cmd.batch [ saveName acc.name, wallet m ] )
+
+        GotMe (Err e) ->
+            if e == "Please sign in again." then
+                ( { model | token = "", account = Nothing }, saveAccount { token = "", name = "" } )
+
+            else
+                ( model, Cmd.none )
+
+        LogOut ->
+            ( { model | token = "", account = Nothing, friends = [], panel = Nothing, knock = Nothing }
+            , Cmd.batch
+                [ saveAccount { token = "", name = "" }
+                , rpc "logout" [ ( "token", JE.string model.token ) ] (\_ -> NoOp) (D.succeed ())
+                ]
+            )
+
+        FriendDraft v ->
+            ( { model | friendDraft = String.left 16 v }, Cmd.none )
+
+        AddFriend ->
+            if String.trim model.friendDraft == "" then
+                ( model, Cmd.none )
+
+            else
+                ( { model | friendDraft = "" }, rpc "addFriend" [ ( "token", JE.string model.token ), ( "name", JE.string model.friendDraft ) ] FriendDone (D.succeed ()) )
+
+        FriendAction method who ->
+            ( model, rpc method [ ( "token", JE.string model.token ), ( "name", JE.string who ) ] FriendDone (D.succeed ()) )
+
+        FriendDone (Ok ()) ->
+            ( { model | form = emptyForm }, fetchFriends model )
+
+        FriendDone (Err e) ->
+            ( { model | form = { emptyForm | error = Just e } }, fetchFriends model )
+
+        GotFriends (Ok list) ->
+            ( { model | friends = list }, Cmd.none )
+
+        GotFriends (Err _) ->
+            ( model, Cmd.none )
+
+        FriendsTick _ ->
+            ( model, fetchFriends model )
+
+        JoinFriend who ->
+            ( { model | notice = Nothing }, rpc "knock" [ ( "token", JE.string model.token ), ( "name", JE.string who ) ] (Knocked who) (D.field "room" D.string) )
+
+        Knocked who (Ok room) ->
+            ( { model | knock = Just { friend = who, room = room, at = model.now }, panel = Nothing }, Cmd.none )
+
+        Knocked _ (Err e) ->
+            ( { model | form = { emptyForm | error = Just e } }, Cmd.none )
+
+        KnockTick _ ->
+            case model.knock of
+                Just k ->
+                    if model.now - k.at > 95000 then
+                        ( { model | knock = Nothing, notice = Just (k.friend ++ "'s room didn't answer. Try again in a bit.") }, Cmd.none )
+
+                    else
+                        ( model, rpc "knockStatus" [ ( "token", JE.string model.token ), ( "room", JE.string k.room ) ] KnockStatus (D.field "status" D.string) )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        KnockStatus (Ok status) ->
+            case ( model.knock, status ) of
+                ( Just k, "yes" ) ->
+                    ( { model | knock = Nothing }, Nav.pushUrl model.key ("/r/" ++ k.room) )
+
+                ( Just k, "no" ) ->
+                    ( { model | knock = Nothing, notice = Just ("Not this time: " ++ k.friend ++ "'s room said no.") }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        KnockStatus (Err _) ->
+            ( model, Cmd.none )
+
+        CancelKnock ->
+            ( { model | knock = Nothing }, Cmd.none )
+
+        CopyRecovery code ->
+            ( model, copyText code )
+
+        Admit who ok ->
+            ( model, wsSend (JE.object [ ( "type", JE.string "admit" ), ( "name", JE.string who ), ( "ok", JE.bool ok ) ]) )
+
         OpenShop ->
             ( { model | shop = True }, Cmd.none )
 
@@ -834,7 +1137,7 @@ join model =
         Party _ ->
             if model.connected && not model.joined && model.name /= "" then
                 ( { model | joined = True }
-                , wsSend (JE.object [ ( "type", JE.string "join" ), ( "pid", JE.string model.pid ), ( "name", JE.string model.name ), ( "skin", JE.string model.skin ) ])
+                , wsSend (JE.object [ ( "type", JE.string "join" ), ( "pid", JE.string model.pid ), ( "name", JE.string model.name ), ( "skin", JE.string model.skin ), ( "token", JE.string model.token ) ])
                 )
 
             else
@@ -1215,7 +1518,91 @@ frame now model0 =
 
 wallet : Model -> Cmd Msg
 wallet model =
-    saveWallet { coins = model.coins, owned = model.owned, skin = model.skin }
+    Cmd.batch
+        [ saveWallet { coins = model.coins, owned = model.owned, skin = model.skin }
+        , if model.account /= Nothing && model.online then
+            rpc "saveWallet"
+                [ ( "token", JE.string model.token )
+                , ( "coins", JE.int model.coins )
+                , ( "owned", JE.list JE.string model.owned )
+                , ( "skin", JE.string model.skin )
+                ]
+                (\_ -> NoOp)
+                (D.succeed ())
+
+          else
+            Cmd.none
+        ]
+
+
+unique : List String -> List String
+unique =
+    List.foldl
+        (\x acc ->
+            if List.member x acc then
+                acc
+
+            else
+                acc ++ [ x ]
+        )
+        []
+
+
+setFormName : String -> Form -> Form
+setFormName v fm =
+    { fm | name = String.left 16 v, error = Nothing }
+
+
+setFormPass : String -> Form -> Form
+setFormPass v fm =
+    { fm | pass = String.left 128 v, error = Nothing }
+
+
+setFormCode : String -> Form -> Form
+setFormCode v fm =
+    { fm | code = String.left 20 v, error = Nothing }
+
+
+{-| POST to /rpc/{method}; a 400's message comes back as the error.
+-}
+rpc : String -> List ( String, JE.Value ) -> (Result String a -> msg) -> D.Decoder a -> Cmd msg
+rpc method fields toMsg decoder =
+    Http.post
+        { url = "/rpc/" ++ method
+        , body = Http.jsonBody (JE.object fields)
+        , expect =
+            Http.expectStringResponse toMsg
+                (\res ->
+                    case res of
+                        Http.GoodStatus_ _ body ->
+                            D.decodeString decoder body |> Result.mapError (\_ -> "Something went wrong.")
+
+                        Http.BadStatus_ _ body ->
+                            Err (D.decodeString (D.field "error" D.string) body |> Result.withDefault "Something went wrong.")
+
+                        _ ->
+                            Err "Couldn't reach the server."
+                )
+        }
+
+
+fetchFriends : Model -> Cmd Msg
+fetchFriends model =
+    if model.account /= Nothing then
+        rpc "friends" [ ( "token", JE.string model.token ) ] GotFriends (D.field "friends" (D.list friendDecoder))
+
+    else
+        Cmd.none
+
+
+friendDecoder : D.Decoder Friend
+friendDecoder =
+    D.map4 Friend (D.field "name" D.string) (D.field "status" D.string) (D.field "online" D.bool) (D.field "inRoom" D.bool)
+
+
+accountDecoder : D.Decoder Account
+accountDecoder =
+    D.map4 Account (D.field "name" D.string) (D.field "coins" D.int) (D.field "owned" (D.list D.string)) (D.field "skin" D.string)
 
 
 {-| A crossing near you just started flashing: a train is on its way.
@@ -1442,7 +1829,7 @@ step model t run =
 
                             _ ->
                                 Cmd.batch
-                                    [ if me3.best > 0 then
+                                    [ if me3.best > 0 && model.account /= Nothing then
                                         submitScore
                                             { name = nameOr model
                                             , score = me3.best
@@ -1590,8 +1977,249 @@ view model =
 
           else
             text ""
+        , case model.knock of
+            Just k ->
+                div [ class "knocking" ]
+                    [ span [ class "live-dot" ] []
+                    , text ("Asking " ++ k.friend ++ "'s room to let you in…")
+                    , button [ class "btn small", E.onClick CancelKnock ] [ text "Cancel" ]
+                    ]
+
+            Nothing ->
+                text ""
+        , case model.panel of
+            Just panel ->
+                panelView panel model
+
+            Nothing ->
+                text ""
         ]
     }
+
+
+accountArea : Model -> Html Msg
+accountArea model =
+    case model.account of
+        Just name ->
+            let
+                incoming =
+                    List.length (List.filter (\f -> f.status == "incoming") model.friends)
+            in
+            div [ class "account-row" ]
+                [ span [ class "signed-in" ] [ text "Playing as ", b [] [ text name ] ]
+                , button [ class "btn small", E.onClick (OpenPanel FriendsP) ]
+                    [ text "Friends"
+                    , if incoming > 0 then
+                        span [ class "badge" ] [ text (String.fromInt incoming) ]
+
+                      else
+                        text ""
+                    ]
+                ]
+
+        Nothing ->
+            div []
+                [ nameForm model "Save"
+                , p [ class "account-links" ]
+                    [ button [ class "link", E.onClick (OpenPanel ClaimP) ] [ text "Claim your name" ]
+                    , text " for the leaderboard and friends · "
+                    , button [ class "link", E.onClick (OpenPanel LoginP) ] [ text "Log in" ]
+                    ]
+                ]
+
+
+panelView : Panel -> Model -> Html Msg
+panelView panel model =
+    let
+        fm =
+            model.form
+
+        field label attrs =
+            label_ label (input attrs [])
+
+        label_ l inner =
+            Html.label [ class "field" ] [ span [] [ text l ], inner ]
+
+        errorLine =
+            case fm.error of
+                Just e ->
+                    p [ class "notice" ] [ text e ]
+
+                Nothing ->
+                    text ""
+
+        sheet title body =
+            div [ class "overlay center shop-wrap" ]
+                [ div [ class "card sheet" ]
+                    (div [ class "sheet-head" ]
+                        [ h2 [] [ text title ]
+                        , button [ class "icon-btn", E.onClick ClosePanel, A.attribute "aria-label" "Close" ] [ text "✕" ]
+                        ]
+                        :: body
+                    )
+                ]
+
+        nameField =
+            field "Name"
+                [ A.value fm.name
+                , E.onInput FormName
+                , A.maxlength 16
+                , A.autocomplete False
+                , A.spellcheck False
+                , A.attribute "autocapitalize" "off"
+                , A.attribute "autocomplete" "username"
+                ]
+
+        passField label isNew =
+            field label
+                [ A.value fm.pass
+                , E.onInput FormPass
+                , A.type_ "password"
+                , A.attribute "autocomplete"
+                    (if isNew then
+                        "new-password"
+
+                     else
+                        "current-password"
+                    )
+                ]
+
+        submit label =
+            button [ class "btn primary big", A.type_ "submit", A.disabled (fm.busy || String.trim fm.name == "" || String.length fm.pass < 6) ] [ text label ]
+
+        authForm rows =
+            Html.form [ class "auth-form", E.onSubmit SubmitForm ] rows
+    in
+    case panel of
+        ClaimP ->
+            sheet "Claim your name"
+                [ p [ class "muted" ] [ text "Pick a password and the name is yours: nobody else can play as it. Your coins and hoppers come with you, and you'll show up on the leaderboards." ]
+                , authForm
+                    [ nameField
+                    , passField "Password (6 or more characters)" True
+                    , errorLine
+                    , submit "Claim it"
+                    ]
+                , p [ class "sheet-foot" ] [ text "Already claimed? ", button [ class "link", E.onClick (OpenPanel LoginP) ] [ text "Log in" ] ]
+                ]
+
+        LoginP ->
+            sheet "Log in"
+                [ authForm
+                    [ nameField
+                    , passField "Password" False
+                    , errorLine
+                    , submit "Log in"
+                    ]
+                , p [ class "sheet-foot" ]
+                    [ button [ class "link", E.onClick (OpenPanel RecoverP) ] [ text "Forgot your password?" ]
+                    , text " · "
+                    , button [ class "link", E.onClick (OpenPanel ClaimP) ] [ text "Claim a name" ]
+                    ]
+                ]
+
+        RecoverP ->
+            sheet "New password"
+                [ p [ class "muted" ] [ text "Use the recovery code you saved when you claimed your name." ]
+                , authForm
+                    [ nameField
+                    , field "Recovery code" [ A.value fm.code, E.onInput FormCode, A.placeholder "xxxx-xxxx-xxxx", A.autocomplete False, A.spellcheck False, A.attribute "autocapitalize" "off" ]
+                    , passField "New password" True
+                    , errorLine
+                    , submit "Set password"
+                    ]
+                ]
+
+        RecoveryP code ->
+            sheet "Save this code"
+                [ p [] [ text "If you ever forget your password, this code lets you set a new one. It's the only way back in, and we'll only show it this once." ]
+                , div [ class "join-code recovery" ] [ b [] [ text code ] ]
+                , button [ class "btn small", E.onClick (CopyRecovery code) ] [ text "Copy code" ]
+                , div [ class "actions" ] [ button [ class "btn primary big", E.onClick ClosePanel ] [ text "I've saved it" ] ]
+                ]
+
+        FriendsP ->
+            let
+                incoming =
+                    List.filter (\f -> f.status == "incoming") model.friends
+
+                outgoing =
+                    List.filter (\f -> f.status == "outgoing") model.friends
+
+                mates =
+                    model.friends
+                        |> List.filter (\f -> f.status == "friend")
+                        |> List.sortBy
+                            (\f ->
+                                if f.inRoom then
+                                    0
+
+                                else if f.online then
+                                    1
+
+                                else
+                                    2
+                            )
+
+                row f extra =
+                    li [ class "friend" ]
+                        (i
+                            [ classList [ ( "status-dot", True ), ( "on", f.online || f.inRoom ) ] ]
+                            []
+                            :: span [ class "friend-name" ]
+                                [ text f.name
+                                , span [ class "friend-status" ]
+                                    [ text
+                                        (if f.status == "incoming" then
+                                            "wants to be friends"
+
+                                         else if f.status == "outgoing" then
+                                            "asked"
+
+                                         else if f.inRoom then
+                                            "in a party room"
+
+                                         else if f.online then
+                                            "online"
+
+                                         else
+                                            "offline"
+                                        )
+                                    ]
+                                ]
+                            :: extra
+                        )
+            in
+            sheet "Friends"
+                [ Html.form [ class "name-form", E.onSubmit AddFriend ]
+                    [ input [ A.value model.friendDraft, E.onInput FriendDraft, A.placeholder "Add a friend by name", A.attribute "aria-label" "Friend's name", A.autocomplete False, A.spellcheck False ] []
+                    , button [ class "btn small", A.type_ "submit", A.disabled (String.trim model.friendDraft == "") ] [ text "Add" ]
+                    ]
+                , errorLine
+                , if List.isEmpty model.friends then
+                    p [ class "muted" ] [ text "No friends yet. Add someone by the name they claimed." ]
+
+                  else
+                    ul [ class "friends" ]
+                        (List.map (\f -> row f [ button [ class "btn small primary", E.onClick (FriendAction "acceptFriend" f.name) ] [ text "Accept" ], button [ class "icon-btn", E.onClick (FriendAction "removeFriend" f.name), A.attribute "aria-label" "Decline" ] [ text "✕" ] ]) incoming
+                            ++ List.map
+                                (\f ->
+                                    row f
+                                        [ if f.inRoom then
+                                            button [ class "btn small primary", E.onClick (JoinFriend f.name), A.disabled (model.knock /= Nothing) ] [ text "Join" ]
+
+                                          else
+                                            text ""
+                                        ]
+                                )
+                                mates
+                            ++ List.map (\f -> row f [ button [ class "icon-btn", E.onClick (FriendAction "removeFriend" f.name), A.attribute "aria-label" "Cancel request" ] [ text "✕" ] ]) outgoing
+                        )
+                , p [ class "sheet-foot" ]
+                    [ text ("Playing as " ++ Maybe.withDefault "" model.account ++ " · ")
+                    , button [ class "link", E.onClick LogOut ] [ text "Log out" ]
+                    ]
+                ]
 
 
 {-| The name of each part of the world, for the banner as you arrive.
@@ -1897,7 +2525,7 @@ home model =
                 [ button [ class "hero-pip", E.onClick OpenShop, A.attribute "aria-label" "Choose your hopper" ] [ Draw.skinPreview model.skin 0 ]
                 , logo
                 , p [ class "tagline" ] [ text "Hop across roads, rivers and rails. How far can you go?" ]
-                , nameForm model "Save"
+                , accountArea model
                 , div [ class "actions" ]
                     [ button [ class "btn primary big", E.onClick (Go "/play") ] [ text "Play solo" ]
                     , button [ class "btn big", E.onClick CreateRoom, A.disabled (not model.online) ] [ text "Play with friends" ]
@@ -2153,6 +2781,11 @@ soloHud model =
 
                                       else
                                         text ""
+                                    , if model.account == Nothing && run.me.best > 0 then
+                                        button [ class "claim-nudge", E.onClick (OpenPanel ClaimP) ] [ text "Claim your name to get on the leaderboard →" ]
+
+                                      else
+                                        text ""
                                     , div [ class "actions" ]
                                         [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Hop again" ]
                                         , a [ class "btn", A.href "/" ] [ text "Home" ]
@@ -2291,6 +2924,23 @@ partyHud id model =
             Nothing ->
                 text ""
         , roster
+        , case model.room of
+            Just r ->
+                case r.knocks of
+                    who :: _ ->
+                        div [ class "knock-ask" ]
+                            [ p [] [ b [] [ text who ], text " wants to join. Let them in?" ]
+                            , div [ class "knock-buttons" ]
+                                [ button [ class "btn small primary", E.onClick (Admit who True) ] [ text "Let in" ]
+                                , button [ class "btn small", E.onClick (Admit who False) ] [ text "Not now" ]
+                                ]
+                            ]
+
+                    [] ->
+                        text ""
+
+            Nothing ->
+                text ""
         , if not model.connected then
             div [ class "tip" ] [ text "Connecting…" ]
 
@@ -2529,7 +3179,7 @@ roomDecoder =
         (D.field "now" D.float)
         (D.field "you" (D.nullable D.int))
         (D.field "full" D.bool)
-        |> D.andThen (\f -> D.map f (D.field "seats" (D.list seatDecoder)))
+        |> D.andThen (\f -> D.map2 f (D.field "seats" (D.list seatDecoder)) (D.oneOf [ D.field "knocks" (D.list D.string), D.succeed [] ]))
 
 
 posDecoder : D.Decoder ( Int, ( Float, Int ), Int )
@@ -2546,9 +3196,19 @@ posDecoder =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
+subscriptions model =
     Sub.batch
-        [ Browser.Events.onAnimationFrame Frame
+        [ if model.panel == Just FriendsP then
+            Time.every 8000 FriendsTick
+
+          else
+            Sub.none
+        , if model.knock /= Nothing then
+            Time.every 2000 KnockTick
+
+          else
+            Sub.none
+        , Browser.Events.onAnimationFrame Frame
         , Browser.Events.onKeyDown (D.map Key (D.field "key" D.string))
         , Browser.Events.onResize Resized
         , swipe Swipe
