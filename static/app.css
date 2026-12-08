@@ -488,7 +488,7 @@ input {
 /* ------------------------------------------------------------ zone banner */
 
 .zone-banner {
-  position: fixed; left: 50%; top: calc(64px + var(--safe-t)); z-index: 6;
+  position: fixed; left: 50%; top: calc(112px + var(--safe-t)); z-index: 6;
   display: flex; flex-direction: column; align-items: center;
   padding: 8px 26px 6px; border-radius: 20px; pointer-events: none; white-space: nowrap;
   background: var(--paper); color: var(--ink);

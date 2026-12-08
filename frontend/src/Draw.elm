@@ -1123,10 +1123,10 @@ crossings s r =
                 World.trainWarning r s.t
 
             leftX =
-                max (s.left + 0.08) -0.95
+                max (s.left + 0.28) -0.9
 
             rightX =
-                min (s.left + s.width - 0.72) (toFloat World.cols + 0.3)
+                min (s.left + s.width - 0.92) (toFloat World.cols + 0.25)
         in
         g [] [ crossing leftX y warn s.t, crossing rightX y warn s.t ]
 
