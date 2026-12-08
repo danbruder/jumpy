@@ -1,8 +1,12 @@
 # Jump!
 
+![Jump! in play: a hopper crossing roads with burger cars, rivers and trees](docs/screenshot.png)
+
+Play it at https://jumpy.lh.danbruder.com
+
 An endless hopping game. Hop your little round hopper across roads, rivers
 and railway lines for as long as you can, and don't let the fog catch up.
-Play alone (it works offline, too) or make a room and send the link: up to
+Play alone (it works offline, too) or make a room and share its six-digit code or link: up to
 four hoppers race up the same road at the same time.
 
 Rust (axum, rusqlite) + an Elm app, built like `cheese`: one binary that
