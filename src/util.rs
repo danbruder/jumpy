@@ -15,9 +15,11 @@ pub fn oops(msg: impl Into<String>) -> anyhow::Error {
 }
 
 /// Letters and digits that can't be misread (no 0/O, 1/l/I).
+#[cfg(test)]
 const ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
 
 /// A random string of `n` characters from `ALPHABET`.
+#[cfg(test)]
 pub fn token(n: usize) -> String {
     let mut bytes = vec![0u8; n];
     getrandom::fill(&mut bytes).expect("random bytes");

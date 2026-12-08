@@ -219,6 +219,7 @@ type alias Model =
     , notice : Maybe String
     , others : Dict Int Other
     , copied : Bool
+    , code : String
     , busyNow : Bool
     , coins : Int
     , owned : List String
@@ -294,6 +295,7 @@ init flags url key =
             , notice = Nothing
             , others = Dict.empty
             , copied = False
+            , code = ""
             , busyNow = False
             , coins = flags.coins
             , owned = flags.owned
@@ -482,6 +484,9 @@ type Msg
     | SaveName
     | NameChecked String (Result Http.Error String)
     | CreateRoom
+    | TypeCode String
+    | JoinCode
+    | RoomFound (Result Http.Error String)
     | RoomCreated (Result Http.Error String)
     | GotScores (Result Http.Error (List Score))
     | PushedScores D.Value
@@ -590,6 +595,31 @@ update msg model =
                 , expect = Http.expectJson RoomCreated (D.field "id" D.string)
                 }
             )
+
+        TypeCode c ->
+            ( { model | code = String.left 12 c, notice = Nothing }, Cmd.none )
+
+        JoinCode ->
+            if String.trim model.code == "" then
+                ( model, Cmd.none )
+
+            else
+                ( model
+                , Http.post
+                    { url = "/rpc/findRoom"
+                    , body = Http.jsonBody (JE.object [ ( "code", JE.string model.code ) ])
+                    , expect = Http.expectJson RoomFound (D.field "id" D.string)
+                    }
+                )
+
+        RoomFound (Ok id) ->
+            ( { model | code = "" }, Nav.pushUrl model.key ("/r/" ++ id) )
+
+        RoomFound (Err (Http.BadStatus _)) ->
+            ( { model | notice = Just "No room with that code. Check the numbers?" }, Cmd.none )
+
+        RoomFound (Err _) ->
+            ( { model | notice = Just "Couldn't reach the server to find that room." }, Cmd.none )
 
         RoomCreated (Ok id) ->
             ( model, Nav.pushUrl model.key ("/r/" ++ id) )
@@ -1740,20 +1770,30 @@ home model =
             , nameForm model "Save"
             , div [ class "actions" ]
                 [ button [ class "btn primary big", E.onClick (Go "/play") ] [ text "Play solo" ]
-                , button [ class "btn big daily", E.onClick (Go "/daily") ]
-                    [ text "Daily challenge"
-                    , if model.dailyBest > 0 then
-                        span [ class "btn-note" ] [ text ("today " ++ String.fromInt model.dailyBest) ]
-
-                      else
-                        span [ class "btn-note" ] [ text "new road every day" ]
-                    ]
                 , button [ class "btn big", E.onClick CreateRoom, A.disabled (not model.online) ] [ text "Play with friends" ]
                 ]
+            , if model.online then
+                Html.form [ class "join-form", E.onSubmit JoinCode ]
+                    [ span [ class "join-label" ] [ text "Got a code?" ]
+                    , input
+                        [ A.value model.code
+                        , E.onInput TypeCode
+                        , A.placeholder "123 456"
+                        , A.attribute "inputmode" "numeric"
+                        , A.attribute "aria-label" "Room code"
+                        , A.autocomplete False
+                        , A.spellcheck False
+                        ]
+                        []
+                    , button [ class "btn small", A.type_ "submit", A.disabled (String.trim model.code == "") ] [ text "Join" ]
+                    ]
+
+              else
+                text ""
             , p [ class "hint" ]
                 [ text
                     (if model.online then
-                        "Friends: make a room and send the link. Up to four hoppers."
+                        "Friends: make a room, then share the code or the link. Up to four hoppers."
 
                      else
                         "You're offline. Solo still works, and your scores go up when you're back."
@@ -1765,6 +1805,22 @@ home model =
 
               else
                 text ""
+            ]
+        , button [ class "card daily-card", E.onClick (Go "/daily") ]
+            [ span [ class "daily-icon", A.attribute "aria-hidden" "true" ] [ text "📅" ]
+            , span [ class "daily-text" ]
+                [ b [] [ text "Daily challenge" ]
+                , span []
+                    [ text
+                        (if model.dailyBest > 0 then
+                            "Same road for everyone today · your best " ++ String.fromInt model.dailyBest
+
+                         else
+                            "Same road for everyone today"
+                        )
+                    ]
+                ]
+            , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
             ]
         , installHint model
         , div [ class "card board" ]
@@ -2040,6 +2096,17 @@ partyHud id model =
         link =
             model.origin ++ "/r/" ++ id
 
+        joinCode =
+            if String.length id == 6 && String.all Char.isDigit id then
+                div [ class "join-code" ]
+                    [ span [ class "join-code-label" ] [ text "Join code" ]
+                    , b [] [ text (String.left 3 id ++ " " ++ String.dropLeft 3 id) ]
+                    , span [ class "join-code-how" ] [ text ("Friends tap Got a code? on " ++ String.replace "https://" "" model.origin) ]
+                    ]
+
+            else
+                text ""
+
         share =
             div [ class "share" ]
                 [ input [ A.value link, A.readonly True, A.id "share-link", A.attribute "aria-label" "Room link" ] []
@@ -2110,7 +2177,8 @@ partyHud id model =
                     div [ class "overlay center" ]
                         [ div [ class "card lobby" ]
                             [ h2 [] [ text "Party room" ]
-                            , p [ class "muted" ] [ text "Send this link to up to three friends. Everyone plays the same road at the same time." ]
+                            , p [ class "muted" ] [ text "Up to three friends can join. Everyone plays the same road at the same time." ]
+                            , joinCode
                             , share
                             , div [ class "slots" ]
                                 (List.map

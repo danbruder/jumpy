@@ -1,5 +1,5 @@
 //! The JSON RPC methods (`POST /rpc/{method}`). There are no accounts: a
-//! name lives in the browser, and rooms are just links.
+//! name lives in the browser, and rooms are a link or a six-digit code.
 
 use anyhow::Result;
 use serde::Deserialize;
@@ -7,11 +7,16 @@ use serde_json::{json, Value};
 
 use crate::app::App;
 use crate::scores;
-use crate::util::{clean_name, oops, token};
+use crate::util::{clean_name, oops};
 
 #[derive(Deserialize)]
 struct NameIn {
     name: String,
+}
+
+#[derive(Deserialize)]
+struct CodeIn {
+    code: String,
 }
 
 #[derive(Deserialize)]
@@ -46,7 +51,15 @@ fn parse<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T> {
 
 pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
     match method {
-        "createRoom" => Ok(json!({"id": token(6)})),
+        "createRoom" => Ok(json!({"id": app.hub.open_new()})),
+        // A typed join code: the room's id, if it's open.
+        "findRoom" => {
+            let b: CodeIn = parse(body)?;
+            match app.hub.find(&b.code) {
+                Some(id) => Ok(json!({"id": id})),
+                None => Err(oops("No room with that code. Check the numbers?")),
+            }
+        }
         // What a name will show as, so the page can say so straight away.
         "cleanName" => {
             let b: NameIn = parse(body)?;

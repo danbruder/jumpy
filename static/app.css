@@ -454,3 +454,32 @@ input {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ------------------------------------------------------- join codes, daily */
+
+.join-form { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.join-label { font-weight: 800; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.join-form input { letter-spacing: 2px; text-align: center; font-weight: 800; }
+
+.join-code {
+  display: flex; flex-direction: column; align-items: center;
+  margin: 12px 0; padding: 12px 10px 10px;
+  background: var(--paper-2); border: 2px dashed #ecdcb8; border-radius: 18px;
+}
+.join-code-label { font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.join-code b { font-family: var(--display); font-size: 46px; line-height: 1.1; letter-spacing: 4px; color: var(--ink); }
+.join-code-how { font-size: 13px; font-weight: 700; color: var(--muted); }
+
+.daily-card {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 16px; border: 0; cursor: pointer; text-align: left; font: inherit; color: var(--ink);
+  background: linear-gradient(120deg, #e9f7ff, #f1ecff);
+  transition: transform 0.12s var(--spring);
+}
+.daily-card:hover { transform: translateY(-1px); }
+.daily-card:active { transform: translateY(2px); }
+.daily-icon { font-size: 28px; }
+.daily-text { flex: 1; display: flex; flex-direction: column; }
+.daily-text b { font-family: var(--display); font-size: 19px; line-height: 1.1; }
+.daily-text span { font-size: 13px; font-weight: 700; color: var(--muted); }
+.daily-go { font-size: 30px; font-weight: 800; color: var(--sky); }

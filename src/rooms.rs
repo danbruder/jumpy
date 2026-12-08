@@ -141,6 +141,26 @@ impl Hub {
         Some(room.clone())
     }
 
+    /// Open a new room under a fresh six-digit join code, one that no open
+    /// room is using.
+    pub fn open_new(&self) -> String {
+        loop {
+            let code = (100_000 + crate::util::random_u32() % 900_000).to_string();
+            if !self.rooms.lock().unwrap().contains_key(&code) {
+                self.room(&code);
+                return code;
+            }
+        }
+    }
+
+    /// The id of the open room a typed join code names, if there is one.
+    /// Spaces and dashes are fine ("482 913"), and so is a pasted link.
+    pub fn find(&self, typed: &str) -> Option<String> {
+        let tail = typed.trim().trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        let id: String = tail.chars().filter(|c| !matches!(c, ' ' | '-')).collect::<String>().to_lowercase();
+        (valid_id(&id) && self.rooms.lock().unwrap().contains_key(&id)).then_some(id)
+    }
+
     /// Drop rooms nobody has been in for a while.
     pub fn sweep(&self) {
         let cutoff = now_ms() - IDLE_MS;
