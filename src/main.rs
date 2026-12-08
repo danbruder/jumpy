@@ -1,0 +1,417 @@
+//! Jumpy: an endless hopping game. Hop across roads, rivers and rails, alone
+//! (it works offline) or with up to three friends in a shared room. One
+//! Rust binary serves the JSON RPC API, a websocket per room, and the Elm
+//! app (embedded in release builds, read from disk in debug).
+
+mod api;
+mod app;
+mod db;
+mod rooms;
+mod scores;
+mod util;
+
+use axum::{
+    body::Bytes,
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path, State,
+    },
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+
+use crate::app::App;
+use crate::rooms::{Action, Event};
+use crate::util::UserError;
+
+fn env(key: &str) -> Option<String> {
+    std::env::var(key).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
+        .init();
+    let path = env("DATABASE_PATH").unwrap_or_else(|| "data/jumpy.db".into());
+    let db = db::Db::open(&path)?;
+    let app = App::new(db);
+    let hub = app.hub.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            hub.sweep();
+        }
+    });
+    let port = env("PORT").unwrap_or_else(|| "8080".into());
+    let addr = format!("0.0.0.0:{port}");
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    tracing::info!(%addr, db = %path, build = BUILD, "jumpy is listening");
+    axum::serve(listener, router(app))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}
+
+fn router(app: App) -> Router {
+    Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/version", get(version))
+        .route("/rpc/{method}", post(rpc))
+        .route("/ws/{id}", get(ws))
+        .route("/assets/{*file}", get(asset))
+        .route("/favicon.ico", get(|h: HeaderMap| async move { serve("icon.svg", &h) }))
+        .route("/apple-touch-icon.png", get(|h: HeaderMap| async move { serve("icon-180.png", &h) }))
+        .route("/r/{id}", get(room_page))
+        // At the root so it can keep every page offline.
+        .route("/sw.js", get(|h: HeaderMap| async move { serve("sw.js", &h) }))
+        .fallback(get(index))
+        .with_state(app)
+}
+
+// ------------------------------------------------------------------ RPC
+
+fn error_response(e: anyhow::Error) -> Response {
+    if e.downcast_ref::<UserError>().is_some() {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": e.to_string()}))).into_response();
+    }
+    tracing::error!(error = %format!("{e:#}"), "request failed");
+    (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "Something went wrong on our end. Try again in a minute."}))).into_response()
+}
+
+/// Only same-site scripts can send `application/json` without a preflight,
+/// so requiring it keeps other sites from posting here.
+fn is_json(headers: &HeaderMap) -> bool {
+    headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json"))
+}
+
+async fn rpc(State(app): State<App>, Path(method): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    if !is_json(&headers) {
+        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, Json(json!({"error": "expected application/json"}))).into_response();
+    }
+    let body: Value = if body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "bad json"}))).into_response(),
+        }
+    };
+    let mut res = match api::dispatch(&app, &method, &body).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => error_response(e),
+    };
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+// ------------------------------------------------------------ websocket
+
+/// One socket per room page. The page's first message is `join` (its
+/// browser id and name); the server sends `room` snapshots, `pos` updates
+/// and `error`s.
+async fn ws(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
+    if let (Some(origin), Some(host)) = (headers.get(header::ORIGIN), headers.get(header::HOST)) {
+        let origin = origin.to_str().unwrap_or("");
+        let host = host.to_str().unwrap_or("");
+        let same = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")) == Some(host);
+        if !same {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    let Some(room) = app.hub.room(&id) else { return StatusCode::NOT_FOUND.into_response() };
+    upgrade.on_upgrade(move |socket| play(app, room, socket))
+}
+
+async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
+    let (mut tx, mut rx) = socket.split();
+    let mut events = room.tx.subscribe();
+    // Who this socket is, once it has said (`join`).
+    let mut pid: Option<String> = None;
+    let every = std::time::Duration::from_secs(20);
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    let snapshot = |pid: &Option<String>| app.hub.view(&room, pid.as_deref()).to_string();
+    if tx.send(Message::Text(snapshot(&pid).into())).await.is_ok() {
+        loop {
+            tokio::select! {
+                msg = rx.next() => {
+                    let Some(Ok(msg)) = msg else { break };
+                    let Message::Text(text) = msg else { continue };
+                    let action = match serde_json::from_str::<Action>(&text) {
+                        Ok(a) => a,
+                        Err(_) => continue,
+                    };
+                    if let Action::Join { pid: p, .. } = &action {
+                        if pid.is_some() || p.is_empty() || p.len() > 64 {
+                            continue;
+                        }
+                        pid = Some(p.clone());
+                    }
+                    let Some(me) = pid.clone() else { continue };
+                    if let Err(e) = app.hub.act(&room, &me, action) {
+                        let message = if e.downcast_ref::<UserError>().is_some() {
+                            e.to_string()
+                        } else {
+                            tracing::error!(error = %format!("{e:#}"), "room action failed");
+                            "Something went wrong on our end.".to_string()
+                        };
+                        if message.contains("full") {
+                            // A watcher: not in the room, so nothing to leave.
+                            pid = None;
+                        }
+                        let err = json!({"type": "error", "message": message}).to_string();
+                        if tx.send(Message::Text(err.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                event = events.recv() => {
+                    let out = match event {
+                        Ok(Event::Changed) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => snapshot(&pid),
+                        Ok(Event::Pos(m)) => m.to_string(),
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    };
+                    if tx.send(Message::Text(out.into())).await.is_err() {
+                        break;
+                    }
+                }
+                _ = ping.tick() => {
+                    if tx.send(Message::Ping(Bytes::new())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(p) = pid {
+        app.hub.leave(&room, &p);
+    }
+}
+
+// ------------------------------------------------------------- frontend
+
+#[cfg(embed_frontend)]
+mod files {
+    pub fn get(name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+        let bytes: &'static [u8] = match name {
+            "index.html" => include_bytes!("../static/index.html"),
+            "app.css" => include_bytes!("../static/app.css"),
+            "icon.svg" => include_bytes!("../static/icon.svg"),
+            "icon-180.png" => include_bytes!("../static/icon-180.png"),
+            "icon-192.png" => include_bytes!("../static/icon-192.png"),
+            "icon-512.png" => include_bytes!("../static/icon-512.png"),
+            "icon-maskable-512.png" => include_bytes!("../static/icon-maskable-512.png"),
+            "manifest.webmanifest" => include_bytes!("../static/manifest.webmanifest"),
+            "sw.js" => include_bytes!("../static/sw.js"),
+            "main.js" => include_bytes!(concat!(env!("OUT_DIR"), "/main.js")),
+            _ => return None,
+        };
+        Some(bytes.into())
+    }
+
+    pub fn get_gz(name: &str) -> Option<&'static [u8]> {
+        match name {
+            "main.js" => Some(include_bytes!(concat!(env!("OUT_DIR"), "/main.js.gz"))),
+            "app.css" => Some(include_bytes!(concat!(env!("OUT_DIR"), "/app.css.gz"))),
+            _ => None,
+        }
+    }
+
+    pub const ETAG: Option<&str> = Some(concat!("\"", env!("JUMPY_BUILD_ID"), "\""));
+}
+
+#[cfg(not(embed_frontend))]
+mod files {
+    /// Dev: read from disk so frontend edits never need a Rust rebuild.
+    pub fn get(name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+        let root = env!("CARGO_MANIFEST_DIR");
+        let path = match name {
+            "main.js" => format!("{root}/frontend/dist/main.js"),
+            "index.html" | "app.css" | "icon.svg" | "icon-180.png" | "icon-192.png" | "icon-512.png" | "icon-maskable-512.png"
+            | "manifest.webmanifest" | "sw.js" => format!("{root}/static/{name}"),
+            _ => return None,
+        };
+        std::fs::read(path).ok().map(Into::into)
+    }
+
+    pub fn get_gz(_: &str) -> Option<&'static [u8]> {
+        None
+    }
+
+    pub const ETAG: Option<&str> = None;
+}
+
+fn content_type(name: &str) -> &'static str {
+    match name.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("webmanifest") => "application/manifest+json",
+        _ => "application/octet-stream",
+    }
+}
+
+fn serve(name: &str, req: &HeaderMap) -> Response {
+    if let Some(etag) = files::ETAG {
+        if req.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag) {
+            return StatusCode::NOT_MODIFIED.into_response();
+        }
+    }
+    let gzip_ok = req.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("gzip"));
+    let (body, gzipped): (Vec<u8>, bool) = match files::get_gz(name).filter(|_| gzip_ok) {
+        Some(gz) => (gz.to_vec(), true),
+        None => match files::get(name) {
+            Some(b) => (b.into_owned(), false),
+            None => return StatusCode::NOT_FOUND.into_response(),
+        },
+    };
+    let mut res = body.into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type(name)));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    if gzipped {
+        h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    if let Some(etag) = files::ETAG {
+        h.insert(header::ETAG, HeaderValue::from_static(etag));
+    }
+    res
+}
+
+async fn asset(Path(file): Path<String>, headers: HeaderMap) -> Response {
+    serve(&file, &headers)
+}
+
+/// Build id: set by build.rs for release builds, "dev" otherwise. Pages
+/// poll `/version` and reload themselves after a deploy (not mid-run).
+const BUILD: &str = match option_env!("JUMPY_BUILD_ID") {
+    Some(b) => b,
+    None => "dev",
+};
+
+async fn version() -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], BUILD).into_response()
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn page(title: &str, description: &str) -> Response {
+    let Some(html) = files::get("index.html") else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let html = String::from_utf8_lossy(&html)
+        .replace("__BUILD__", BUILD)
+        .replace("__TITLE__", &escape(title))
+        .replace("__DESCRIPTION__", &escape(description));
+    let mut res = html.into_response();
+    res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    res
+}
+
+const TAGLINE: &str = "Hop across roads, rivers and rails. Play alone, even offline, or with up to three friends.";
+
+async fn index() -> Response {
+    page("Jumpy · hop across everything", TAGLINE)
+}
+
+async fn room_page(Path(_id): Path<String>) -> Response {
+    page("Hop with me · Jumpy", "Tap to join the room. Up to four hoppers, one road.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    fn app() -> App {
+        App::new(db::Db::temp())
+    }
+
+    async fn send(app: &App, req: Request<Body>) -> (StatusCode, Value) {
+        let res = router(app.clone()).oneshot(req).await.unwrap();
+        let status = res.status();
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    fn rpc_req(method: &str, body: Value) -> Request<Body> {
+        Request::post(format!("/rpc/{method}")).header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()
+    }
+
+    #[tokio::test]
+    async fn rooms_and_scores_over_rpc() {
+        let app = app();
+        let (s, v) = send(&app, rpc_req("createRoom", json!({}))).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(rooms::valid_id(v["id"].as_str().unwrap()));
+        let (s, v) = send(&app, rpc_req("submitScore", json!({"name": "Pip", "score": 31}))).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["top"][0]["score"], 31);
+        let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
+        assert_eq!(v["top"][0]["name"], "Pip");
+        assert_eq!(send(&app, rpc_req("nope", json!({}))).await.0, StatusCode::BAD_REQUEST);
+        let form = Request::post("/rpc/scores").header("content-type", "text/plain").body(Body::empty()).unwrap();
+        assert_eq!(send(&app, form).await.0, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let res = router(app).oneshot(Request::get("/healthz").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    /// Two browsers in one room over real sockets.
+    #[tokio::test]
+    async fn two_hoppers_over_websockets() {
+        use tokio_tungstenite::tungstenite::Message as M;
+        type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+        let app = app();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(std::future::IntoFuture::into_future(axum::serve(listener, router(app.clone()))));
+
+        let connect = || async move { tokio_tungstenite::connect_async(format!("ws://{addr}/ws/party1")).await.unwrap().0 };
+        async fn next(ws: &mut Ws, kind: &str, ok: impl Fn(&Value) -> bool) -> Value {
+            loop {
+                let Some(Ok(M::Text(t))) = ws.next().await else { continue };
+                let v: Value = serde_json::from_str(&t).unwrap();
+                if v["type"] == kind && ok(&v) {
+                    return v;
+                }
+            }
+        }
+        let mut a = connect().await;
+        a.send(M::Text(r#"{"type":"join","pid":"aaa","name":"Ann"}"#.into())).await.unwrap();
+        next(&mut a, "room", |v| v["you"] == 0).await;
+        let mut b = connect().await;
+        b.send(M::Text(r#"{"type":"join","pid":"bbb","name":"Bo"}"#.into())).await.unwrap();
+        next(&mut b, "room", |v| v["you"] == 1).await;
+
+        b.send(M::Text(r#"{"type":"start"}"#.into())).await.unwrap();
+        let ra = next(&mut a, "room", |v| v["phase"] == "playing").await;
+        let rb = next(&mut b, "room", |v| v["phase"] == "playing").await;
+        assert_eq!(ra["seed"], rb["seed"], "one world for everyone");
+
+        a.send(M::Text(r#"{"type":"pos","x":5,"y":2,"best":2}"#.into())).await.unwrap();
+        let p = next(&mut b, "pos", |_| true).await;
+        assert_eq!(p["slot"], 0);
+        assert_eq!(p["y"], 2);
+
+        a.send(M::Text(r#"{"type":"out","best":2,"how":"splash"}"#.into())).await.unwrap();
+        drop(b);
+        let over = next(&mut a, "room", |v| v["phase"] == "over").await;
+        assert_eq!(over["seats"][0]["how"], "splash");
+    }
+}

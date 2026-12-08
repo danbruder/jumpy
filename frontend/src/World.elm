@@ -1,0 +1,542 @@
+module World exposing
+    ( Hit(..)
+    , Kind(..)
+    , Mover
+    , Row
+    , World
+    , check
+    , cols
+    , difficulty
+    , drift
+    , ensure
+    , hash
+    , init
+    , moverX
+    , row
+    , trainX
+    , trainWarning
+    , blocked
+    )
+
+{-| The world: an endless stack of rows built from a seed. Every page that
+plays the same seed builds exactly the same rows, and every moving thing's
+place is a function of the round's clock, so four browsers see the same
+traffic without the server simulating anything.
+
+Rows count up from 0 (the start line). Columns 0 to 10 are playable;
+movers wrap around a longer loop so they enter and leave off screen.
+
+-}
+
+import Array exposing (Array)
+import Bitwise
+
+
+cols : Int
+cols =
+    11
+
+
+type Kind
+    = Grass
+    | Road
+    | River
+    | Rail
+
+
+type alias Mover =
+    { at : Float
+    , len : Float
+    , look : Int
+    }
+
+
+type alias Row =
+    { y : Int
+    , kind : Kind
+    , trees : List Int
+    , pads : List Int
+    , dir : Float
+    , speed : Float
+    , movers : List Mover
+    , period : Float
+    , phase : Float
+    , look : Int
+    }
+
+
+type alias World =
+    { seed : Int
+    , rows : Array Row
+    , gen : Gen
+    }
+
+
+type alias Gen =
+    { kind : Kind
+    , left : Int
+    , lastRiverDir : Float
+    , n : Int
+    }
+
+
+
+-- RANDOM: a 32-bit hash, the same on every page.
+
+
+imul : Int -> Int -> Int
+imul a b =
+    let
+        ah =
+            Bitwise.and (Bitwise.shiftRightZfBy 16 a) 0xFFFF
+
+        al =
+            Bitwise.and a 0xFFFF
+
+        bh =
+            Bitwise.and (Bitwise.shiftRightZfBy 16 b) 0xFFFF
+
+        bl =
+            Bitwise.and b 0xFFFF
+    in
+    Bitwise.shiftRightZfBy 0 (al * bl + Bitwise.shiftLeftBy 16 (ah * bl + al * bh))
+
+
+hash : Int -> Int -> Int
+hash a b =
+    let
+        h1 =
+            imul (Bitwise.xor a (imul b 0x9E3779B1)) 0x85EBCA6B
+
+        h2 =
+            imul (Bitwise.xor h1 (Bitwise.shiftRightZfBy 13 h1)) 0xC2B2AE35
+    in
+    Bitwise.shiftRightZfBy 0 (Bitwise.xor h2 (Bitwise.shiftRightZfBy 16 h2))
+
+
+{-| A number in [0, 1) for row `y`, draw `k`.
+-}
+rand : Int -> Int -> Int -> Float
+rand seed y k =
+    toFloat (hash (hash seed (y + 7919)) k) / 4294967296
+
+
+pick : Float -> Int -> Int -> Int
+pick r lo hi =
+    lo + min (hi - lo) (floor (r * toFloat (hi - lo + 1)))
+
+
+{-| 0 at the start, 1 by row 300.
+-}
+difficulty : Int -> Float
+difficulty y =
+    clamp 0 1 (toFloat y / 300)
+
+
+
+-- BUILDING ROWS
+
+
+init : Int -> World
+init seed =
+    ensure 80 { seed = seed, rows = Array.empty, gen = { kind = Grass, left = 4, lastRiverDir = 1, n = 0 } }
+
+
+{-| Make sure rows up to `y` exist.
+-}
+ensure : Int -> World -> World
+ensure y world =
+    if Array.length world.rows > y + 1 then
+        world
+
+    else
+        ensure y (next world)
+
+
+next : World -> World
+next world =
+    let
+        y =
+            Array.length world.rows
+
+        r =
+            rand world.seed y
+
+        d =
+            difficulty y
+
+        g =
+            world.gen
+
+        prev =
+            Array.get (y - 1) world.rows
+
+        ( kind, left ) =
+            if g.left > 0 then
+                ( g.kind, g.left - 1 )
+
+            else if g.kind /= Grass then
+                -- A breather between hazards (shorter as it gets harder).
+                ( Grass, pick (r 1) 0 (if d > 0.5 then 1 else 2) )
+
+            else
+                let
+                    k =
+                        r 2
+                in
+                if y > 12 && k < 0.2 then
+                    ( Rail, pick (r 3) 0 1 )
+
+                else if k < 0.58 then
+                    ( Road, pick (r 3) 0 (2 + round (2 * d)) )
+
+                else
+                    ( River, pick (r 3) 0 2 )
+
+        made =
+            build world.seed y kind g prev
+    in
+    { world
+        | rows = Array.push made world.rows
+        , gen =
+            { kind = kind
+            , left = left
+            , lastRiverDir = if kind == River && made.speed > 0 then made.dir else g.lastRiverDir
+            , n = g.n + 1
+            }
+    }
+
+
+build : Int -> Int -> Kind -> Gen -> Maybe Row -> Row
+build seed y kind g prev =
+    let
+        r =
+            rand seed y
+
+        d =
+            difficulty y
+
+        dir =
+            if r 10 < 0.5 then
+                1
+
+            else
+                -1
+
+        base =
+            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999 }
+    in
+    case kind of
+        Grass ->
+            if y < 3 then
+                { base | trees = [] }
+
+            else
+                let
+                    -- One column always stays open, and nothing grows in
+                    -- front of a lily pad.
+                    open =
+                        pick (r 12) 1 9
+
+                    avoid =
+                        open :: (prev |> Maybe.map .pads |> Maybe.withDefault [])
+
+                    count =
+                        pick (r 13) 0 (2 + round (2 * d))
+
+                    trees =
+                        List.range 0 (count - 1)
+                            |> List.map (\i -> pick (r (20 + i)) 0 (cols - 1))
+                            |> List.filter (\c -> not (List.member c avoid))
+                in
+                { base | trees = unique trees }
+
+        Road ->
+            let
+                truck =
+                    r 14 < 0.3
+
+                len =
+                    if truck then
+                        2.3
+
+                    else
+                        1.3
+
+                speed =
+                    (if truck then
+                        1.4
+
+                     else
+                        2.0
+                    )
+                        + r 15 * 1.6
+                        + d * 2.4
+
+                n =
+                    pick (r 16) 2 (if truck then 3 else 4)
+            in
+            { base | speed = speed, movers = spread (r 17) n len (cycleFor len) (\i -> pick (r (30 + i)) 0 5) (\i -> r (40 + i)) }
+
+        River ->
+            let
+                padsRow =
+                    r 18 < 0.18 && (prev |> Maybe.map (\p -> p.kind /= River || p.speed > 0) |> Maybe.withDefault True)
+
+                blockedBelow =
+                    prev |> Maybe.map .trees |> Maybe.withDefault []
+            in
+            if padsRow then
+                let
+                    pads =
+                        List.range 0 6
+                            |> List.map (\i -> pick (r (50 + i)) 0 (cols - 1))
+                            |> List.filter (\c -> not (List.member c blockedBelow))
+                            |> unique
+                in
+                { base
+                    | pads =
+                        if List.length pads < 2 then
+                            [ 3, 7 ]
+
+                        else
+                            pads
+                }
+
+            else
+                let
+                    len =
+                        toFloat (pick (r 19) 2 (4 - round d)) + 0.2
+
+                    riverDir =
+                        if g.kind == River then
+                            -g.lastRiverDir
+
+                        else
+                            dir
+                in
+                { base
+                    | dir = riverDir
+                    , speed = 0.9 + r 15 * 1.2 + d * 1.4
+                    , movers = spread (r 17) 3 len 20 (always 0) (\i -> r (40 + i))
+                }
+
+        Rail ->
+            { base | period = 4 + r 15 * 3.5 - d * 1.2, phase = r 16 * 10 }
+
+
+cycleFor : Float -> Float
+cycleFor len =
+    if len > 2 then
+        24
+
+    else
+        21
+
+
+{-| `n` movers of length `len`, evenly-ish around a loop of `cycle`.
+-}
+spread : Float -> Int -> Float -> Float -> (Int -> Int) -> (Int -> Float) -> List Mover
+spread start n len cycle look jitter =
+    let
+        gap =
+            cycle / toFloat n
+    in
+    List.range 0 (n - 1)
+        |> List.map
+            (\i ->
+                { at = start * cycle + toFloat i * gap + (jitter i - 0.5) * max 0 (gap - len - 2.5)
+                , len = len
+                , look = look i
+                }
+            )
+
+
+unique : List Int -> List Int
+unique =
+    List.foldr
+        (\c acc ->
+            if List.member c acc then
+                acc
+
+            else
+                c :: acc
+        )
+        []
+
+
+
+-- WHERE THINGS ARE AT TIME t (seconds into the round)
+
+
+row : Int -> World -> Row
+row y world =
+    case Array.get y world.rows of
+        Just r ->
+            r
+
+        Nothing ->
+            -- Behind the start: a hedge of trees.
+            { y = y, kind = Grass, trees = List.range 0 (cols - 1), pads = [], dir = 1, speed = 0, movers = [], period = 0, phase = 0, look = abs y * 37 }
+
+
+loop : Float -> Float -> Float
+loop x m =
+    x - m * toFloat (floor (x / m))
+
+
+{-| The left edge of a mover at time `t`.
+-}
+moverX : Row -> Float -> Mover -> Float
+moverX r t m =
+    let
+        cycle =
+            if r.kind == River then
+                20
+
+            else
+                cycleFor m.len
+
+        margin =
+            (cycle - toFloat cols) / 2
+    in
+    loop (m.at + r.dir * r.speed * t) cycle - margin
+
+
+trainLen : Float
+trainLen =
+    16
+
+
+trainSpeed : Float
+trainSpeed =
+    26
+
+
+{-| The train's left edge, if it's anywhere near the screen.
+-}
+trainX : Row -> Float -> Maybe Float
+trainX r t =
+    let
+        tau =
+            loop (t + r.phase) r.period
+
+        travelled =
+            trainSpeed * tau
+    in
+    if travelled > toFloat cols + trainLen + 8 then
+        Nothing
+
+    else if r.dir > 0 then
+        Just (-trainLen - 4 + travelled)
+
+    else
+        Just (toFloat cols + 4 - travelled)
+
+
+{-| The signal flashes for the last 1.3s before a train.
+-}
+trainWarning : Row -> Float -> Bool
+trainWarning r t =
+    let
+        tau =
+            loop (t + r.phase) r.period
+    in
+    tau > r.period - 1.3 || tau < 0.9
+
+
+
+-- WHAT HAPPENS TO A HOPPER
+
+
+type Hit
+    = Safe
+    | Squashed
+    | Splash
+    | Swept
+    | Train
+
+
+overlaps : Float -> Float -> Float -> Float -> Bool
+overlaps a1 a2 b1 b2 =
+    a1 < b2 && b1 < a2
+
+
+{-| What happens to a hopper standing at (x, y) at time t.
+-}
+check : World -> Float -> Float -> Int -> Hit
+check world t x y =
+    let
+        r =
+            row y world
+    in
+    case r.kind of
+        Grass ->
+            Safe
+
+        Road ->
+            if List.any (\m -> overlaps (x + 0.22) (x + 0.78) (moverX r t m + 0.05) (moverX r t m + m.len - 0.05)) r.movers then
+                Squashed
+
+            else
+                Safe
+
+        Rail ->
+            case trainX r t of
+                Just tx ->
+                    if overlaps (x + 0.15) (x + 0.85) tx (tx + trainLen) then
+                        Train
+
+                    else
+                        Safe
+
+                Nothing ->
+                    Safe
+
+        River ->
+            if x < -0.45 || x > toFloat cols - 0.55 then
+                Swept
+
+            else if r.speed == 0 then
+                if List.member (round x) r.pads && abs (x - toFloat (round x)) < 0.3 then
+                    Safe
+
+                else
+                    Splash
+
+            else if List.any (\m -> onLog (moverX r t m) m.len (x + 0.5)) r.movers then
+                Safe
+
+            else
+                Splash
+
+
+{-| How far a log carries you in `dt` seconds.
+-}
+drift : World -> Int -> Float -> Float
+drift world y dt =
+    let
+        r =
+            row y world
+    in
+    if r.kind == River then
+        r.dir * r.speed * dt
+
+    else
+        0
+
+
+{-| A tree (or the edge of the world) is in the way.
+-}
+blocked : World -> Float -> Int -> Bool
+blocked world x y =
+    let
+        c =
+            round x
+    in
+    c < 0 || c > cols - 1 || List.member c (row y world).trees
+
+
+onLog : Float -> Float -> Float -> Bool
+onLog mx len c =
+    c > mx - 0.05 && c < mx + len + 0.05

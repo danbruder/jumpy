@@ -1,0 +1,1649 @@
+port module Main exposing (main)
+
+{-| Jumpy: hop forward across roads, rivers and rails for as long as you
+can. Solo runs play entirely on this page (offline too); party rooms share
+one seeded world with up to three friends over a websocket.
+-}
+
+import Browser
+import Browser.Events
+import Browser.Navigation as Nav
+import Dict exposing (Dict)
+import Draw
+import Html exposing (..)
+import Html.Attributes as A exposing (class, classList)
+import Html.Events as E
+import Http
+import Json.Decode as D
+import Json.Encode as JE
+import Time
+import Url exposing (Url)
+import World exposing (World)
+
+
+
+-- PORTS
+
+
+port wsOpen : String -> Cmd msg
+
+
+port wsClose : () -> Cmd msg
+
+
+port wsSend : JE.Value -> Cmd msg
+
+
+port wsMessage : (D.Value -> msg) -> Sub msg
+
+
+port wsStatus : (Bool -> msg) -> Sub msg
+
+
+port netStatus : (Bool -> msg) -> Sub msg
+
+
+port swipe : (String -> msg) -> Sub msg
+
+
+port saveName : String -> Cmd msg
+
+
+port saveBest : Int -> Cmd msg
+
+
+{-| Queued in the browser and sent when there's a connection.
+-}
+port submitScore : { name : String, score : Int } -> Cmd msg
+
+
+port topScores : (D.Value -> msg) -> Sub msg
+
+
+port sound : String -> Cmd msg
+
+
+port copyText : String -> Cmd msg
+
+
+{-| While a run is on, a new deploy doesn't reload the page.
+-}
+port busy : Bool -> Cmd msg
+
+
+
+-- MODEL
+
+
+type Page
+    = Home
+    | Solo
+    | Party String
+
+
+type alias Flags =
+    { name : String
+    , best : Int
+    , pid : String
+    , w : Float
+    , h : Float
+    , online : Bool
+    , now : Float
+    , origin : String
+    }
+
+
+type alias Hopper =
+    { x : Float
+    , y : Int
+    , fromX : Float
+    , fromY : Int
+    , hop : Float
+    , facing : Int
+    , best : Int
+    , dead : Maybe ( String, Float )
+    , queued : Maybe Int
+    }
+
+
+type alias Fx =
+    { x : Float, y : Float, kind : String, at : Float }
+
+
+type alias Run =
+    { world : World
+    , startAt : Float
+    , me : Hopper
+    , fog : Float
+    , cam : Float
+    , camX : Float
+    , lastT : Float
+    , sentAt : Float
+    , fx : List Fx
+    , slot : Maybe Int
+    , watching : Bool
+    , round : Int
+    , moved : Bool
+    , newBest : Bool
+    }
+
+
+type alias Seat =
+    { slot : Int
+    , name : String
+    , online : Bool
+    , playing : Bool
+    , alive : Bool
+    , best : Int
+    , how : Maybe String
+    }
+
+
+type alias Room =
+    { id : String
+    , phase : String
+    , round : Int
+    , seed : Int
+    , startAt : Float
+    , now : Float
+    , you : Maybe Int
+    , full : Bool
+    , seats : List Seat
+    }
+
+
+type alias Other =
+    { x : Float, y : Float, tx : Float, ty : Float }
+
+
+type alias Score =
+    { name : String, score : Int }
+
+
+type alias Model =
+    { key : Nav.Key
+    , origin : String
+    , page : Page
+    , name : String
+    , draft : String
+    , best : Int
+    , pid : String
+    , w : Float
+    , h : Float
+    , online : Bool
+    , top : Maybe (List Score)
+    , now : Float
+    , backdrop : World
+    , backStart : Float
+    , run : Maybe Run
+    , room : Maybe Room
+    , offset : Maybe Float
+    , connected : Bool
+    , joined : Bool
+    , notice : Maybe String
+    , others : Dict Int Other
+    , copied : Bool
+    , busyNow : Bool
+    }
+
+
+main : Program Flags Model Msg
+main =
+    Browser.application
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = subscriptions
+        , onUrlRequest = LinkClicked
+        , onUrlChange = UrlChanged
+        }
+
+
+init : Flags -> Url -> Nav.Key -> ( Model, Cmd Msg )
+init flags url key =
+    let
+        model =
+            { key = key
+            , origin = flags.origin
+            , page = Home
+            , name = flags.name
+            , draft = flags.name
+            , best = flags.best
+            , pid = flags.pid
+            , w = flags.w
+            , h = flags.h
+            , online = flags.online
+            , top = Nothing
+            , now = flags.now
+            , backdrop = World.init 20261208
+            , backStart = flags.now
+            , run = Nothing
+            , room = Nothing
+            , offset = Nothing
+            , connected = False
+            , joined = False
+            , notice = Nothing
+            , others = Dict.empty
+            , copied = False
+            , busyNow = False
+            }
+
+        ( routed, cmd ) =
+            route url model
+    in
+    ( routed, Cmd.batch [ cmd, fetchScores ] )
+
+
+route : Url -> Model -> ( Model, Cmd Msg )
+route url model =
+    let
+        left =
+            { model | run = Nothing, room = Nothing, others = Dict.empty, joined = False, connected = False, notice = Nothing, offset = Nothing }
+
+        leaving =
+            case model.page of
+                Party _ ->
+                    wsClose ()
+
+                _ ->
+                    Cmd.none
+    in
+    case String.split "/" (String.dropLeft 1 url.path) of
+        [ "play" ] ->
+            ( startSolo { left | page = Solo }, leaving )
+
+        [ "r", id ] ->
+            if model.page == Party id then
+                ( model, Cmd.none )
+
+            else
+                ( { left | page = Party id, backdrop = World.init (World.hash 77 (String.length id * 31 + idNumber id)), backStart = model.now }
+                , Cmd.batch [ leaving, wsOpen id ]
+                )
+
+        _ ->
+            ( { left | page = Home }, Cmd.batch [ leaving, fetchScores ] )
+
+
+idNumber : String -> Int
+idNumber id =
+    String.foldl (\c acc -> World.hash acc (Char.toCode c)) 1 id
+
+
+newHopper : Float -> Hopper
+newHopper x =
+    { x = x, y = 0, fromX = x, fromY = 0, hop = 1, facing = 0, best = 0, dead = Nothing, queued = Nothing }
+
+
+startSolo : Model -> Model
+startSolo model =
+    { model
+        | run =
+            Just
+                { world = World.init (modBy 2147483647 (round model.now))
+                , startAt = model.now
+                , me = newHopper 5
+                , fog = -5
+                , cam = 2.5
+                , camX = 5.5
+                , lastT = 0
+                , sentAt = 0
+                , fx = []
+                , slot = Nothing
+                , watching = False
+                , round = 0
+                , moved = False
+                , newBest = False
+                }
+    }
+
+
+{-| Where each seat starts on the line.
+-}
+startCol : Int -> Float
+startCol slot =
+    case slot of
+        0 ->
+            4
+
+        1 ->
+            6
+
+        2 ->
+            3
+
+        _ ->
+            7
+
+
+startParty : Room -> Model -> Model
+startParty room model =
+    let
+        mine =
+            room.you
+                |> Maybe.andThen (\s -> List.filter (\seat -> seat.slot == s) room.seats |> List.head)
+                |> Maybe.map .playing
+                |> Maybe.withDefault False
+
+        slot =
+            Maybe.withDefault 0 room.you
+
+        me =
+            newHopper (startCol slot)
+    in
+    { model
+        | run =
+            Just
+                { world = World.init room.seed
+                , startAt = room.startAt
+                , me =
+                    if mine then
+                        me
+
+                    else
+                        { me | dead = Just ( "waiting", 0 ) }
+                , fog = -5
+                , cam = 2.5
+                , camX = 5.5
+                , lastT = -10
+                , sentAt = 0
+                , fx = []
+                , slot = room.you
+                , watching = not mine
+                , round = room.round
+                , moved = False
+                , newBest = False
+                }
+        , others =
+            room.seats
+                |> List.filter (\s -> s.playing && Just s.slot /= room.you)
+                |> List.map (\s -> ( s.slot, { x = startCol s.slot, y = 0, tx = startCol s.slot, ty = 0 } ))
+                |> Dict.fromList
+    }
+
+
+
+-- UPDATE
+
+
+type Msg
+    = Frame Time.Posix
+    | Key String
+    | Swipe String
+    | Resized Int Int
+    | LinkClicked Browser.UrlRequest
+    | UrlChanged Url
+    | Go String
+    | Draft String
+    | SaveName
+    | CreateRoom
+    | RoomCreated (Result Http.Error String)
+    | GotScores (Result Http.Error (List Score))
+    | PushedScores D.Value
+    | WsMessage D.Value
+    | WsStatus Bool
+    | NetStatus Bool
+    | StartRound
+    | Again
+    | Copy
+    | NoOp
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Frame posix ->
+            frame (toFloat (Time.posixToMillis posix)) model
+
+        Key k ->
+            case direction k of
+                Just d ->
+                    hop d model
+
+                Nothing ->
+                    if (k == "Enter" || k == " ") && soloOver model then
+                        update Again model
+
+                    else
+                        ( model, Cmd.none )
+
+        Swipe s ->
+            case direction s of
+                Just d ->
+                    hop d model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        Resized w h ->
+            ( { model | w = toFloat w, h = toFloat h }, Cmd.none )
+
+        LinkClicked (Browser.Internal url) ->
+            ( model, Nav.pushUrl model.key (Url.toString url) )
+
+        LinkClicked (Browser.External href) ->
+            ( model, Nav.load href )
+
+        UrlChanged url ->
+            route url model
+
+        Go path ->
+            ( model, Nav.pushUrl model.key path )
+
+        Draft s ->
+            ( { model | draft = s }, Cmd.none )
+
+        SaveName ->
+            let
+                n =
+                    String.trim model.draft |> String.left 16
+            in
+            if n == "" then
+                ( model, Cmd.none )
+
+            else
+                join { model | name = n, draft = n } |> addCmd (saveName n)
+
+        CreateRoom ->
+            ( model
+            , Http.post
+                { url = "/rpc/createRoom"
+                , body = Http.jsonBody (JE.object [])
+                , expect = Http.expectJson RoomCreated (D.field "id" D.string)
+                }
+            )
+
+        RoomCreated (Ok id) ->
+            ( model, Nav.pushUrl model.key ("/r/" ++ id) )
+
+        RoomCreated (Err _) ->
+            ( { model | notice = Just "Couldn't reach the server to make a room. Solo works offline!" }, Cmd.none )
+
+        GotScores (Ok top) ->
+            ( { model | top = Just top }, Cmd.none )
+
+        GotScores (Err _) ->
+            ( model, Cmd.none )
+
+        PushedScores v ->
+            case D.decodeValue (D.list scoreDecoder) v of
+                Ok top ->
+                    ( { model | top = Just top }, Cmd.none )
+
+                Err _ ->
+                    ( model, Cmd.none )
+
+        WsStatus up ->
+            if up then
+                join { model | connected = True, joined = False }
+
+            else
+                ( { model | connected = False, joined = False }, Cmd.none )
+
+        NetStatus on ->
+            ( { model | online = on }
+            , if on then
+                fetchScores
+
+              else
+                Cmd.none
+            )
+
+        WsMessage v ->
+            case D.decodeValue (D.field "type" D.string) v of
+                Ok "room" ->
+                    case D.decodeValue roomDecoder v of
+                        Ok room ->
+                            gotRoom room model
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                Ok "pos" ->
+                    case D.decodeValue posDecoder v of
+                        Ok ( slot, x, y ) ->
+                            if Just slot == Maybe.andThen .slot model.run then
+                                ( model, Cmd.none )
+
+                            else
+                                ( { model
+                                    | others =
+                                        Dict.update slot
+                                            (\o ->
+                                                case o of
+                                                    Just other ->
+                                                        Just { other | tx = x, ty = toFloat y }
+
+                                                    Nothing ->
+                                                        Just { x = x, y = toFloat y, tx = x, ty = toFloat y }
+                                            )
+                                            model.others
+                                  }
+                                , Cmd.none
+                                )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                Ok "error" ->
+                    ( { model | notice = D.decodeValue (D.field "message" D.string) v |> Result.toMaybe }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        StartRound ->
+            ( model, wsSend (JE.object [ ( "type", JE.string "start" ) ]) )
+
+        Again ->
+            case model.page of
+                Solo ->
+                    ( startSolo model, sound "start" )
+
+                Party _ ->
+                    update StartRound model
+
+                Home ->
+                    ( model, Cmd.none )
+
+        Copy ->
+            case model.page of
+                Party id ->
+                    ( { model | copied = True }, copyText (model.origin ++ "/r/" ++ id) )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        NoOp ->
+            ( model, Cmd.none )
+
+
+addCmd : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+addCmd c ( m, cmd ) =
+    ( m, Cmd.batch [ cmd, c ] )
+
+
+{-| Take a seat once the socket is up and we have a name.
+-}
+join : Model -> ( Model, Cmd Msg )
+join model =
+    case model.page of
+        Party _ ->
+            if model.connected && not model.joined && model.name /= "" then
+                ( { model | joined = True }
+                , wsSend (JE.object [ ( "type", JE.string "join" ), ( "pid", JE.string model.pid ), ( "name", JE.string model.name ) ])
+                )
+
+            else
+                ( model, Cmd.none )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+gotRoom : Room -> Model -> ( Model, Cmd Msg )
+gotRoom room model =
+    let
+        sample =
+            room.now - model.now
+
+        offset =
+            case model.offset of
+                Just o ->
+                    -- The largest sample had the least delay.
+                    Just (max o sample)
+
+                Nothing ->
+                    Just sample
+
+        withRoom =
+            { model | room = Just room, offset = offset, notice = if room.you /= Nothing then Nothing else model.notice }
+
+        fresh =
+            room.phase /= "lobby" && Maybe.map .round model.run /= Just room.round
+
+        started =
+            if fresh then
+                startParty room withRoom
+
+            else
+                withRoom
+    in
+    ( { started
+        | others =
+            -- Keep only hoppers still in the room.
+            Dict.filter (\slot _ -> List.any (\s -> s.slot == slot && s.playing) room.seats) started.others
+      }
+    , if fresh && room.phase == "playing" then
+        sound "start"
+
+      else
+        Cmd.none
+    )
+
+
+soloOver : Model -> Bool
+soloOver model =
+    model.page == Solo && (model.run |> Maybe.map (\r -> r.me.dead /= Nothing) |> Maybe.withDefault False)
+
+
+direction : String -> Maybe Int
+direction k =
+    case k of
+        "ArrowUp" ->
+            Just 0
+
+        "w" ->
+            Just 0
+
+        "W" ->
+            Just 0
+
+        "up" ->
+            Just 0
+
+        "ArrowRight" ->
+            Just 1
+
+        "d" ->
+            Just 1
+
+        "D" ->
+            Just 1
+
+        "right" ->
+            Just 1
+
+        "ArrowDown" ->
+            Just 2
+
+        "s" ->
+            Just 2
+
+        "S" ->
+            Just 2
+
+        "down" ->
+            Just 2
+
+        "ArrowLeft" ->
+            Just 3
+
+        "a" ->
+            Just 3
+
+        "A" ->
+            Just 3
+
+        "left" ->
+            Just 3
+
+        _ ->
+            Nothing
+
+
+{-| The round's clock, in seconds (negative during the countdown).
+-}
+clock : Model -> Run -> Float
+clock model run =
+    let
+        shift =
+            case model.page of
+                Party _ ->
+                    Maybe.withDefault 0 model.offset
+
+                _ ->
+                    0
+    in
+    (model.now + shift - run.startAt) / 1000
+
+
+hopTime : Float
+hopTime =
+    0.12
+
+
+hop : Int -> Model -> ( Model, Cmd Msg )
+hop d model =
+    case model.run of
+        Just run ->
+            if model.page == Solo && run.me.dead /= Nothing then
+                -- A swipe or arrow after the dust settles starts again.
+                if clock model run - (Maybe.map Tuple.second run.me.dead |> Maybe.withDefault 0) > 0.7 then
+                    update Again model
+
+                else
+                    ( model, Cmd.none )
+
+            else if run.me.dead /= Nothing || clock model run < 0 then
+                ( model, Cmd.none )
+
+            else if run.me.hop < 1 then
+                ( { model | run = Just { run | me = setQueued d run.me } }, Cmd.none )
+
+            else
+                let
+                    ( me, moved ) =
+                        startHop run.world d run.me
+                in
+                ( { model | run = Just { run | me = me, moved = run.moved || moved } }
+                , if moved then
+                    Cmd.batch [ sound "hop", sendPos model.page me ]
+
+                  else
+                    sound "bump"
+                )
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+setQueued : Int -> Hopper -> Hopper
+setQueued d me =
+    { me | queued = Just d }
+
+
+startHop : World -> Int -> Hopper -> ( Hopper, Bool )
+startHop world d me =
+    let
+        ( dx, dy ) =
+            case d of
+                0 ->
+                    ( 0, 1 )
+
+                1 ->
+                    ( 1, 0 )
+
+                2 ->
+                    ( 0, -1 )
+
+                _ ->
+                    ( -1, 0 )
+
+        ty =
+            me.y + dy
+
+        onRiver =
+            (World.row ty world).kind == World.River && (World.row ty world).speed > 0
+
+        tx =
+            if onRiver then
+                me.x + dx
+
+            else
+                toFloat (round (me.x + dx))
+
+        turned =
+            { me | facing = d, queued = Nothing }
+    in
+    if World.blocked world tx ty || (World.row ty world).kind == World.River && (tx < -0.4 || tx > toFloat World.cols - 0.6) then
+        ( turned, False )
+
+    else
+        ( { turned | x = tx, y = ty, fromX = me.x, fromY = me.y, hop = 0, best = max me.best ty }, True )
+
+
+sendPos : Page -> Hopper -> Cmd Msg
+sendPos page me =
+    case page of
+        Party _ ->
+            wsSend (JE.object [ ( "type", JE.string "pos" ), ( "x", JE.float me.x ), ( "y", JE.int me.y ), ( "best", JE.int me.best ) ])
+
+        _ ->
+            Cmd.none
+
+
+frame : Float -> Model -> ( Model, Cmd Msg )
+frame now model0 =
+    let
+        model =
+            { model0 | now = now }
+
+        dtFrame =
+            clamp 0 0.1 ((now - model0.now) / 1000)
+
+        others =
+            Dict.map
+                (\_ o ->
+                    let
+                        k =
+                            min 1 (dtFrame * 14)
+                    in
+                    { o | x = o.x + (o.tx - o.x) * k, y = o.y + (o.ty - o.y) * k }
+                )
+                model.others
+
+        backdrop =
+            World.ensure (ceiling ((now - model.backStart) / 1000 * 0.6) + 40) model.backdrop
+    in
+    case model.run of
+        Just run ->
+            let
+                ( run2, cmd ) =
+                    step model (clock model run) run
+            in
+            ( { model | run = Just run2, others = others, backdrop = backdrop, busyNow = run2.me.dead == Nothing }
+            , Cmd.batch
+                [ cmd
+                , if (run2.me.dead == Nothing) /= model.busyNow then
+                    busy (run2.me.dead == Nothing)
+
+                  else
+                    Cmd.none
+                ]
+            )
+
+        Nothing ->
+            ( { model | others = others, backdrop = backdrop }
+            , if model.busyNow then
+                busy False
+
+              else
+                Cmd.none
+            )
+
+
+step : Model -> Float -> Run -> ( Run, Cmd Msg )
+step model t run =
+    let
+        dt =
+            clamp 0 0.1 (t - run.lastT)
+
+        world =
+            World.ensure (run.me.best + 40 + maxOther model) run.world
+
+        me0 =
+            run.me
+
+        -- Finish the hop in the air, then any queued hop.
+        ( me1, hopped ) =
+            if me0.hop < 1 && me0.dead == Nothing then
+                let
+                    h =
+                        min 1 (me0.hop + dt / hopTime)
+
+                    landed =
+                        { me0 | hop = h }
+                in
+                if h >= 1 then
+                    case landed.queued of
+                        Just d ->
+                            startHop world d landed
+
+                        Nothing ->
+                            ( landed, False )
+
+                else
+                    ( landed, False )
+
+            else
+                ( me0, False )
+
+        -- Ride the log.
+        me2 =
+            if me1.hop >= 1 && me1.dead == Nothing then
+                let
+                    dx =
+                        World.drift world me1.y dt
+                in
+                { me1 | x = me1.x + dx, fromX = me1.x + dx }
+
+            else
+                me1
+
+        alive =
+            me2.dead == Nothing && not run.watching
+
+        hit =
+            if not alive || t < 0 then
+                World.Safe
+
+            else if me2.hop >= 1 || (me2.hop >= 0.5 && (World.row me2.y world).kind /= World.River) then
+                World.check world t me2.x me2.y
+
+            else
+                World.Safe
+
+        fogSpeed =
+            0.45 + 0.55 * World.difficulty me2.best
+
+        fogOn =
+            (run.moved || run.slot /= Nothing) && t > 0
+
+        fog =
+            if fogOn then
+                max (run.fog + dt * fogSpeed) (toFloat me2.best - 7)
+
+            else
+                run.fog
+
+        how =
+            case hit of
+                World.Squashed ->
+                    Just "squashed"
+
+                World.Train ->
+                    Just "train"
+
+                World.Splash ->
+                    Just "splash"
+
+                World.Swept ->
+                    Just "swept"
+
+                World.Safe ->
+                    if alive && toFloat me2.y < fog - 0.2 then
+                        Just "fog"
+
+                    else
+                        Nothing
+
+        me3 =
+            case how of
+                Just k ->
+                    { me2 | dead = Just ( k, t ), hop = 1, fromX = me2.x, fromY = me2.y }
+
+                Nothing ->
+                    me2
+
+        died =
+            how /= Nothing
+
+        newFx =
+            case how of
+                Just "splash" ->
+                    [ { x = me3.x, y = toFloat me3.y, kind = "splash", at = t } ]
+
+                Just "swept" ->
+                    [ { x = me3.x, y = toFloat me3.y, kind = "splash", at = t } ]
+
+                Just "fog" ->
+                    []
+
+                Just _ ->
+                    [ { x = me3.x, y = toFloat me3.y, kind = "stars", at = t } ]
+
+                Nothing ->
+                    []
+
+        -- Follow yourself, or the leader once you're out of a party round.
+        ( followX, followY ) =
+            case ( me3.dead, run.slot /= Nothing || run.watching ) of
+                ( Just _, True ) ->
+                    Dict.values model.others
+                        |> leader model
+                        |> Maybe.withDefault ( me3.x, toFloat me3.y )
+
+                _ ->
+                    let
+                        p =
+                            ease me3.hop
+                    in
+                    ( me3.fromX + (me3.x - me3.fromX) * p, toFloat me3.fromY + toFloat (me3.y - me3.fromY) * p )
+
+        camTarget =
+            followY + 2.2
+
+        cam =
+            run.cam + (camTarget - run.cam) * min 1 (dt * 4)
+
+        vw =
+            viewWidth model
+
+        camX =
+            if vw >= toFloat World.cols + 1 then
+                toFloat World.cols / 2
+
+            else
+                clamp (vw / 2 - 0.5) (toFloat World.cols + 0.5 - vw / 2) (run.camX + (followX + 0.5 - run.camX) * min 1 (dt * 4))
+
+        onLog =
+            me3.dead == Nothing && (World.row me3.y world).kind == World.River && me3.hop >= 1
+
+        resend =
+            (onLog && t - run.sentAt > 0.12) || hopped
+
+        isNewBest =
+            died && model.page == Solo && me3.best > model.best
+
+        cmds =
+            Cmd.batch
+                [ if hopped then
+                    sound "hop"
+
+                  else
+                    Cmd.none
+                , if resend then
+                    sendPos model.page me3
+
+                  else
+                    Cmd.none
+                , if died then
+                    Cmd.batch
+                        [ sound (Maybe.withDefault "squashed" how)
+                        , case model.page of
+                            Party _ ->
+                                wsSend (JE.object [ ( "type", JE.string "out" ), ( "best", JE.int me3.best ), ( "how", JE.string (Maybe.withDefault "" how) ) ])
+
+                            _ ->
+                                Cmd.batch
+                                    [ if me3.best > 0 then
+                                        submitScore { name = nameOr model, score = me3.best }
+
+                                      else
+                                        Cmd.none
+                                    , if isNewBest then
+                                        saveBest me3.best
+
+                                      else
+                                        Cmd.none
+                                    ]
+                        ]
+
+                  else
+                    Cmd.none
+                ]
+    in
+    ( { run
+        | world = world
+        , me = me3
+        , fog = fog
+        , cam = cam
+        , camX = camX
+        , lastT = t
+        , sentAt = if resend then t else run.sentAt
+        , fx = newFx ++ List.filter (\e -> t - e.at < 1) run.fx
+        , newBest = run.newBest || isNewBest
+      }
+    , cmds
+    )
+
+
+leader : Model -> List Other -> Maybe ( Float, Float )
+leader model others =
+    let
+        aliveSlots =
+            model.room |> Maybe.map (.seats >> List.filter .alive >> List.map .slot) |> Maybe.withDefault []
+    in
+    model.others
+        |> Dict.toList
+        |> List.filter (\( s, _ ) -> List.member s aliveSlots)
+        |> List.map Tuple.second
+        |> (\l ->
+                if List.isEmpty l then
+                    others
+
+                else
+                    l
+           )
+        |> List.sortBy (\o -> -o.y)
+        |> List.head
+        |> Maybe.map (\o -> ( o.x, o.y ))
+
+
+maxOther : Model -> Int
+maxOther model =
+    Dict.values model.others |> List.map (\o -> round o.ty) |> List.maximum |> Maybe.withDefault 0 |> max 0
+
+
+ease : Float -> Float
+ease p =
+    1 - (1 - p) * (1 - p)
+
+
+nameOr : Model -> String
+nameOr model =
+    if model.name == "" then
+        "Hopper"
+
+    else
+        model.name
+
+
+
+-- VIEW
+
+
+tileSize : Model -> Float
+tileSize model =
+    min 72 (min (model.w / 9) (model.h / 11))
+
+
+viewWidth : Model -> Float
+viewWidth model =
+    model.w / tileSize model
+
+
+view : Model -> Browser.Document Msg
+view model =
+    { title = "Jumpy"
+    , body =
+        [ div [ class "stage" ] [ stage model ]
+        , case model.page of
+            Home ->
+                home model
+
+            Solo ->
+                soloHud model
+
+            Party id ->
+                partyHud id model
+        ]
+    }
+
+
+stage : Model -> Html Msg
+stage model =
+    let
+        tile =
+            tileSize model
+
+        width =
+            model.w / tile
+
+        height =
+            model.h / tile
+    in
+    case model.run of
+        Just run ->
+            let
+                t =
+                    clock model run
+
+                p =
+                    ease run.me.hop
+
+                me =
+                    run.me
+
+                mine =
+                    if run.watching then
+                        []
+
+                    else
+                        [ { x = me.fromX + (me.x - me.fromX) * p
+                          , y = toFloat me.fromY + toFloat (me.y - me.fromY) * p
+                          , lift =
+                                if me.hop < 1 then
+                                    sin (me.hop * pi) * 0.32
+
+                                else
+                                    0
+                          , facing = me.facing
+                          , color = Maybe.withDefault 0 run.slot
+                          , name = Nothing
+                          , dead = Maybe.map (\( k, at ) -> ( k, t - at )) me.dead
+                          }
+                        ]
+
+                seats =
+                    model.room |> Maybe.map .seats |> Maybe.withDefault []
+
+                friend ( slot, o ) =
+                    let
+                        seat =
+                            List.filter (\s -> s.slot == slot) seats |> List.head
+                    in
+                    { x = o.x
+                    , y = o.y
+                    , lift = min 0.3 (abs (o.ty - o.y) * 0.6 + abs (o.tx - o.x) * 0.3)
+                    , facing = 2
+                    , color = slot
+                    , name = Maybe.map .name seat
+                    , dead =
+                        case seat of
+                            Just s ->
+                                if s.alive then
+                                    Nothing
+
+                                else
+                                    Just ( Maybe.withDefault "fog" s.how, 1 )
+
+                            Nothing ->
+                                Just ( "fog", 1 )
+                    }
+            in
+            Draw.scene
+                { world = run.world
+                , t = t
+                , cam = run.cam
+                , left = run.camX - width / 2
+                , width = width
+                , height = height
+                , pips = List.map friend (Dict.toList model.others) ++ mine
+                , fog =
+                    if run.slot == Nothing && not run.moved then
+                        Nothing
+
+                    else
+                        Just run.fog
+                , fx = List.map (\e -> { x = e.x, y = e.y, kind = e.kind, age = t - e.at }) run.fx
+                }
+
+        Nothing ->
+            let
+                t =
+                    (model.now - model.backStart) / 1000
+            in
+            Draw.scene
+                { world = model.backdrop
+                , t = t + 20
+                , cam = 3 + t * 0.6
+                , left = toFloat World.cols / 2 - width / 2
+                , width = width
+                , height = height
+                , pips = []
+                , fog = Nothing
+                , fx = []
+                }
+
+
+logo : Html msg
+logo =
+    h1 [ class "logo" ]
+        (List.indexedMap (\i c -> span [ A.style "--i" (String.fromInt i) ] [ text (String.fromChar c) ]) (String.toList "Jumpy"))
+
+
+nameForm : Model -> String -> Html Msg
+nameForm model cta =
+    Html.form [ class "name-form", E.onSubmit SaveName ]
+        [ input
+            [ A.value model.draft
+            , E.onInput Draft
+            , A.placeholder "Your name"
+            , A.maxlength 16
+            , A.attribute "aria-label" "Your name"
+            , A.autocomplete False
+            , A.spellcheck False
+            ]
+            []
+        , button [ class "btn small", A.type_ "submit", A.disabled (String.trim model.draft == "" || String.trim model.draft == model.name) ] [ text cta ]
+        ]
+
+
+home : Model -> Html Msg
+home model =
+    div [ class "overlay home" ]
+        [ div [ class "card hero" ]
+            [ logo
+            , p [ class "tagline" ] [ text "Hop across roads, rivers and rails. How far can you go?" ]
+            , nameForm model "Save"
+            , div [ class "actions" ]
+                [ button [ class "btn primary big", E.onClick (Go "/play") ] [ text "Play solo" ]
+                , button [ class "btn big", E.onClick CreateRoom, A.disabled (not model.online) ] [ text "Play with friends" ]
+                ]
+            , p [ class "hint" ]
+                [ text
+                    (if model.online then
+                        "Friends: make a room and send the link. Up to four hoppers."
+
+                     else
+                        "You're offline. Solo still works, and your scores go up when you're back."
+                    )
+                ]
+            , case model.notice of
+                Just n ->
+                    p [ class "notice" ] [ text n ]
+
+                Nothing ->
+                    text ""
+            , if model.best > 0 then
+                p [ class "best" ] [ text ("Your best: " ++ String.fromInt model.best) ]
+
+              else
+                text ""
+            ]
+        , div [ class "card board" ]
+            [ h2 [] [ text "Farthest hops" ]
+            , case model.top of
+                Just [] ->
+                    p [ class "muted" ] [ text "No scores yet. Be the first!" ]
+
+                Just top ->
+                    ol [] (List.map (\s -> li [] [ span [] [ text s.name ], b [] [ text (String.fromInt s.score) ] ]) top)
+
+                Nothing ->
+                    p [ class "muted" ]
+                        [ text
+                            (if model.online then
+                                "Loading…"
+
+                             else
+                                "Shows up when you're online."
+                            )
+                        ]
+            ]
+        , p [ class "controls" ] [ text "Arrow keys or WASD to hop. On a phone: tap to hop forward, swipe to turn." ]
+        ]
+
+
+score : Run -> Html msg
+score run =
+    div [ class "score" ]
+        [ b [] [ text (String.fromInt run.me.best) ] ]
+
+
+soloHud : Model -> Html Msg
+soloHud model =
+    case model.run of
+        Just run ->
+            div [ class "hud" ]
+                [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
+                , score run
+                , div [ class "best-chip" ] [ text ("Best " ++ String.fromInt (max model.best run.me.best)) ]
+                , if not run.moved then
+                    div [ class "tip" ] [ text "Hop to start" ]
+
+                  else
+                    text ""
+                , case run.me.dead of
+                    Just ( how, _ ) ->
+                        div [ class "overlay center" ]
+                            [ div [ class "card over" ]
+                                [ p [ class "how" ] [ text (deathLine how) ]
+                                , div [ class "big-score" ] [ text (String.fromInt run.me.best) ]
+                                , if run.newBest then
+                                    p [ class "new-best" ] [ text "New best!" ]
+
+                                  else
+                                    p [ class "muted" ] [ text ("Best " ++ String.fromInt (max model.best run.me.best)) ]
+                                , div [ class "actions" ]
+                                    [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Hop again" ]
+                                    , a [ class "btn", A.href "/" ] [ text "Home" ]
+                                    ]
+                                ]
+                            ]
+
+                    Nothing ->
+                        text ""
+                ]
+
+        Nothing ->
+            text ""
+
+
+deathLine : String -> String
+deathLine how =
+    case how of
+        "squashed" ->
+            "Squashed flat!"
+
+        "train" ->
+            "The train didn't stop."
+
+        "splash" ->
+            "Splash! Hoppers can't swim."
+
+        "swept" ->
+            "Swept away downstream."
+
+        "fog" ->
+            "The fog caught up with you."
+
+        "left" ->
+            "Left the room."
+
+        _ ->
+            "Out!"
+
+
+partyHud : String -> Model -> Html Msg
+partyHud id model =
+    let
+        seats =
+            model.room |> Maybe.map .seats |> Maybe.withDefault []
+
+        phase =
+            model.room |> Maybe.map .phase |> Maybe.withDefault "lobby"
+
+        roster =
+            div [ class "roster" ]
+                (List.map
+                    (\s ->
+                        div [ classList [ ( "chip", True ), ( "out", phase /= "lobby" && not s.alive ), ( "you", Just s.slot == Maybe.andThen .you model.room ) ] ]
+                            [ i [ class ("dot c" ++ String.fromInt s.slot) ] []
+                            , span [] [ text s.name ]
+                            , if phase /= "lobby" && s.playing then
+                                b [] [ text (String.fromInt s.best) ]
+
+                              else
+                                text ""
+                            ]
+                    )
+                    seats
+                )
+
+        link =
+            model.origin ++ "/r/" ++ id
+
+        share =
+            div [ class "share" ]
+                [ input [ A.value link, A.readonly True, A.id "share-link", A.attribute "aria-label" "Room link" ] []
+                , button [ class "btn small", E.onClick Copy ]
+                    [ text
+                        (if model.copied then
+                            "Copied!"
+
+                         else
+                            "Copy link"
+                        )
+                    ]
+                ]
+
+        youIn =
+            model.room |> Maybe.andThen .you |> (/=) Nothing
+
+        full =
+            model.room |> Maybe.map .full |> Maybe.withDefault False
+    in
+    div [ class "hud" ]
+        [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Leave room" ] [ text "←" ]
+        , case model.run of
+            Just run ->
+                if phase == "playing" && not run.watching then
+                    score run
+
+                else
+                    text ""
+
+            Nothing ->
+                text ""
+        , roster
+        , if not model.connected then
+            div [ class "tip" ] [ text "Connecting…" ]
+
+          else
+            text ""
+        , if model.name == "" then
+            div [ class "overlay center" ]
+                [ div [ class "card" ]
+                    [ logo
+                    , p [ class "tagline" ] [ text "You've been invited to hop! What should we call you?" ]
+                    , nameForm model "Join"
+                    ]
+                ]
+
+          else
+            case phase of
+                "lobby" ->
+                    div [ class "overlay center" ]
+                        [ div [ class "card lobby" ]
+                            [ h2 [] [ text "Party room" ]
+                            , p [ class "muted" ] [ text "Send this link to up to three friends. Everyone plays the same road at the same time." ]
+                            , share
+                            , div [ class "slots" ]
+                                (List.map
+                                    (\slot ->
+                                        case List.filter (\s -> s.slot == slot) seats |> List.head of
+                                            Just s ->
+                                                div [ class "slot" ] [ i [ class ("dot c" ++ String.fromInt slot) ] [], text s.name ]
+
+                                            Nothing ->
+                                                div [ class "slot empty" ] [ i [ class ("dot c" ++ String.fromInt slot) ] [], text "Waiting for a hopper…" ]
+                                    )
+                                    (List.range 0 3)
+                                )
+                            , notice model
+                            , if youIn then
+                                button [ class "btn primary big", E.onClick StartRound ] [ text "Start!" ]
+
+                              else if full then
+                                p [ class "muted" ] [ text "This room is full. You'll watch the next round." ]
+
+                              else
+                                text ""
+                            ]
+                        ]
+
+                "playing" ->
+                    case model.run of
+                        Just run ->
+                            let
+                                t =
+                                    clock model run
+                            in
+                            if t < 0 then
+                                div [ class "overlay center countdown" ] [ div [ class "count" ] [ text (String.fromInt (ceiling -t)) ] ]
+
+                            else if run.watching then
+                                div [ class "tip" ] [ text "Watching this round. You're in the next one!" ]
+
+                            else
+                                case run.me.dead of
+                                    Just ( how, _ ) ->
+                                        div [ class "tip out" ] [ text (deathLine how ++ " Watching the others…") ]
+
+                                    Nothing ->
+                                        if t < 1.2 then
+                                            div [ class "tip go" ] [ text "Go!" ]
+
+                                        else
+                                            text ""
+
+                        Nothing ->
+                            text ""
+
+                _ ->
+                    div [ class "overlay center" ]
+                        [ div [ class "card over" ]
+                            [ h2 [] [ text "Round over" ]
+                            , ol [ class "results" ]
+                                (seats
+                                    |> List.filter .playing
+                                    |> List.sortBy (\s -> -s.best)
+                                    |> List.indexedMap
+                                        (\n s ->
+                                            li []
+                                                [ span [ class "place" ] [ text (medal n) ]
+                                                , i [ class ("dot c" ++ String.fromInt s.slot) ] []
+                                                , span [ class "who" ] [ text s.name ]
+                                                , span [ class "how" ] [ text (deathLine (Maybe.withDefault "" s.how)) ]
+                                                , b [] [ text (String.fromInt s.best) ]
+                                                ]
+                                        )
+                                )
+                            , notice model
+                            , if youIn then
+                                button [ class "btn primary big", E.onClick StartRound, A.autofocus True ] [ text "Play again" ]
+
+                              else
+                                text ""
+                            , share
+                            ]
+                        ]
+        ]
+
+
+medal : Int -> String
+medal n =
+    case n of
+        0 ->
+            "🥇"
+
+        1 ->
+            "🥈"
+
+        2 ->
+            "🥉"
+
+        _ ->
+            String.fromInt (n + 1)
+
+
+notice : Model -> Html msg
+notice model =
+    case model.notice of
+        Just n ->
+            p [ class "notice" ] [ text n ]
+
+        Nothing ->
+            text ""
+
+
+
+-- DECODERS AND HTTP
+
+
+scoreDecoder : D.Decoder Score
+scoreDecoder =
+    D.map2 Score (D.field "name" D.string) (D.field "score" D.int)
+
+
+fetchScores : Cmd Msg
+fetchScores =
+    Http.post
+        { url = "/rpc/scores"
+        , body = Http.jsonBody (JE.object [])
+        , expect = Http.expectJson GotScores (D.field "top" (D.list scoreDecoder))
+        }
+
+
+seatDecoder : D.Decoder Seat
+seatDecoder =
+    D.map7 Seat
+        (D.field "slot" D.int)
+        (D.field "name" D.string)
+        (D.field "online" D.bool)
+        (D.field "playing" D.bool)
+        (D.field "alive" D.bool)
+        (D.field "best" D.int)
+        (D.field "how" (D.nullable D.string))
+
+
+roomDecoder : D.Decoder Room
+roomDecoder =
+    D.map8 Room
+        (D.field "id" D.string)
+        (D.field "phase" D.string)
+        (D.field "round" D.int)
+        (D.field "seed" D.int)
+        (D.field "startAt" D.float)
+        (D.field "now" D.float)
+        (D.field "you" (D.nullable D.int))
+        (D.field "full" D.bool)
+        |> D.andThen (\f -> D.map f (D.field "seats" (D.list seatDecoder)))
+
+
+posDecoder : D.Decoder ( Int, Float, Int )
+posDecoder =
+    D.map3 (\a b c -> ( a, b, c ))
+        (D.field "slot" D.int)
+        (D.field "x" D.float)
+        (D.field "y" D.int)
+
+
+
+-- SUBSCRIPTIONS
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.batch
+        [ Browser.Events.onAnimationFrame Frame
+        , Browser.Events.onKeyDown (D.map Key (D.field "key" D.string))
+        , Browser.Events.onResize Resized
+        , swipe Swipe
+        , wsMessage WsMessage
+        , wsStatus WsStatus
+        , netStatus NetStatus
+        , topScores PushedScores
+        ]

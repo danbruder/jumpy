@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#8fd36a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Jumpy">
+  <title>__TITLE__</title>
+  <meta name="description" content="__DESCRIPTION__">
+  <meta property="og:title" content="__TITLE__">
+  <meta property="og:description" content="__DESCRIPTION__">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/assets/icon-512.png">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
+  <link rel="manifest" href="/assets/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap">
+  <meta name="jumpy-build" content="__BUILD__">
+  <link rel="stylesheet" href="/assets/app.css?v=__BUILD__">
+  <script src="/assets/main.js?v=__BUILD__" defer></script>
+</head>
+<body>
+  <noscript>Jumpy needs JavaScript to run.</noscript>
+  <script>
+    addEventListener("DOMContentLoaded", function () {
+      function load(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
+      function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+      // This browser's id in party rooms (so a reload keeps your seat).
+      var pid = load("jumpy-pid", "");
+      if (!pid) { pid = Math.random().toString(36).slice(2) + Date.now().toString(36); save("jumpy-pid", pid); }
+
+      var app = Elm.Main.init({ flags: {
+        name: load("jumpy-name", ""), best: parseInt(load("jumpy-best", "0"), 10) || 0, pid: pid,
+        w: innerWidth, h: innerHeight, online: navigator.onLine !== false, now: Date.now(), origin: location.origin
+      } });
+      app.ports.saveName.subscribe(function (n) { save("jumpy-name", n); });
+      app.ports.saveBest.subscribe(function (b) { save("jumpy-best", String(b)); });
+
+      // ---- Solo scores: queued here so offline runs count once we're back.
+      function queue() { try { return JSON.parse(load("jumpy-queue", "[]")) || []; } catch (e) { return []; } }
+      var flushing = false;
+      function flush() {
+        var q = queue();
+        if (flushing || !q.length || navigator.onLine === false) return;
+        flushing = true;
+        fetch("/rpc/submitScore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(q[0]) })
+          .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status >= 500 ? "retry" : "drop"); })
+          .then(function (v) { save("jumpy-queue", JSON.stringify(queue().slice(1))); app.ports.topScores.send(v.top); })
+          .catch(function (why) { if (why === "drop") save("jumpy-queue", JSON.stringify(queue().slice(1))); else throw why; })
+          .then(function () { flushing = false; flush(); }, function () { flushing = false; });
+      }
+      app.ports.submitScore.subscribe(function (s) {
+        var q = queue(); q.push(s); save("jumpy-queue", JSON.stringify(q.slice(-50))); flush();
+      });
+      addEventListener("online", function () { app.ports.netStatus.send(true); flush(); });
+      addEventListener("offline", function () { app.ports.netStatus.send(false); });
+      flush();
+
+      // ---- Touch: a tap hops forward, a swipe hops that way.
+      var start = null;
+      document.addEventListener("pointerdown", function (e) {
+        if (e.target.closest && e.target.closest("button, input, a, .card")) { start = null; return; }
+        start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        unlockAudio();
+      });
+      document.addEventListener("pointerup", function (e) {
+        if (!start || start.id !== e.pointerId) return;
+        var dx = e.clientX - start.x, dy = e.clientY - start.y;
+        start = null;
+        if (Math.abs(dx) < 24 && Math.abs(dy) < 24) app.ports.swipe.send("up");
+        else if (Math.abs(dx) > Math.abs(dy)) app.ports.swipe.send(dx > 0 ? "right" : "left");
+        else app.ports.swipe.send(dy > 0 ? "down" : "up");
+      });
+      document.addEventListener("pointercancel", function () { start = null; });
+      document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
+      document.addEventListener("touchmove", function (e) { if (!(e.target.closest && e.target.closest(".card"))) e.preventDefault(); }, { passive: false });
+      document.addEventListener("keydown", function (e) {
+        if (/^Arrow/.test(e.key) && !(e.target && e.target.tagName === "INPUT")) e.preventDefault();
+      });
+
+      // ---- The room socket, reconnecting with backoff.
+      var socket = null, wanted = null, retry = 0, timer = null;
+      function connect() {
+        if (!wanted) return;
+        var id = wanted;
+        var s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/" + encodeURIComponent(id));
+        socket = s;
+        s.onopen = function () { retry = 0; app.ports.wsStatus.send(true); };
+        s.onmessage = function (e) { try { app.ports.wsMessage.send(JSON.parse(e.data)); } catch (err) {} };
+        s.onclose = function () {
+          if (socket !== s) return;
+          socket = null;
+          app.ports.wsStatus.send(false);
+          if (wanted === id) {
+            retry = Math.min(retry + 1, 6);
+            timer = setTimeout(connect, [250, 500, 1000, 2000, 4000, 6000][retry - 1]);
+          }
+        };
+      }
+      app.ports.wsOpen.subscribe(function (id) {
+        wanted = id; clearTimeout(timer);
+        if (socket) { var old = socket; socket = null; old.close(); }
+        connect();
+      });
+      app.ports.wsClose.subscribe(function () {
+        wanted = null; clearTimeout(timer);
+        if (socket) { var old = socket; socket = null; old.close(); }
+      });
+      app.ports.wsSend.subscribe(function (msg) {
+        if (socket && socket.readyState === 1) socket.send(JSON.stringify(msg));
+      });
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible" && wanted && !socket) { clearTimeout(timer); retry = 0; connect(); }
+      });
+
+      app.ports.copyText.subscribe(function (text) {
+        if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+          navigator.share({ title: "Hop with me on Jumpy", url: text }).catch(function () {});
+        } else if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
+        var input = document.getElementById("share-link");
+        if (input) input.select();
+      });
+
+      // ---- Sounds, made on the fly: a boing for a hop, a thud, a splash,
+      // a horn, a little fanfare.
+      var ctx = null;
+      function unlockAudio() {
+        if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; } }
+        if (ctx.state === "suspended") ctx.resume();
+      }
+      document.addEventListener("keydown", unlockAudio);
+      document.addEventListener("click", unlockAudio);
+      function sweep(at, f1, f2, gain, len, type) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = type || "sine";
+        o.frequency.setValueAtTime(f1, at);
+        o.frequency.exponentialRampToValueAtTime(f2, at + len);
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(gain, at + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(at); o.stop(at + len + 0.02);
+      }
+      function noise(at, len, gain, freq) {
+        var n = Math.floor(ctx.sampleRate * len), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+        for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+        var src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        src.buffer = buf; f.type = "lowpass"; f.frequency.value = freq; g.gain.value = gain;
+        src.connect(f); f.connect(g); g.connect(ctx.destination); src.start(at);
+      }
+      var muted = load("jumpy-muted", "") === "1";
+      app.ports.sound.subscribe(function (kind) {
+        if (muted || !ctx || ctx.state !== "running") return;
+        var t = ctx.currentTime + 0.005;
+        if (kind === "hop") sweep(t, 420 + Math.random() * 60, 820, 0.07, 0.09, "triangle");
+        else if (kind === "bump") sweep(t, 180, 120, 0.08, 0.07, "square");
+        else if (kind === "squashed" || kind === "train") { noise(t, 0.25, 0.5, 900); sweep(t, 220, 60, 0.2, 0.3, "sawtooth"); }
+        else if (kind === "splash" || kind === "swept") { noise(t, 0.5, 0.35, 2400); sweep(t, 700, 200, 0.05, 0.3); }
+        else if (kind === "fog") { sweep(t, 500, 180, 0.08, 0.6); }
+        else if (kind === "start") { sweep(t, 523, 523, 0.07, 0.15); sweep(t + 0.1, 659, 659, 0.07, 0.15); sweep(t + 0.2, 784, 784, 0.07, 0.3); }
+      });
+
+      // ---- New deploy? Reload, but never in the middle of a run.
+      var BUILD = document.querySelector('meta[name="jumpy-build"]').content;
+      var busy = false, checking = false;
+      app.ports.busy.subscribe(function (b) { busy = b; });
+      function checkVersion() {
+        if (checking || busy || BUILD === "dev" || navigator.onLine === false) return;
+        checking = true;
+        fetch("/version", { cache: "no-store" })
+          .then(function (r) { return r.ok ? r.text() : null; })
+          .then(function (v) {
+            var el = document.activeElement;
+            if (v && v !== BUILD && !busy && !(el && el.value && el.tagName === "INPUT" && !el.readOnly)) location.reload();
+          })
+          .catch(function () {})
+          .finally(function () { checking = false; });
+      }
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") checkVersion(); });
+      setInterval(function () { if (document.visibilityState === "visible") checkVersion(); }, 30000);
+
+      // ---- Offline: a service worker keeps the whole game on this device.
+      if ("serviceWorker" in navigator && BUILD !== "dev") {
+        navigator.serviceWorker.register("/sw.js?v=" + BUILD).catch(function () {});
+      }
+    });
+  </script>
+</body>
+</html>
