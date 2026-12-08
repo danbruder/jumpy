@@ -15,6 +15,11 @@ struct NameIn {
 }
 
 #[derive(Deserialize)]
+struct HereIn {
+    sid: String,
+}
+
+#[derive(Deserialize)]
 struct CodeIn {
     code: String,
 }
@@ -52,6 +57,11 @@ fn parse<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T> {
 pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
     match method {
         "createRoom" => Ok(json!({"id": app.hub.open_new()})),
+        // A page checking in: how many hoppers and rooms are live.
+        "here" => {
+            let b: HereIn = parse(body)?;
+            Ok(json!({"players": app.presence.here(&b.sid), "rooms": app.hub.live()}))
+        }
         // A typed join code: the room's id, if it's open.
         "findRoom" => {
             let b: CodeIn = parse(body)?;

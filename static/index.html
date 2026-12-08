@@ -82,7 +82,21 @@
       app.ports.submitScore.subscribe(function (s) {
         var q = queue(); q.push(s); save("jumpy-queue", JSON.stringify(q.slice(-50))); flush();
       });
-      addEventListener("online", function () { app.ports.netStatus.send(true); flush(); });
+      addEventListener("online", function () { app.ports.netStatus.send(true); flush(); here(); });
+
+      // ---- Check in now and then, so the home page can say who's around.
+      var sid = sessionStorage.getItem("jumpy-sid");
+      if (!sid) { sid = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); sessionStorage.setItem("jumpy-sid", sid); }
+      function here() {
+        if (document.hidden || navigator.onLine === false) return;
+        fetch("/rpc/here", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sid: sid }) })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (v) { if (v) app.ports.liveCount.send(v); })
+          .catch(function () {});
+      }
+      here();
+      setInterval(here, 15000);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) here(); });
       addEventListener("offline", function () { app.ports.netStatus.send(false); });
       flush();
 

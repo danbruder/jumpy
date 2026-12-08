@@ -161,6 +161,12 @@ impl Hub {
         (valid_id(&id) && self.rooms.lock().unwrap().contains_key(&id)).then_some(id)
     }
 
+    /// How many rooms have someone in them right now.
+    pub fn live(&self) -> usize {
+        let rooms: Vec<Arc<Room>> = self.rooms.lock().unwrap().values().cloned().collect();
+        rooms.iter().filter(|r| r.state.lock().unwrap().seats.iter().any(|s| s.conns > 0)).count()
+    }
+
     /// Drop rooms nobody has been in for a while.
     pub fn sweep(&self) {
         let cutoff = now_ms() - IDLE_MS;

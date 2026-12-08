@@ -7,6 +7,7 @@ mod api;
 mod app;
 mod db;
 mod names;
+mod presence;
 mod rooms;
 mod scores;
 mod util;
@@ -372,6 +373,10 @@ mod tests {
         let other = if code == "123456" { "654321" } else { "123456" };
         let (s, _) = send(&app, rpc_req("findRoom", json!({"code": other}))).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, v) = send(&app, rpc_req("here", json!({"sid": "tab1234567"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["players"], 1);
+        assert_eq!(v["rooms"], 0);
         let (s, v) = send(&app, rpc_req("submitScore", json!({"name": "Pip", "score": 31}))).await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["top"][0]["score"], 31);

@@ -86,6 +86,11 @@ port topScores : (D.Value -> msg) -> Sub msg
 port sound : String -> Cmd msg
 
 
+{-| How many hoppers and rooms are live right now (nothing when offline).
+-}
+port liveCount : (D.Value -> msg) -> Sub msg
+
+
 port copyText : String -> Cmd msg
 
 
@@ -234,6 +239,7 @@ type alias Model =
     , emotes : List Emote
     , toast : Maybe ( String, Float )
     , banner : Maybe ( Int, Float )
+    , live : Maybe ( Int, Int )
     }
 
 
@@ -311,6 +317,7 @@ init flags url key =
             , emotes = []
             , toast = Nothing
             , banner = Nothing
+            , live = Nothing
             }
 
         ( routed, cmd ) =
@@ -495,6 +502,7 @@ type Msg
     | WsMessage D.Value
     | WsStatus Bool
     | NetStatus Bool
+    | LiveCount D.Value
     | StartRound
     | Again
     | Copy
@@ -649,6 +657,9 @@ update msg model =
 
             else
                 ( { model | connected = False, joined = False }, Cmd.none )
+
+        LiveCount v ->
+            ( { model | live = D.decodeValue (D.map2 Tuple.pair (D.field "players" D.int) (D.field "rooms" D.int)) v |> Result.toMaybe }, Cmd.none )
 
         NetStatus on ->
             ( { model | online = on }
@@ -1826,6 +1837,40 @@ logo =
         (List.indexedMap (\i c -> span [ A.style "--i" (String.fromInt i) ] [ text (String.fromChar c) ]) (String.toList "Jump!"))
 
 
+liveLine : Model -> Html msg
+liveLine model =
+    case ( model.online, model.live ) of
+        ( True, Just ( players, rooms ) ) ->
+            p [ class "live" ]
+                [ i [ class "live-dot" ] []
+                , text
+                    (plural players "hopper" "hoppers"
+                        ++ " online"
+                        ++ (if rooms > 0 then
+                                " · " ++ plural rooms "party room" "party rooms" ++ " going"
+
+                            else
+                                ""
+                           )
+                    )
+                ]
+
+        _ ->
+            text ""
+
+
+plural : Int -> String -> String -> String
+plural n one many =
+    String.fromInt n
+        ++ " "
+        ++ (if n == 1 then
+                one
+
+            else
+                many
+           )
+
+
 nameForm : Model -> String -> Html Msg
 nameForm model cta =
     Html.form [ class "name-form", E.onSubmit SaveName ]
@@ -1856,6 +1901,7 @@ home model =
                 [ button [ class "btn primary big", E.onClick (Go "/play") ] [ text "Play solo" ]
                 , button [ class "btn big", E.onClick CreateRoom, A.disabled (not model.online) ] [ text "Play with friends" ]
                 ]
+            , liveLine model
             , if model.online then
                 Html.form [ class "join-form", E.onSubmit JoinCode ]
                     [ span [ class "join-label" ] [ text "Got a code?" ]
@@ -2506,5 +2552,6 @@ subscriptions _ =
         , wsStatus WsStatus
         , netStatus NetStatus
         , topScores PushedScores
+        , liveCount LiveCount
         , installReady InstallReady
         ]
