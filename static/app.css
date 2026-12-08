@@ -392,12 +392,16 @@ input {
 
 /* ----------------------------------------------------------------- party */
 
+/* A slim column tucked in the bottom-left corner, out of the way of the
+   hoppers (who sit centre, lower third). */
 .emotes {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + var(--safe-b));
-  display: flex; gap: 8px; padding: 6px; border-radius: 999px; background: rgba(255, 253, 247, 0.85); box-shadow: var(--shadow); z-index: 3;
+  position: fixed; left: 10px; bottom: calc(12px + var(--safe-b));
+  display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 16px;
+  background: rgba(255, 253, 247, 0.55); z-index: 3; opacity: 0.8; transition: opacity 0.2s;
 }
+.emotes:hover { opacity: 1; }
 .emote-btn {
-  appearance: none; border: 0; cursor: pointer; font-size: 24px; line-height: 1; width: 44px; height: 44px; border-radius: 50%;
+  appearance: none; border: 0; cursor: pointer; font-size: 19px; line-height: 1; width: 34px; height: 34px; border-radius: 50%;
   background: transparent; transition: transform 0.12s var(--spring);
 }
 .emote-btn:hover { background: var(--paper-2); }
