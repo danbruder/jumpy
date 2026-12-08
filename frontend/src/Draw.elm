@@ -415,7 +415,7 @@ layer t taken r pips fx =
                            )
 
                 River ->
-                    List.map (\m -> floater zone t (World.moverX r t m) y m) r.movers
+                    List.map (\m -> floater zone (World.city r.y) (r.dir > 0) t (World.moverX r t m) y m) r.movers
 
                 Rail ->
                     [ signal y (World.trainWarning r t) t
@@ -970,8 +970,8 @@ burger x y len =
 {-| What floats: logs, or ice floes in the snow. Sinking ones shudder,
 then slip under for a moment.
 -}
-floater : Int -> Float -> Float -> Float -> World.Mover -> Svg msg
-floater zone t x y m =
+floater : Int -> Bool -> Bool -> Float -> Float -> Float -> World.Mover -> Svg msg
+floater zone city right t x y m =
     let
         under =
             World.submerged t m
@@ -992,6 +992,9 @@ floater zone t x y m =
 
             else if zone == 4 then
                 raft (x + dx) y m
+
+            else if city then
+                barge right (x + dx) y m
 
             else
                 log (x + dx) y m
@@ -1015,6 +1018,66 @@ floe x y m =
         , Svg.path [ A.d ("M" ++ f (x + 0.3) ++ " " ++ f (y + 0.3) ++ " l0.25 0.12 l0.2 -0.06 m0.4 0.2 l0.3 -0.1"), A.stroke "#c4e2f3", A.strokeWidth "0.04", A.fill "none", A.strokeLinecap "round" ] []
         , rect [ A.x (f (x + 0.15)), A.y (f (y + 0.19)), A.width (f (m.len * 0.4)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.9)" ] []
         ]
+
+
+{-| A city river barge: a low steel hull stacked with cargo boxes and a
+little wheelhouse at the back.
+-}
+barge : Bool -> Float -> Float -> World.Mover -> Svg msg
+barge right x y m =
+    let
+        len =
+            m.len
+
+        house =
+            if right then
+                x + 0.12
+
+            else
+                x + len - 0.52
+
+        cargoStart =
+            if right then
+                x + 0.7
+
+            else
+                x + 0.18
+
+        boxes =
+            max 1 (floor ((len - 0.9) / 0.62))
+
+        colors =
+            [ ( "#ff8a5c", "#d9663c" ), ( "#4ecdc4", "#2fa79f" ), ( "#ffd166", "#e0ab3a" ), ( "#a78bfa", "#8265dd" ), ( "#5aa9e6", "#3d86c2" ) ]
+
+        box i =
+            let
+                ( top, side ) =
+                    List.drop (modBy 5 (m.look + i * 2 + round (m.at * 3))) colors |> List.head |> Maybe.withDefault ( "#ff8a5c", "#d9663c" )
+
+                bx =
+                    cargoStart + toFloat i * 0.62
+            in
+            g []
+                [ rect [ A.x (f bx), A.y (f (y + 0.16)), A.width "0.54", A.height "0.4", A.rx "0.04", A.fill side ] []
+                , rect [ A.x (f bx), A.y (f (y + 0.12)), A.width "0.54", A.height "0.24", A.rx "0.04", A.fill top ] []
+                , rect [ A.x (f (bx + 0.08)), A.y (f (y + 0.4)), A.width "0.03", A.height "0.13", A.fill "rgba(0,0,0,0.15)" ] []
+                , rect [ A.x (f (bx + 0.25)), A.y (f (y + 0.4)), A.width "0.03", A.height "0.13", A.fill "rgba(0,0,0,0.15)" ] []
+                , rect [ A.x (f (bx + 0.42)), A.y (f (y + 0.4)), A.width "0.03", A.height "0.13", A.fill "rgba(0,0,0,0.15)" ] []
+                ]
+    in
+    g []
+        ([ rect [ A.x (f x), A.y (f (y + 0.4)), A.width (f len), A.height "0.5", A.rx "0.14", A.fill "#2f3b4c" ] []
+         , rect [ A.x (f x), A.y (f (y + 0.34)), A.width (f len), A.height "0.36", A.rx "0.14", A.fill "#46586f" ] []
+         , rect [ A.x (f (x + 0.05)), A.y (f (y + 0.72)), A.width (f (len - 0.1)), A.height "0.06", A.fill "#e85d4a" ] []
+         , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.37)), A.width (f (len * 0.4)), A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.22)" ] []
+         ]
+            ++ List.map box (List.range 0 (boxes - 1))
+            ++ [ rect [ A.x (f house), A.y (f (y - 0.02)), A.width "0.4", A.height "0.5", A.rx "0.05", A.fill "#d8dde6" ] []
+               , rect [ A.x (f house), A.y (f (y - 0.06)), A.width "0.4", A.height "0.14", A.rx "0.05", A.fill "#f4f6fa" ] []
+               , rect [ A.x (f (house + 0.07)), A.y (f (y + 0.14)), A.width "0.26", A.height "0.12", A.rx "0.03", A.fill "#2f4a66" ] []
+               , rect [ A.x (f (house + 0.26)), A.y (f (y - 0.2)), A.width "0.08", A.height "0.16", A.fill "#e85d4a" ] []
+               ]
+        )
 
 
 {-| A cooled slab of basalt riding the lava.
