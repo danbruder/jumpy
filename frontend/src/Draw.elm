@@ -1046,13 +1046,13 @@ barge right x y m =
         boxes =
             max 1 (floor ((len - 0.9) / 0.62))
 
-        colors =
+        cargo =
             [ ( "#ff8a5c", "#d9663c" ), ( "#4ecdc4", "#2fa79f" ), ( "#ffd166", "#e0ab3a" ), ( "#a78bfa", "#8265dd" ), ( "#5aa9e6", "#3d86c2" ) ]
 
         box i =
             let
                 ( top, side ) =
-                    List.drop (modBy 5 (m.look + i * 2 + round (m.at * 3))) colors |> List.head |> Maybe.withDefault ( "#ff8a5c", "#d9663c" )
+                    List.drop (modBy 5 (m.look + i * 2 + round (m.at * 3))) cargo |> List.head |> Maybe.withDefault ( "#ff8a5c", "#d9663c" )
 
                 bx =
                     cargoStart + toFloat i * 0.62
