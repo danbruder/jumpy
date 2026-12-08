@@ -17,6 +17,7 @@ module World exposing
     , trainWarning
     , blocked
     , burger
+    , doubleDecker
     , hotDog
     , zone
     , submerged
@@ -52,6 +53,11 @@ hotDog =
 burger : Int
 burger =
     7
+
+
+doubleDecker : Int
+doubleDecker =
+    8
 
 
 type Kind
@@ -298,12 +304,18 @@ build seed y kind g prev =
                 -- Now and then a lane has a snack on wheels: a hot dog for
                 -- a long vehicle, a burger for a short one.
                 look i =
-                    if r (60 + i) < 0.12 then
-                        if truck then
-                            hotDog
+                    let
+                        k =
+                            r (60 + i)
+                    in
+                    if truck && k < 0.07 then
+                        hotDog
 
-                        else
-                            burger
+                    else if truck && k < 0.2 then
+                        doubleDecker
+
+                    else if not truck && k < 0.12 then
+                        burger
 
                     else
                         pick (r (30 + i)) 0 5

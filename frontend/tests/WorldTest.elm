@@ -70,7 +70,7 @@ suite =
                     looks =
                         List.range 0 600 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
                 in
-                Expect.equal ( True, True ) ( List.member World.hotDog looks, List.member World.burger looks )
+                Expect.equal [ True, True, True ] [ List.member World.hotDog looks, List.member World.burger looks, List.member World.doubleDecker looks ]
         , test "zones change every hundred rows" <|
             \_ ->
                 Expect.equal [ 0, 1, 2, 3, 0 ] (List.map World.zone [ 5, 150, 250, 399, 400 ])

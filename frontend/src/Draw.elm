@@ -575,6 +575,9 @@ vehicle r x y m =
                 else if m.look == World.burger then
                     burger x y len
 
+                else if m.look == World.doubleDecker then
+                    bus (r.dir > 0) x y len
+
                 else if len > 2 then
                     let
                         cabX =
@@ -635,6 +638,54 @@ hotDog x y len =
     , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.23)), A.width (f (len - 0.4)), A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.35)" ] []
     , Svg.path [ A.d mustard, A.stroke "#ffd23f", A.strokeWidth "0.06", A.fill "none", A.strokeLinecap "round", A.strokeLinejoin "round" ] []
     ]
+
+
+{-| A red double-decker bus: tall, with two rows of windows, a cream
+stripe between the decks and a lit destination sign up front.
+-}
+bus : Bool -> Float -> Float -> Float -> List (Svg msg)
+bus right x y len =
+    let
+        top =
+            y - 0.42
+
+        windows row =
+            let
+                wy =
+                    if row == 0 then
+                        top + 0.5
+
+                    else
+                        top + 0.88
+
+                n =
+                    floor ((len - 0.5) / 0.36)
+
+                start =
+                    if right then
+                        x + 0.12
+
+                    else
+                        x + 0.42
+            in
+            List.map (\i -> rect [ A.x (f (start + toFloat i * 0.36)), A.y (f wy), A.width "0.26", A.height "0.2", A.rx "0.04", A.fill "#2f4a66" ] []) (List.range 0 (n - 1))
+
+        frontX =
+            if right then
+                x + len - 0.3
+
+            else
+                x + 0.04
+    in
+    [ rect [ A.x (f x), A.y (f top), A.width (f len), A.height (f (y + 0.86 - top)), A.rx "0.14", A.fill "#b52f26" ] []
+    , rect [ A.x (f x), A.y (f top), A.width (f len), A.height "0.42", A.rx "0.14", A.fill "#e94b3c" ] []
+    , rect [ A.x (f (x + 0.15)), A.y (f (top + 0.07)), A.width (f (len - 0.3)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.3)" ] []
+    , rect [ A.x (f x), A.y (f (top + 0.76)), A.width (f len), A.height "0.07", A.fill "#f4e3c1" ] []
+    , rect [ A.x (f frontX), A.y (f (top + 0.48)), A.width "0.26", A.height "0.12", A.rx "0.03", A.fill "#1d1d24" ] []
+    , rect [ A.x (f (frontX + 0.04)), A.y (f (top + 0.51)), A.width "0.18", A.height "0.06", A.fill "#ffd23f" ] []
+    ]
+        ++ windows 0
+        ++ windows 1
 
 
 {-| A burger on wheels: bun, lettuce, cheese, patty, bun, and sesame seeds
