@@ -1892,79 +1892,83 @@ home : Model -> Html Msg
 home model =
     div [ class "overlay home" ]
         [ div [ class "top-bar" ] [ muteButton model, button [ class "chip-btn", E.onClick OpenShop ] [ coinChip model.coins, span [ class "chip-label" ] [ text "Hoppers" ] ] ]
-        , div [ class "card hero" ]
-            [ button [ class "hero-pip", E.onClick OpenShop, A.attribute "aria-label" "Choose your hopper" ] [ Draw.skinPreview model.skin 0 ]
-            , logo
-            , p [ class "tagline" ] [ text "Hop across roads, rivers and rails. How far can you go?" ]
-            , nameForm model "Save"
-            , div [ class "actions" ]
-                [ button [ class "btn primary big", E.onClick (Go "/play") ] [ text "Play solo" ]
-                , button [ class "btn big", E.onClick CreateRoom, A.disabled (not model.online) ] [ text "Play with friends" ]
-                ]
-            , liveLine model
-            , if model.online then
-                Html.form [ class "join-form", E.onSubmit JoinCode ]
-                    [ span [ class "join-label" ] [ text "Got a code?" ]
-                    , input
-                        [ A.value model.code
-                        , E.onInput TypeCode
-                        , A.placeholder "123 456"
-                        , A.attribute "inputmode" "numeric"
-                        , A.attribute "aria-label" "Room code"
-                        , A.autocomplete False
-                        , A.spellcheck False
-                        ]
-                        []
-                    , button [ class "btn small", A.type_ "submit", A.disabled (String.trim model.code == "") ] [ text "Join" ]
+        , div [ class "home-main" ]
+            [ div [ class "card hero" ]
+                [ button [ class "hero-pip", E.onClick OpenShop, A.attribute "aria-label" "Choose your hopper" ] [ Draw.skinPreview model.skin 0 ]
+                , logo
+                , p [ class "tagline" ] [ text "Hop across roads, rivers and rails. How far can you go?" ]
+                , nameForm model "Save"
+                , div [ class "actions" ]
+                    [ button [ class "btn primary big", E.onClick (Go "/play") ] [ text "Play solo" ]
+                    , button [ class "btn big", E.onClick CreateRoom, A.disabled (not model.online) ] [ text "Play with friends" ]
                     ]
+                , liveLine model
+                , if model.online then
+                    Html.form [ class "join-form", E.onSubmit JoinCode ]
+                        [ span [ class "join-label" ] [ text "Got a code?" ]
+                        , input
+                            [ A.value model.code
+                            , E.onInput TypeCode
+                            , A.placeholder "123 456"
+                            , A.attribute "inputmode" "numeric"
+                            , A.attribute "aria-label" "Room code"
+                            , A.autocomplete False
+                            , A.spellcheck False
+                            ]
+                            []
+                        , button [ class "btn small", A.type_ "submit", A.disabled (String.trim model.code == "") ] [ text "Join" ]
+                        ]
 
-              else
-                text ""
-            , p [ class "hint" ]
-                [ text
-                    (if model.online then
-                        "Friends: make a room, then share the code or the link. Up to four hoppers."
-
-                     else
-                        "You're offline. Solo still works, and your scores go up when you're back."
-                    )
-                ]
-            , notice model
-            , if model.best > 0 then
-                p [ class "best" ] [ text ("Your best: " ++ String.fromInt model.best) ]
-
-              else
-                text ""
-            ]
-        , button [ class "card daily-card", E.onClick (Go "/daily") ]
-            [ span [ class "daily-icon", A.attribute "aria-hidden" "true" ] [ text "📅" ]
-            , span [ class "daily-text" ]
-                [ b [] [ text "Daily challenge" ]
-                , span []
+                  else
+                    text ""
+                , p [ class "hint" ]
                     [ text
-                        (if model.dailyBest > 0 then
-                            "Same road for everyone today · your best " ++ String.fromInt model.dailyBest
+                        (if model.online then
+                            "Friends: make a room, then share the code or the link. Up to four hoppers."
 
                          else
-                            "Same road for everyone today"
+                            "You're offline. Solo still works, and your scores go up when you're back."
+                        )
+                    ]
+                , notice model
+                , if model.best > 0 then
+                    p [ class "best" ] [ text ("Your best: " ++ String.fromInt model.best) ]
+
+                  else
+                    text ""
+                ]
+            , div [ class "home-side" ]
+                [ button [ class "card daily-card", E.onClick (Go "/daily") ]
+                    [ span [ class "daily-icon", A.attribute "aria-hidden" "true" ] [ text "📅" ]
+                    , span [ class "daily-text" ]
+                        [ b [] [ text "Daily challenge" ]
+                        , span []
+                            [ text
+                                (if model.dailyBest > 0 then
+                                    "Same road for everyone today · your best " ++ String.fromInt model.dailyBest
+
+                                 else
+                                    "Same road for everyone today"
+                                )
+                            ]
+                        ]
+                    , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
+                    ]
+                , installHint model
+                , div [ class "card board" ]
+                    [ div [ class "tabs" ]
+                        [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowBoard "all") ] [ text "Farthest hops" ]
+                        , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
+                        ]
+                    , scoreList model
+                        (if model.board == "daily" then
+                            model.dailyTop
+
+                         else
+                            model.top
                         )
                     ]
                 ]
-            , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
-            ]
-        , installHint model
-        , div [ class "card board" ]
-            [ div [ class "tabs" ]
-                [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowBoard "all") ] [ text "Farthest hops" ]
-                , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
-                ]
-            , scoreList model
-                (if model.board == "daily" then
-                    model.dailyTop
-
-                 else
-                    model.top
-                )
             ]
         , p [ class "controls" ] [ text "Arrow keys or WASD to hop. On a phone: tap to hop forward, swipe to turn. Grab coins for new hoppers!" ]
         , if model.shop then
