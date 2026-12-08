@@ -61,6 +61,16 @@ suite =
 
                     Nothing ->
                         Expect.fail "no road in 200 rows"
+        , test "hot dogs and burgers drive by now and then" <|
+            \_ ->
+                let
+                    world =
+                        World.ensure 600 (World.init 11)
+
+                    looks =
+                        List.range 0 600 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
+                in
+                Expect.equal ( True, True ) ( List.member World.hotDog looks, List.member World.burger looks )
         , test "behind the start is a hedge" <|
             \_ ->
                 World.blocked (World.init 3) 5 -1 |> Expect.equal True

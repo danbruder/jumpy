@@ -348,7 +348,13 @@ vehicle r x y m =
     g []
         ([ rect [ A.x (f (x + 0.08)), A.y (f (y + 0.3)), A.width (f len), A.height "0.66", A.rx "0.18", A.fill "rgba(0,0,0,0.18)" ] [] ]
             ++ wheels
-            ++ (if len > 2 then
+            ++ (if m.look == World.hotDog then
+                    hotDog x y len
+
+                else if m.look == World.burger then
+                    burger x y len
+
+                else if len > 2 then
                     let
                         cabX =
                             if right then
@@ -382,6 +388,68 @@ vehicle r x y m =
                )
             ++ lights
         )
+
+
+{-| A hot dog on wheels: a long bun, a sausage poking out both ends, and
+a squiggle of mustard.
+-}
+hotDog : Float -> Float -> Float -> List (Svg msg)
+hotDog x y len =
+    let
+        zigs =
+            floor ((len - 0.3) / 0.3)
+
+        mustard =
+            "M"
+                ++ f (x + 0.15)
+                ++ " "
+                ++ f (y + 0.33)
+                ++ String.concat (List.map (\i -> if modBy 2 i == 0 then " l0.15 -0.07" else " l0.15 0.07") (List.range 0 (zigs * 2 - 1)))
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.1)), A.width (f len), A.height "0.74", A.rx "0.3", A.fill "#c98a45" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.1)), A.width (f len), A.height "0.56", A.rx "0.28", A.fill "#eab36c" ] []
+    , rect [ A.x (f (x + 0.3)), A.y (f (y + 0.14)), A.width (f (len - 0.6)), A.height "0.05", A.rx "0.025", A.fill "#f6d29c" ] []
+    , rect [ A.x (f (x - 0.14)), A.y (f (y + 0.2)), A.width (f (len + 0.28)), A.height "0.38", A.rx "0.19", A.fill "#a8432f" ] []
+    , rect [ A.x (f (x - 0.14)), A.y (f (y + 0.2)), A.width (f (len + 0.28)), A.height "0.29", A.rx "0.145", A.fill "#d65a3f" ] []
+    , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.23)), A.width (f (len - 0.4)), A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.35)" ] []
+    , Svg.path [ A.d mustard, A.stroke "#ffd23f", A.strokeWidth "0.06", A.fill "none", A.strokeLinecap "round", A.strokeLinejoin "round" ] []
+    ]
+
+
+{-| A burger on wheels: bun, lettuce, cheese, patty, bun, and sesame seeds
+on top.
+-}
+burger : Float -> Float -> Float -> List (Svg msg)
+burger x y len =
+    let
+        waves =
+            floor (len / 0.2)
+
+        lettuce =
+            "M"
+                ++ f (x + 0.02)
+                ++ " "
+                ++ f (y + 0.4)
+                ++ String.concat (List.map (\_ -> " q0.05 0.08 0.1 0 q0.05 -0.08 0.1 0") (List.range 1 waves))
+
+        drip dx =
+            Svg.path [ A.d ("M" ++ f (x + dx) ++ " " ++ f (y + 0.46) ++ " l0.08 0 l-0.04 0.12 z"), A.fill "#ffc21a" ] []
+
+        seed ( dx, dy ) =
+            ellipse [ A.cx (f (x + dx)), A.cy (f (y + dy)), A.rx "0.045", A.ry "0.025", A.fill "#fff4dc" ] []
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.5)), A.width (f len), A.height "0.34", A.rx "0.14", A.fill "#c98a45" ] []
+    , rect [ A.x (f (x - 0.05)), A.y (f (y + 0.43)), A.width (f (len + 0.1)), A.height "0.22", A.rx "0.1", A.fill "#6b3b2a" ] []
+    , rect [ A.x (f (x + 0.02)), A.y (f (y + 0.4)), A.width (f (len - 0.04)), A.height "0.08", A.fill "#ffc21a" ] []
+    , drip 0.22
+    , drip (len * 0.55)
+    , drip (len - 0.32)
+    , Svg.path [ A.d lettuce, A.stroke "#6cc04a", A.strokeWidth "0.07", A.fill "none", A.strokeLinecap "round" ] []
+    , rect [ A.x (f x), A.y (f (y - 0.04)), A.width (f len), A.height "0.46", A.rx "0.22", A.fill "#d9943f" ] []
+    , rect [ A.x (f x), A.y (f (y - 0.04)), A.width (f len), A.height "0.36", A.rx "0.2", A.fill "#f2bd6f" ] []
+    , rect [ A.x (f (x + 0.2)), A.y (f (y + 0.0)), A.width (f (len * 0.35)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.35)" ] []
+    ]
+        ++ List.map seed [ ( 0.3, 0.1 ), ( 0.55, 0.06 ), ( 0.8, 0.12 ), ( 1.0, 0.07 ), ( 0.45, 0.2 ), ( 0.75, 0.22 ), ( 1.05, 0.2 ) ]
 
 
 log : Float -> Float -> World.Mover -> Svg msg

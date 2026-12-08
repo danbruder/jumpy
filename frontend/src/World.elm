@@ -16,6 +16,8 @@ module World exposing
     , trainX
     , trainWarning
     , blocked
+    , burger
+    , hotDog
     )
 
 {-| The world: an endless stack of rows built from a seed. Every page that
@@ -35,6 +37,18 @@ import Bitwise
 cols : Int
 cols =
     11
+
+
+{-| Special vehicle looks (ordinary cars are 0 to 5).
+-}
+hotDog : Int
+hotDog =
+    6
+
+
+burger : Int
+burger =
+    7
 
 
 type Kind
@@ -275,8 +289,21 @@ build seed y kind g prev =
 
                 n =
                     pick (r 16) 2 (if truck then 3 else 4)
+
+                -- Now and then a lane has a snack on wheels: a hot dog for
+                -- a long vehicle, a burger for a short one.
+                look i =
+                    if r (60 + i) < 0.12 then
+                        if truck then
+                            hotDog
+
+                        else
+                            burger
+
+                    else
+                        pick (r (30 + i)) 0 5
             in
-            { base | speed = speed, movers = spread (r 17) n len (cycleFor len) (\i -> pick (r (30 + i)) 0 5) (\i -> r (40 + i)) }
+            { base | speed = speed, movers = spread (r 17) n len (cycleFor len) look (\i -> r (40 + i)) }
 
         River ->
             let
