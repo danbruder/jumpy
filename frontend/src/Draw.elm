@@ -579,7 +579,7 @@ tower zone tall x y h =
             rect [ A.x (f (left + 0.1 + toFloat col * 0.24)), A.y (f (roofY + 0.22 + toFloat fl * 0.2)), A.width "0.16", A.height "0.11", A.rx "0.02", A.fill fill ] []
 
         windows =
-            List.concatMap (l -> List.map (window fl) [ 0, 1, 2 ]) (List.range 0 (floors - 2))
+            List.concatMap (\fl -> List.map (window fl) [ 0, 1, 2 ]) (List.range 0 (floors - 2))
 
         extra =
             if tall && modBy 3 h == 0 then
