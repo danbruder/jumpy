@@ -33,7 +33,7 @@ const IDLE_MS: i64 = 10 * 60 * 1000;
 pub enum Event {
     /// Seats or phase changed: every socket sends its viewer a snapshot.
     Changed,
-    /// One hopper moved: relayed as is.
+    /// One hopper moved, or sent an emoji: relayed as is.
     Pos(Arc<str>),
 }
 
@@ -66,6 +66,20 @@ struct Seat {
     alive: bool,
     best: i64,
     how: Option<String>,
+    /// Which hopper they play as (see `SKINS`).
+    skin: String,
+    /// Rounds won in this room.
+    wins: u32,
+    last_emote: i64,
+}
+
+/// Hoppers a page may play as; anything else shows as the default.
+pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat"];
+/// How many emoji there are to send (the page has the pictures).
+const EMOTES: u8 = 4;
+
+fn skin_or_default(skin: Option<String>) -> String {
+    skin.filter(|s| SKINS.contains(&s.as_str())).unwrap_or_else(|| "pip".into())
 }
 
 #[derive(Debug)]
@@ -89,10 +103,11 @@ pub struct Room {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Action {
-    Join { pid: String, name: String },
+    Join { pid: String, name: String, skin: Option<String> },
     Start,
     Pos { x: f64, y: i64, best: i64 },
     Out { best: i64, how: String },
+    Emote { e: u8 },
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -151,6 +166,7 @@ impl Hub {
             "seats": seats.iter().map(|x| json!({
                 "slot": x.slot, "name": x.name, "online": x.conns > 0,
                 "playing": x.playing, "alive": x.alive, "best": x.best, "how": x.how,
+                "skin": x.skin, "wins": x.wins,
             })).collect::<Vec<_>>(),
         })
     }
@@ -158,11 +174,13 @@ impl Hub {
     pub fn act(&self, room: &Room, pid: &str, action: Action) -> anyhow::Result<()> {
         let mut s = room.state.lock().unwrap();
         match action {
-            Action::Join { name, .. } => {
+            Action::Join { name, skin, .. } => {
                 let name = clean_name(&name);
+                let skin = skin_or_default(skin);
                 if let Some(seat) = s.seats.iter_mut().find(|x| x.pid == pid) {
                     seat.conns += 1;
                     seat.name = name;
+                    seat.skin = skin;
                 } else if s.seats.len() >= MAX_PLAYERS {
                     s.empty_since = None;
                     drop(s);
@@ -170,7 +188,7 @@ impl Hub {
                     return Err(oops("This room is full (four hoppers). You can watch."));
                 } else {
                     let slot = (0..MAX_PLAYERS as u8).find(|i| s.seats.iter().all(|x| x.slot != *i)).unwrap_or(0);
-                    s.seats.push(Seat { pid: pid.to_string(), slot, name, conns: 1, playing: false, alive: false, best: 0, how: None });
+                    s.seats.push(Seat { pid: pid.to_string(), slot, name, conns: 1, playing: false, alive: false, best: 0, how: None, skin, wins: 0, last_emote: 0 });
                 }
                 s.empty_since = None;
             }
@@ -204,6 +222,19 @@ impl Hub {
                 };
                 let x = if x.is_finite() { x.clamp(-1.0, MAX_X) } else { 5.0 };
                 let msg = json!({"type": "pos", "slot": slot, "x": (x * 100.0).round() / 100.0, "y": y.clamp(-10, scores::MAX_SCORE), "best": best});
+                drop(s);
+                let _ = room.tx.send(Event::Pos(msg.to_string().into()));
+                return Ok(());
+            }
+            Action::Emote { e } => {
+                let now = now_ms();
+                let Some(seat) = s.seats.iter_mut().find(|x| x.pid == pid) else { return Ok(()) };
+                // One every half second is plenty.
+                if e >= EMOTES || now - seat.last_emote < 500 {
+                    return Ok(());
+                }
+                seat.last_emote = now;
+                let msg = json!({"type": "emote", "slot": seat.slot, "e": e});
                 drop(s);
                 let _ = room.tx.send(Event::Pos(msg.to_string().into()));
                 return Ok(());
@@ -259,6 +290,14 @@ impl Hub {
 fn end_if_done(s: &mut State) {
     if s.phase == Phase::Playing && !s.seats.iter().any(|x| x.playing && x.alive) {
         s.phase = Phase::Over;
+        // The round goes to whoever got farthest (nobody, on a tie at the top).
+        let top = s.seats.iter().filter(|x| x.playing).map(|x| x.best).max().unwrap_or(0);
+        let leaders = s.seats.iter().filter(|x| x.playing && x.best == top).count();
+        if top > 0 && leaders == 1 {
+            if let Some(w) = s.seats.iter_mut().find(|x| x.playing && x.best == top) {
+                w.wins += 1;
+            }
+        }
         // Seats left mid-round go now that the results are in.
         s.seats.retain(|x| x.conns > 0);
     }
@@ -269,7 +308,7 @@ mod tests {
     use super::*;
 
     fn join(hub: &Hub, room: &Room, pid: &str) -> anyhow::Result<()> {
-        hub.act(room, pid, Action::Join { pid: pid.into(), name: format!("  {pid}  ") })
+        hub.act(room, pid, Action::Join { pid: pid.into(), name: format!("  {pid}  "), skin: Some("frog".into()) })
     }
 
     #[test]
@@ -313,6 +352,13 @@ mod tests {
             Event::Pos(m) => assert!(m.contains("\"slot\":0")),
             e => panic!("{e:?}"),
         }
+        hub.act(&room, "a", Action::Emote { e: 2 }).unwrap();
+        match rx.try_recv().unwrap() {
+            Event::Pos(m) => assert!(m.contains("\"emote\"")),
+            e => panic!("{e:?}"),
+        }
+        hub.act(&room, "a", Action::Emote { e: 1 }).unwrap();
+        assert!(rx.try_recv().is_err(), "too soon for another");
         hub.act(&room, "a", Action::Out { best: 7, how: "splash".into() }).unwrap();
         assert_eq!(hub.view(&room, None)["phase"], "playing");
         // Leaving mid-round counts as out, and ends the round.
@@ -321,6 +367,8 @@ mod tests {
         assert_eq!(v["phase"], "over");
         assert_eq!(v["seats"].as_array().unwrap().len(), 2, "b's seat goes once the round is over");
         assert_eq!(v["seats"][0]["best"], 7);
-        assert_eq!(scores::top(&hub.db.read(), 5).unwrap()[0]["score"], 7);
+        assert_eq!(v["seats"][0]["wins"], 1, "a wins the round");
+        assert_eq!(v["seats"][0]["skin"], "frog");
+        assert_eq!(scores::top(&hub.db.read(), 5, None).unwrap()[0]["score"], 7);
     }
 }

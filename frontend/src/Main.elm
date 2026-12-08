@@ -16,6 +16,7 @@ import Html.Events as E
 import Http
 import Json.Decode as D
 import Json.Encode as JE
+import Set exposing (Set)
 import Time
 import Url exposing (Url)
 import World exposing (World)
@@ -54,7 +55,29 @@ port saveBest : Int -> Cmd msg
 
 {-| Queued in the browser and sent when there's a connection.
 -}
-port submitScore : { name : String, score : Int } -> Cmd msg
+port submitScore : { name : String, score : Int, daily : String } -> Cmd msg
+
+
+{-| Coins, the hoppers you own, and the one you play as.
+-}
+port saveWallet : { coins : Int, owned : List String, skin : String } -> Cmd msg
+
+
+port saveDaily : { date : String, best : Int } -> Cmd msg
+
+
+port setMuted : Bool -> Cmd msg
+
+
+{-| The browser offers "install" (Android, desktop Chrome).
+-}
+port installReady : (Bool -> msg) -> Sub msg
+
+
+port promptInstall : () -> Cmd msg
+
+
+port dismissInstall : () -> Cmd msg
 
 
 port topScores : (D.Value -> msg) -> Sub msg
@@ -78,6 +101,7 @@ port busy : Bool -> Cmd msg
 type Page
     = Home
     | Solo
+    | Daily
     | Party String
 
 
@@ -90,6 +114,13 @@ type alias Flags =
     , online : Bool
     , now : Float
     , origin : String
+    , coins : Int
+    , owned : List String
+    , skin : String
+    , muted : Bool
+    , today : String
+    , dailyBest : Int
+    , install : String
     }
 
 
@@ -125,6 +156,9 @@ type alias Run =
     , round : Int
     , moved : Bool
     , newBest : Bool
+    , taken : Set ( Int, Int )
+    , got : Int
+    , cheered : Bool
     }
 
 
@@ -136,6 +170,8 @@ type alias Seat =
     , alive : Bool
     , best : Int
     , how : Maybe String
+    , skin : String
+    , wins : Int
     }
 
 
@@ -184,7 +220,40 @@ type alias Model =
     , others : Dict Int Other
     , copied : Bool
     , busyNow : Bool
+    , coins : Int
+    , owned : List String
+    , skin : String
+    , muted : Bool
+    , today : String
+    , dailyBest : Int
+    , dailyTop : Maybe (List Score)
+    , board : String
+    , shop : Bool
+    , install : String
+    , emotes : List Emote
+    , toast : Maybe ( String, Float )
     }
+
+
+type alias Emote =
+    { slot : Int, e : Int, at : Float }
+
+
+{-| Hoppers to play as: id, name, price in coins.
+-}
+skins : List ( String, String, Int )
+skins =
+    [ ( "pip", "Pip", 0 ), ( "frog", "Frog", 40 ), ( "duck", "Duck", 80 ), ( "cat", "Cat", 120 ), ( "robot", "Robot", 200 ) ]
+
+
+emojis : List String
+emojis =
+    [ "👋", "😂", "😱", "🔥" ]
+
+
+emojiAt : Int -> String
+emojiAt i =
+    List.drop i emojis |> List.head |> Maybe.withDefault "👋"
 
 
 main : Program Flags Model Msg
@@ -226,12 +295,24 @@ init flags url key =
             , others = Dict.empty
             , copied = False
             , busyNow = False
+            , coins = flags.coins
+            , owned = flags.owned
+            , skin = flags.skin
+            , muted = flags.muted
+            , today = flags.today
+            , dailyBest = flags.dailyBest
+            , dailyTop = Nothing
+            , board = "all"
+            , shop = False
+            , install = flags.install
+            , emotes = []
+            , toast = Nothing
             }
 
         ( routed, cmd ) =
             route url model
     in
-    ( routed, Cmd.batch [ cmd, fetchScores ] )
+    ( routed, Cmd.batch [ cmd, fetchScores, fetchDaily flags.today ] )
 
 
 route : Url -> Model -> ( Model, Cmd Msg )
@@ -252,6 +333,9 @@ route url model =
         [ "play" ] ->
             ( startSolo { left | page = Solo }, leaving )
 
+        [ "daily" ] ->
+            ( startSolo { left | page = Daily }, leaving )
+
         [ "r", id ] ->
             if model.page == Party id then
                 ( model, Cmd.none )
@@ -262,7 +346,7 @@ route url model =
                 )
 
         _ ->
-            ( { left | page = Home }, Cmd.batch [ leaving, fetchScores ] )
+            ( { left | page = Home, shop = False }, Cmd.batch [ leaving, fetchScores, fetchDaily model.today ] )
 
 
 idNumber : String -> Int
@@ -280,7 +364,12 @@ startSolo model =
     { model
         | run =
             Just
-                { world = World.init (modBy 2147483647 (round model.now))
+                { world =
+                    if model.page == Daily then
+                        World.init (dailySeed model.today)
+
+                    else
+                        World.init (modBy 2147483647 (round model.now))
                 , startAt = model.now
                 , me = newHopper 5
                 , fog = -5
@@ -294,8 +383,18 @@ startSolo model =
                 , round = 0
                 , moved = False
                 , newBest = False
+                , taken = Set.empty
+                , got = 0
+                , cheered = False
                 }
     }
+
+
+{-| Everyone gets the same world on the same day.
+-}
+dailySeed : String -> Int
+dailySeed day =
+    String.foldl (\c acc -> World.hash acc (Char.toCode c)) 2026 day
 
 
 {-| Where each seat starts on the line.
@@ -353,7 +452,12 @@ startParty room model =
                 , round = room.round
                 , moved = False
                 , newBest = False
+                , taken = Set.empty
+                , got = 0
+                , cheered = False
                 }
+        , emotes = []
+        , toast = Nothing
         , others =
             room.seats
                 |> List.filter (\s -> s.playing && Just s.slot /= room.you)
@@ -387,6 +491,17 @@ type Msg
     | StartRound
     | Again
     | Copy
+    | OpenShop
+    | CloseShop
+    | Wear String
+    | Buy String Int
+    | ToggleMute
+    | ShowBoard String
+    | GotDaily (Result Http.Error (List Score))
+    | SendEmote Int
+    | InstallReady Bool
+    | Install
+    | DismissInstall
     | NoOp
 
 
@@ -406,7 +521,16 @@ update msg model =
                         update Again model
 
                     else
-                        ( model, Cmd.none )
+                        case ( model.page, String.toInt k ) of
+                            ( Party _, Just n ) ->
+                                if n >= 1 && n <= List.length emojis then
+                                    update (SendEmote (n - 1)) model
+
+                                else
+                                    ( model, Cmd.none )
+
+                            _ ->
+                                ( model, Cmd.none )
 
         Swipe s ->
             case direction s of
@@ -482,7 +606,7 @@ update msg model =
         PushedScores v ->
             case D.decodeValue (D.list scoreDecoder) v of
                 Ok top ->
-                    ( { model | top = Just top }, Cmd.none )
+                    ( { model | top = Just top }, fetchDaily model.today )
 
                 Err _ ->
                     ( model, Cmd.none )
@@ -539,6 +663,14 @@ update msg model =
                         Err _ ->
                             ( model, Cmd.none )
 
+                Ok "emote" ->
+                    case D.decodeValue (D.map2 Tuple.pair (D.field "slot" D.int) (D.field "e" D.int)) v of
+                        Ok ( slot, e ) ->
+                            ( { model | emotes = { slot = slot, e = e, at = model.now } :: List.filter (\x -> x.slot /= slot) model.emotes }, Cmd.none )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
                 Ok "error" ->
                     ( { model | notice = D.decodeValue (D.field "message" D.string) v |> Result.toMaybe }, Cmd.none )
 
@@ -551,6 +683,9 @@ update msg model =
         Again ->
             case model.page of
                 Solo ->
+                    ( startSolo model, sound "start" )
+
+                Daily ->
                     ( startSolo model, sound "start" )
 
                 Party _ ->
@@ -566,6 +701,73 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        OpenShop ->
+            ( { model | shop = True }, Cmd.none )
+
+        CloseShop ->
+            ( { model | shop = False }, Cmd.none )
+
+        Wear skin ->
+            if List.member skin model.owned || skin == "pip" then
+                let
+                    m =
+                        { model | skin = skin }
+                in
+                ( m, wallet m )
+
+            else
+                ( model, Cmd.none )
+
+        Buy skin price ->
+            if model.coins >= price && not (List.member skin model.owned) then
+                let
+                    m =
+                        { model | coins = model.coins - price, owned = skin :: model.owned, skin = skin }
+                in
+                ( m, Cmd.batch [ wallet m, sound "best" ] )
+
+            else
+                ( model, Cmd.none )
+
+        ToggleMute ->
+            ( { model | muted = not model.muted }, setMuted (not model.muted) )
+
+        ShowBoard b ->
+            ( { model | board = b }
+            , if b == "daily" then
+                fetchDaily model.today
+
+              else
+                Cmd.none
+            )
+
+        GotDaily (Ok top) ->
+            ( { model | dailyTop = Just top }, Cmd.none )
+
+        GotDaily (Err _) ->
+            ( model, Cmd.none )
+
+        SendEmote i ->
+            ( model, wsSend (JE.object [ ( "type", JE.string "emote" ), ( "e", JE.int i ) ]) )
+
+        InstallReady ok ->
+            ( { model
+                | install =
+                    if ok then
+                        "prompt"
+
+                    else
+                        ""
+              }
+            , Cmd.none
+            )
+
+        Install ->
+            ( { model | install = "" }, promptInstall () )
+
+        DismissInstall ->
+            ( { model | install = "" }, dismissInstall () )
 
         NoOp ->
             ( model, Cmd.none )
@@ -589,7 +791,7 @@ join model =
         Party _ ->
             if model.connected && not model.joined && model.name /= "" then
                 ( { model | joined = True }
-                , wsSend (JE.object [ ( "type", JE.string "join" ), ( "pid", JE.string model.pid ), ( "name", JE.string model.name ) ])
+                , wsSend (JE.object [ ( "type", JE.string "join" ), ( "pid", JE.string model.pid ), ( "name", JE.string model.name ), ( "skin", JE.string model.skin ) ])
                 )
 
             else
@@ -665,9 +867,14 @@ gotRoom room recvAt model =
     )
 
 
+soloPage : Page -> Bool
+soloPage page =
+    page == Solo || page == Daily
+
+
 soloOver : Model -> Bool
 soloOver model =
-    model.page == Solo && (model.run |> Maybe.map (\r -> r.me.dead /= Nothing) |> Maybe.withDefault False)
+    soloPage model.page && (model.run |> Maybe.map (\r -> r.me.dead /= Nothing) |> Maybe.withDefault False)
 
 
 direction : String -> Maybe Int
@@ -750,7 +957,7 @@ hop : Int -> Model -> ( Model, Cmd Msg )
 hop d model =
     case model.run of
         Just run ->
-            if model.page == Solo && run.me.dead /= Nothing then
+            if soloPage model.page && run.me.dead /= Nothing then
                 -- A swipe or arrow after the dust settles starts again.
                 if clock model run - (Maybe.map Tuple.second run.me.dead |> Maybe.withDefault 0) > 0.7 then
                     update Again model
@@ -864,10 +1071,63 @@ frame now model0 =
             let
                 ( run2, cmd ) =
                     step model (clock model run) run
+
+                gained =
+                    run2.got - run.got
+
+                justDied =
+                    run.me.dead == Nothing && run2.me.dead /= Nothing
+
+                -- "You passed Ann!" when your best goes past someone's.
+                passed =
+                    case ( model.page, model.room ) of
+                        ( Party _, Just room ) ->
+                            room.seats
+                                |> List.filter (\seat -> seat.playing && Just seat.slot /= run.slot)
+                                |> List.filter (\seat -> liveBest model seat > 0 && run.me.best <= liveBest model seat && run2.me.best > liveBest model seat)
+                                |> List.head
+                                |> Maybe.map .name
+
+                        _ ->
+                            Nothing
+
+                updated =
+                    { model
+                        | run = Just run2
+                        , others = others
+                        , backdrop = backdrop
+                        , busyNow = run2.me.dead == Nothing
+                        , coins = model.coins + gained
+                        , best =
+                            if justDied && model.page == Solo then
+                                max model.best run2.me.best
+
+                            else
+                                model.best
+                        , dailyBest =
+                            if justDied && model.page == Daily then
+                                max model.dailyBest run2.me.best
+
+                            else
+                                model.dailyBest
+                        , toast =
+                            case passed of
+                                Just n ->
+                                    Just ( "You passed " ++ n ++ "!", now )
+
+                                Nothing ->
+                                    model.toast |> Maybe.andThen (\( m, at ) -> if now - at < 1800 then Just ( m, at ) else Nothing)
+                        , emotes = List.filter (\e -> now - e.at < 2500) model.emotes
+                    }
             in
-            ( { model | run = Just run2, others = others, backdrop = backdrop, busyNow = run2.me.dead == Nothing }
+            ( updated
             , Cmd.batch
                 [ cmd
+                , if gained > 0 then
+                    wallet updated
+
+                  else
+                    Cmd.none
                 , if (run2.me.dead == Nothing) /= model.busyNow then
                     busy (run2.me.dead == Nothing)
 
@@ -884,6 +1144,11 @@ frame now model0 =
               else
                 Cmd.none
             )
+
+
+wallet : Model -> Cmd Msg
+wallet model =
+    saveWallet { coins = model.coins, owned = model.owned, skin = model.skin }
 
 
 step : Model -> Float -> Run -> ( Run, Cmd Msg )
@@ -1046,13 +1311,38 @@ step model t run =
         resend =
             (onLog && t - run.sentAt > 0.12) || hopped
 
+        prevBest =
+            if model.page == Daily then
+                model.dailyBest
+
+            else
+                model.best
+
         isNewBest =
-            died && model.page == Solo && me3.best > model.best
+            died && soloPage model.page && me3.best > prevBest
+
+        -- Grab a coin by landing on it.
+        coinHere =
+            me3.dead == Nothing && me3.hop >= 1 && List.member (round me3.x) (World.row me3.y world).coins && not (Set.member ( round me3.x, me3.y ) run.taken)
+
+        -- Confetti the moment you beat your best.
+        cheer =
+            not run.cheered && soloPage model.page && prevBest >= 5 && me3.best > prevBest && me3.dead == Nothing
 
         cmds =
             Cmd.batch
                 [ if hopped then
                     sound "hop"
+
+                  else
+                    Cmd.none
+                , if coinHere then
+                    sound "coin"
+
+                  else
+                    Cmd.none
+                , if cheer then
+                    sound "best"
 
                   else
                     Cmd.none
@@ -1071,11 +1361,23 @@ step model t run =
                             _ ->
                                 Cmd.batch
                                     [ if me3.best > 0 then
-                                        submitScore { name = nameOr model, score = me3.best }
+                                        submitScore
+                                            { name = nameOr model
+                                            , score = me3.best
+                                            , daily =
+                                                if model.page == Daily then
+                                                    model.today
+
+                                                else
+                                                    ""
+                                            }
 
                                       else
                                         Cmd.none
-                                    , if isNewBest then
+                                    , if isNewBest && model.page == Daily then
+                                        saveDaily { date = model.today, best = me3.best }
+
+                                      else if isNewBest then
                                         saveBest me3.best
 
                                       else
@@ -1095,8 +1397,35 @@ step model t run =
         , camX = camX
         , lastT = t
         , sentAt = if resend then t else run.sentAt
-        , fx = newFx ++ List.filter (\e -> t - e.at < 1) run.fx
+        , fx =
+            newFx
+                ++ (if coinHere then
+                        [ { x = me3.x, y = toFloat me3.y, kind = "coin", at = t } ]
+
+                    else
+                        []
+                   )
+                ++ (if cheer then
+                        [ { x = me3.x, y = toFloat me3.y, kind = "confetti", at = t } ]
+
+                    else
+                        []
+                   )
+                ++ List.filter (\e -> t - e.at < 1.5) run.fx
         , newBest = run.newBest || isNewBest
+        , taken =
+            if coinHere then
+                Set.insert ( round me3.x, me3.y ) run.taken
+
+            else
+                run.taken
+        , got =
+            if coinHere then
+                run.got + 1
+
+            else
+                run.got
+        , cheered = run.cheered || cheer
       }
     , cmds
     )
@@ -1161,12 +1490,15 @@ view : Model -> Browser.Document Msg
 view model =
     { title = "Jumpy"
     , body =
-        [ div [ class "stage" ] [ stage model ]
+        [ div [ class "stage", A.style "transform" (shake model) ] [ stage model ]
         , case model.page of
             Home ->
                 home model
 
             Solo ->
+                soloHud model
+
+            Daily ->
                 soloHud model
 
             Party id ->
@@ -1216,6 +1548,9 @@ stage model =
                           , color = Maybe.withDefault 0 run.slot
                           , name = Nothing
                           , dead = Maybe.map (\( k, at ) -> ( k, t - at )) me.dead
+                          , skin = model.skin
+                          , collar = run.slot /= Nothing
+                          , emote = run.slot |> Maybe.andThen (emoteFor model)
                           }
                         ]
 
@@ -1244,6 +1579,9 @@ stage model =
 
                             Nothing ->
                                 Just ( "fog", 1 )
+                    , skin = seat |> Maybe.map .skin |> Maybe.withDefault "pip"
+                    , collar = True
+                    , emote = emoteFor model slot
                     }
             in
             Draw.scene
@@ -1261,6 +1599,7 @@ stage model =
                     else
                         Just run.fog
                 , fx = List.map (\e -> { x = e.x, y = e.y, kind = e.kind, age = t - e.at }) run.fx
+                , taken = run.taken
                 }
 
         Nothing ->
@@ -1278,7 +1617,93 @@ stage model =
                 , pips = []
                 , fog = Nothing
                 , fx = []
+                , taken = Set.empty
                 }
+
+
+emoteFor : Model -> Int -> Maybe ( String, Float )
+emoteFor model slot =
+    model.emotes
+        |> List.filter (\e -> e.slot == slot)
+        |> List.head
+        |> Maybe.map (\e -> ( emojiAt e.e, (model.now - e.at) / 1000 ))
+
+
+{-| How long ago you got flattened, if you did.
+-}
+smooshedAgo : Model -> Maybe Float
+smooshedAgo model =
+    model.run
+        |> Maybe.andThen
+            (\run ->
+                case run.me.dead of
+                    Just ( how, at ) ->
+                        if how == "squashed" || how == "train" then
+                            Just (clock model run - at)
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+            )
+
+
+{-| The screen jolts when you're hit.
+-}
+shake : Model -> String
+shake model =
+    case smooshedAgo model of
+        Just age ->
+            if age < 0.45 then
+                let
+                    k =
+                        (1 - age / 0.45) * 9
+                in
+                "translate(" ++ String.fromFloat (sin (age * 70) * k) ++ "px, " ++ String.fromFloat (cos (age * 55) * k * 0.7) ++ "px)"
+
+            else
+                "none"
+
+        Nothing ->
+            "none"
+
+
+smooshedSign : Model -> Html msg
+smooshedSign model =
+    case smooshedAgo model of
+        Just age ->
+            if age < 2.4 then
+                div [ classList [ ( "smooshed", True ), ( "leaving", age > 1.9 ) ] ]
+                    [ div [ class "smooshed-inner" ]
+                        [ span [ class "small" ] [ text "You got" ]
+                        , span [ class "big" ] (List.indexedMap (\i c -> span [ A.style "--i" (String.fromInt i) ] [ text (String.fromChar c) ]) (String.toList "SMOOSHED!"))
+                        ]
+                    ]
+
+            else
+                text ""
+
+        Nothing ->
+            text ""
+
+
+muteButton : Model -> Html Msg
+muteButton model =
+    button [ class "icon-btn mute", E.onClick ToggleMute, A.attribute "aria-label" (if model.muted then "Sound on" else "Sound off") ]
+        [ text
+            (if model.muted then
+                "🔇"
+
+             else
+                "🔊"
+            )
+        ]
+
+
+coinChip : Int -> Html msg
+coinChip n =
+    span [ class "coins" ] [ i [ class "coin-icon" ] [], text (String.fromInt n) ]
 
 
 logo : Html msg
@@ -1307,12 +1732,22 @@ nameForm model cta =
 home : Model -> Html Msg
 home model =
     div [ class "overlay home" ]
-        [ div [ class "card hero" ]
-            [ logo
+        [ div [ class "top-bar" ] [ muteButton model, button [ class "chip-btn", E.onClick OpenShop ] [ coinChip model.coins, span [ class "chip-label" ] [ text "Hoppers" ] ] ]
+        , div [ class "card hero" ]
+            [ button [ class "hero-pip", E.onClick OpenShop, A.attribute "aria-label" "Choose your hopper" ] [ Draw.skinPreview model.skin 0 ]
+            , logo
             , p [ class "tagline" ] [ text "Hop across roads, rivers and rails. How far can you go?" ]
             , nameForm model "Save"
             , div [ class "actions" ]
                 [ button [ class "btn primary big", E.onClick (Go "/play") ] [ text "Play solo" ]
+                , button [ class "btn big daily", E.onClick (Go "/daily") ]
+                    [ text "Daily challenge"
+                    , if model.dailyBest > 0 then
+                        span [ class "btn-note" ] [ text ("today " ++ String.fromInt model.dailyBest) ]
+
+                      else
+                        span [ class "btn-note" ] [ text "new road every day" ]
+                    ]
                 , button [ class "btn big", E.onClick CreateRoom, A.disabled (not model.online) ] [ text "Play with friends" ]
                 ]
             , p [ class "hint" ]
@@ -1324,39 +1759,131 @@ home model =
                         "You're offline. Solo still works, and your scores go up when you're back."
                     )
                 ]
-            , case model.notice of
-                Just n ->
-                    p [ class "notice" ] [ text n ]
-
-                Nothing ->
-                    text ""
+            , notice model
             , if model.best > 0 then
                 p [ class "best" ] [ text ("Your best: " ++ String.fromInt model.best) ]
 
               else
                 text ""
             ]
+        , installHint model
         , div [ class "card board" ]
-            [ h2 [] [ text "Farthest hops" ]
-            , case model.top of
-                Just [] ->
-                    p [ class "muted" ] [ text "No scores yet. Be the first!" ]
+            [ div [ class "tabs" ]
+                [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowBoard "all") ] [ text "Farthest hops" ]
+                , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
+                ]
+            , scoreList model
+                (if model.board == "daily" then
+                    model.dailyTop
 
-                Just top ->
-                    ol [] (List.map (\s -> li [] [ span [] [ text s.name ], b [] [ text (String.fromInt s.score) ] ]) top)
-
-                Nothing ->
-                    p [ class "muted" ]
-                        [ text
-                            (if model.online then
-                                "Loading…"
-
-                             else
-                                "Shows up when you're online."
-                            )
-                        ]
+                 else
+                    model.top
+                )
             ]
-        , p [ class "controls" ] [ text "Arrow keys or WASD to hop. On a phone: tap to hop forward, swipe to turn." ]
+        , p [ class "controls" ] [ text "Arrow keys or WASD to hop. On a phone: tap to hop forward, swipe to turn. Grab coins for new hoppers!" ]
+        , if model.shop then
+            shop model
+
+          else
+            text ""
+        ]
+
+
+scoreList : Model -> Maybe (List Score) -> Html msg
+scoreList model scores =
+    case scores of
+        Just [] ->
+            p [ class "muted" ] [ text "No scores yet. Be the first!" ]
+
+        Just top ->
+            ol [] (List.map (\sc -> li [] [ span [] [ text sc.name ], b [] [ text (String.fromInt sc.score) ] ]) top)
+
+        Nothing ->
+            p [ class "muted" ]
+                [ text
+                    (if model.online then
+                        "Loading…"
+
+                     else
+                        "Shows up when you're online."
+                    )
+                ]
+
+
+installHint : Model -> Html Msg
+installHint model =
+    case model.install of
+        "ios" ->
+            div [ class "card install" ]
+                [ p [] [ b [] [ text "Play it like an app. " ], text "Tap Share, then “Add to Home Screen”. It works offline too." ]
+                , button [ class "icon-btn", E.onClick DismissInstall, A.attribute "aria-label" "Dismiss" ] [ text "✕" ]
+                ]
+
+        "prompt" ->
+            div [ class "card install" ]
+                [ p [] [ b [] [ text "Play it like an app. " ], text "Install Jumpy; it works offline too." ]
+                , button [ class "btn small primary", E.onClick Install ] [ text "Install" ]
+                , button [ class "icon-btn", E.onClick DismissInstall, A.attribute "aria-label" "Dismiss" ] [ text "✕" ]
+                ]
+
+        _ ->
+            text ""
+
+
+shop : Model -> Html Msg
+shop model =
+    div [ class "overlay center shop-wrap" ]
+        [ div [ class "card shop" ]
+            [ div [ class "shop-head" ]
+                [ h2 [] [ text "Hoppers" ]
+                , coinChip model.coins
+                ]
+            , p [ class "muted" ] [ text "Grab coins on the road to unlock more." ]
+            , div [ class "skins" ]
+                (List.map
+                    (\( id, label, price ) ->
+                        let
+                            owned =
+                                id == "pip" || List.member id model.owned
+
+                            wearing =
+                                model.skin == id
+
+                            afford =
+                                model.coins >= price
+                        in
+                        button
+                            [ classList [ ( "skin", True ), ( "wearing", wearing ), ( "locked", not owned ) ]
+                            , E.onClick
+                                (if owned then
+                                    Wear id
+
+                                 else if afford then
+                                    Buy id price
+
+                                 else
+                                    NoOp
+                                )
+                            , A.disabled (not owned && not afford)
+                            ]
+                            [ Draw.skinPreview id 0
+                            , span [ class "skin-name" ] [ text label ]
+                            , span [ class "skin-price" ]
+                                (if wearing then
+                                    [ text "Playing" ]
+
+                                 else if owned then
+                                    [ text "Choose" ]
+
+                                 else
+                                    [ coinChip price ]
+                                )
+                            ]
+                    )
+                    skins
+                )
+            , button [ class "btn primary big", E.onClick CloseShop ] [ text "Done" ]
+            ]
         ]
 
 
@@ -1370,32 +1897,81 @@ soloHud : Model -> Html Msg
 soloHud model =
     case model.run of
         Just run ->
+            let
+                bestSoFar =
+                    if model.page == Daily then
+                        model.dailyBest
+
+                    else
+                        model.best
+
+                -- Let the smooshed sign have the stage first.
+                cardAfter =
+                    case smooshedAgo model of
+                        Just age ->
+                            age > 1.1
+
+                        Nothing ->
+                            True
+            in
             div [ class "hud" ]
                 [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
+                , muteButton model
                 , score run
-                , div [ class "best-chip" ] [ text ("Best " ++ String.fromInt (max model.best run.me.best)) ]
+                , div [ class "chips" ]
+                    [ div [ class "best-chip" ]
+                        [ text
+                            ((if model.page == Daily then
+                                "Today "
+
+                              else
+                                "Best "
+                             )
+                                ++ String.fromInt (max bestSoFar run.me.best)
+                            )
+                        ]
+                    , div [ class "best-chip" ] [ coinChip model.coins ]
+                    ]
                 , if not run.moved then
-                    div [ class "tip" ] [ text "Hop to start" ]
+                    div [ class "tip" ]
+                        [ text
+                            (if model.page == Daily then
+                                "Daily challenge: everyone gets this road today. Hop to start"
+
+                             else
+                                "Hop to start"
+                            )
+                        ]
 
                   else
                     text ""
+                , smooshedSign model
                 , case run.me.dead of
                     Just ( how, _ ) ->
-                        div [ class "overlay center" ]
-                            [ div [ class "card over" ]
-                                [ p [ class "how" ] [ text (deathLine how) ]
-                                , div [ class "big-score" ] [ text (String.fromInt run.me.best) ]
-                                , if run.newBest then
-                                    p [ class "new-best" ] [ text "New best!" ]
+                        if cardAfter then
+                            div [ class "overlay center" ]
+                                [ div [ class "card over" ]
+                                    [ p [ class "how" ] [ text (deathLine how) ]
+                                    , div [ class "big-score" ] [ text (String.fromInt run.me.best) ]
+                                    , if run.newBest then
+                                        p [ class "new-best" ] [ text "New best!" ]
 
-                                  else
-                                    p [ class "muted" ] [ text ("Best " ++ String.fromInt (max model.best run.me.best)) ]
-                                , div [ class "actions" ]
-                                    [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Hop again" ]
-                                    , a [ class "btn", A.href "/" ] [ text "Home" ]
+                                      else
+                                        p [ class "muted" ] [ text ("Best " ++ String.fromInt (max bestSoFar run.me.best)) ]
+                                    , if run.got > 0 then
+                                        p [ class "got" ] [ text "+", coinChip run.got ]
+
+                                      else
+                                        text ""
+                                    , div [ class "actions" ]
+                                        [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Hop again" ]
+                                        , a [ class "btn", A.href "/" ] [ text "Home" ]
+                                        ]
                                     ]
                                 ]
-                            ]
+
+                        else
+                            text ""
 
                     Nothing ->
                         text ""
@@ -1409,7 +1985,7 @@ deathLine : String -> String
 deathLine how =
     case how of
         "squashed" ->
-            "Squashed flat!"
+            "Smooshed flat!"
 
         "train" ->
             "The train didn't stop."
@@ -1446,6 +2022,11 @@ partyHud id model =
                         div [ classList [ ( "chip", True ), ( "out", phase /= "lobby" && not s.alive ), ( "you", Just s.slot == Maybe.andThen .you model.room ) ] ]
                             [ i [ class ("dot c" ++ String.fromInt s.slot) ] []
                             , span [] [ text s.name ]
+                            , if s.wins > 0 then
+                                span [ class "wins" ] [ text ("🏆" ++ String.fromInt s.wins) ]
+
+                              else
+                                text ""
                             , if phase /= "lobby" && s.playing then
                                 b [] [ text (String.fromInt (liveBest model s)) ]
 
@@ -1481,6 +2062,23 @@ partyHud id model =
     in
     div [ class "hud" ]
         [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Leave room" ] [ text "←" ]
+        , muteButton model
+        , if youIn && phase /= "lobby" && model.name /= "" then
+            div [ class "emotes" ] (List.indexedMap (\n e -> button [ class "emote-btn", E.onClick (SendEmote n), A.title ("Press " ++ String.fromInt (n + 1)) ] [ text e ]) emojis)
+
+          else
+            text ""
+        , case model.toast of
+            Just ( m, _ ) ->
+                div [ class "toast" ] [ text m ]
+
+            Nothing ->
+                text ""
+        , if phase == "playing" then
+            smooshedSign model
+
+          else
+            text ""
         , case model.run of
             Just run ->
                 if phase == "playing" && not run.watching then
@@ -1569,7 +2167,16 @@ partyHud id model =
                 _ ->
                     div [ class "overlay center" ]
                         [ div [ class "card over" ]
-                            [ h2 [] [ text "Round over" ]
+                            [ h2 []
+                                [ text
+                                    (case roundWinner seats of
+                                        Just w ->
+                                            w.name ++ " wins the round!"
+
+                                        Nothing ->
+                                            "Round over"
+                                    )
+                                ]
                             , ol [ class "results" ]
                                 (seats
                                     |> List.filter .playing
@@ -1581,6 +2188,11 @@ partyHud id model =
                                                 , i [ class ("dot c" ++ String.fromInt s.slot) ] []
                                                 , span [ class "who" ] [ text s.name ]
                                                 , span [ class "how" ] [ text (deathLine (Maybe.withDefault "" s.how)) ]
+                                                , if s.wins > 0 then
+                                                    span [ class "wins" ] [ text ("🏆" ++ String.fromInt s.wins) ]
+
+                                                  else
+                                                    text ""
                                                 , b [] [ text (String.fromInt s.best) ]
                                                 ]
                                         )
@@ -1614,6 +2226,27 @@ liveBest model seat =
 
         Nothing ->
             max heard seat.best
+
+
+roundWinner : List Seat -> Maybe Seat
+roundWinner seats =
+    let
+        playing =
+            List.filter .playing seats
+
+        top =
+            playing |> List.map .best |> List.maximum |> Maybe.withDefault 0
+    in
+    case List.filter (\s -> s.best == top) playing of
+        [ w ] ->
+            if top > 0 then
+                Just w
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 medal : Int -> String
@@ -1651,6 +2284,15 @@ scoreDecoder =
     D.map2 Score (D.field "name" D.string) (D.field "score" D.int)
 
 
+fetchDaily : String -> Cmd Msg
+fetchDaily day =
+    Http.post
+        { url = "/rpc/scores"
+        , body = Http.jsonBody (JE.object [ ( "daily", JE.string day ) ])
+        , expect = Http.expectJson GotDaily (D.field "top" (D.list scoreDecoder))
+        }
+
+
 fetchScores : Cmd Msg
 fetchScores =
     Http.post
@@ -1662,7 +2304,7 @@ fetchScores =
 
 seatDecoder : D.Decoder Seat
 seatDecoder =
-    D.map7 Seat
+    D.map8 Seat
         (D.field "slot" D.int)
         (D.field "name" D.string)
         (D.field "online" D.bool)
@@ -1670,6 +2312,8 @@ seatDecoder =
         (D.field "alive" D.bool)
         (D.field "best" D.int)
         (D.field "how" (D.nullable D.string))
+        (D.oneOf [ D.field "skin" D.string, D.succeed "pip" ])
+        |> D.andThen (\mk -> D.map mk (D.oneOf [ D.field "wins" D.int, D.succeed 0 ]))
 
 
 roomDecoder : D.Decoder Room
@@ -1710,4 +2354,5 @@ subscriptions _ =
         , wsStatus WsStatus
         , netStatus NetStatus
         , topScores PushedScores
+        , installReady InstallReady
         ]

@@ -366,6 +366,14 @@ mod tests {
         assert_eq!(v["top"][0]["score"], 31);
         let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
         assert_eq!(v["top"][0]["name"], "Pip");
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let (s, _) = send(&app, rpc_req("submitScore", json!({"name": "Day", "score": 5, "daily": today}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, v) = send(&app, rpc_req("scores", json!({"daily": today}))).await;
+        assert_eq!(v["top"].as_array().unwrap().len(), 1);
+        assert_eq!(v["top"][0]["name"], "Day");
+        let (s, _) = send(&app, rpc_req("submitScore", json!({"name": "Old", "score": 5, "daily": "2001-01-01"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
         assert_eq!(send(&app, rpc_req("nope", json!({}))).await.0, StatusCode::BAD_REQUEST);
         let form = Request::post("/rpc/scores").header("content-type", "text/plain").body(Body::empty()).unwrap();
         assert_eq!(send(&app, form).await.0, StatusCode::UNSUPPORTED_MEDIA_TYPE);

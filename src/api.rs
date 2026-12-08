@@ -18,6 +18,26 @@ struct NameIn {
 struct ScoreIn {
     name: String,
     score: i64,
+    /// The daily challenge's date (YYYY-MM-DD), for a daily run.
+    #[serde(default)]
+    daily: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct ScoresIn {
+    #[serde(default)]
+    daily: Option<String>,
+}
+
+/// A daily challenge date: YYYY-MM-DD, within a couple of days of ours
+/// (people are in every time zone).
+fn daily_mode(date: &str) -> Result<String> {
+    let d = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| oops("That's not a day."))?;
+    let today = chrono::Utc::now().date_naive();
+    if (d - today).num_days().abs() > 2 {
+        return Err(oops("That daily challenge is over."));
+    }
+    Ok(format!("daily:{d}"))
 }
 
 fn parse<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T> {
@@ -32,12 +52,20 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
             let b: NameIn = parse(body)?;
             Ok(json!({"name": clean_name(&b.name)}))
         }
-        "scores" => Ok(json!({"top": scores::top(&app.db.read(), 10)?})),
+        "scores" => {
+            let b: ScoresIn = parse(body).unwrap_or_default();
+            let mode = b.daily.as_deref().map(daily_mode).transpose()?;
+            Ok(json!({"top": scores::top(&app.db.read(), 10, mode.as_deref())?}))
+        }
         // A solo run (played on the page, maybe offline, sent when online).
         "submitScore" => {
             let b: ScoreIn = parse(body)?;
-            scores::record(&app.db.write(), &b.name, b.score, "solo", None)?;
-            Ok(json!({"top": scores::top(&app.db.read(), 10)?}))
+            let mode = match b.daily.as_deref().filter(|d| !d.is_empty()) {
+                Some(d) => daily_mode(d)?,
+                None => "solo".into(),
+            };
+            scores::record(&app.db.write(), &b.name, b.score, &mode, None)?;
+            Ok(json!({"top": scores::top(&app.db.read(), 10, None)?}))
         }
         _ => Err(oops(format!("No such method: {method}"))),
     }

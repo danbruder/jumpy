@@ -18,6 +18,9 @@ module World exposing
     , blocked
     , burger
     , hotDog
+    , zone
+    , submerged
+    , sinkingSoon
     )
 
 {-| The world: an endless stack of rows built from a seed. Every page that
@@ -62,6 +65,7 @@ type alias Mover =
     { at : Float
     , len : Float
     , look : Int
+    , sinks : Bool
     }
 
 
@@ -76,6 +80,7 @@ type alias Row =
     , period : Float
     , phase : Float
     , look : Int
+    , coins : List Int
     }
 
 
@@ -208,7 +213,7 @@ next world =
                     ( River, pick (r 3) 0 2 )
 
         made =
-            build world.seed y kind g prev
+            build world.seed y kind g prev |> withCoins (r 80) (r 81)
     in
     { world
         | rows = Array.push made world.rows
@@ -238,7 +243,7 @@ build seed y kind g prev =
                 -1
 
         base =
-            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999 }
+            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999, coins = [] }
     in
     case kind of
         Grass ->
@@ -345,11 +350,60 @@ build seed y kind g prev =
                 { base
                     | dir = riverDir
                     , speed = 0.9 + r 15 * 1.2 + d * 1.4
-                    , movers = spread (r 17) 3 len 20 (always 0) (\i -> r (40 + i))
+                    , movers =
+                        spread (r 17) 3 len 20 (always 0) (\i -> r (40 + i))
+                            -- Deeper in, some logs bob under now and then.
+                            |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < 0.35 })
                 }
 
         Rail ->
             { base | period = 4 + r 15 * 3.5 - d * 1.2, phase = r 16 * 10 }
+
+
+{-| Now and then a coin to grab, on grass or road.
+-}
+withCoins : Float -> Float -> Row -> Row
+withCoins chance where_ r =
+    let
+        c =
+            pick where_ 0 (cols - 1)
+    in
+    if r.y >= 3 && chance < 0.24 && (r.kind == Grass || r.kind == Road) && not (List.member c r.trees) then
+        { r | coins = [ c ] }
+
+    else
+        r
+
+
+{-| Which part of the world row y is in: 0 meadow, 1 snow, 2 desert,
+3 night, then round again every 100 rows.
+-}
+zone : Int -> Int
+zone y =
+    if y < 0 then
+        0
+
+    else
+        modBy 4 (y // 100)
+
+
+sinkPhase : Float -> Mover -> Float
+sinkPhase t m =
+    loop (t + m.at * 0.37) 6
+
+
+{-| A sinking log is under water.
+-}
+submerged : Float -> Mover -> Bool
+submerged t m =
+    m.sinks && sinkPhase t m > 4.4 && sinkPhase t m < 5.6
+
+
+{-| A sinking log is about to go under (it shudders).
+-}
+sinkingSoon : Float -> Mover -> Bool
+sinkingSoon t m =
+    m.sinks && sinkPhase t m > 3.4 && sinkPhase t m <= 4.4
 
 
 cycleFor : Float -> Float
@@ -375,6 +429,7 @@ spread start n len cycle look jitter =
                 { at = start * cycle + toFloat i * gap + (jitter i - 0.5) * max 0 (gap - len - 2.5)
                 , len = len
                 , look = look i
+                , sinks = False
                 }
             )
 
@@ -404,7 +459,7 @@ row y world =
 
         Nothing ->
             -- Behind the start: a hedge of trees.
-            { y = y, kind = Grass, trees = List.range 0 (cols - 1), pads = [], dir = 1, speed = 0, movers = [], period = 0, phase = 0, look = abs y * 37 }
+            { y = y, kind = Grass, trees = List.range 0 (cols - 1), pads = [], dir = 1, speed = 0, movers = [], period = 0, phase = 0, look = abs y * 37, coins = [] }
 
 
 loop : Float -> Float -> Float
@@ -531,7 +586,7 @@ check world t x y =
                 else
                     Splash
 
-            else if List.any (\m -> onLog (moverX r t m) m.len (x + 0.5)) r.movers then
+            else if List.any (\m -> not (submerged t m) && onLog (moverX r t m) m.len (x + 0.5)) r.movers then
                 Safe
 
             else

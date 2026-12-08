@@ -71,6 +71,32 @@ suite =
                         List.range 0 600 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
                 in
                 Expect.equal ( True, True ) ( List.member World.hotDog looks, List.member World.burger looks )
+        , test "zones change every hundred rows" <|
+            \_ ->
+                Expect.equal [ 0, 1, 2, 3, 0 ] (List.map World.zone [ 5, 150, 250, 399, 400 ])
+        , test "some logs sink deeper in, and you can't stand on one under water" <|
+            \_ ->
+                let
+                    world =
+                        World.ensure 400 (World.init 21)
+
+                    sinkers =
+                        List.range 0 400 |> List.concatMap (\y -> (World.row y world).movers) |> List.filter .sinks
+                in
+                Expect.equal True (List.length sinkers > 0 && List.all (\m -> List.any (\t -> World.submerged (toFloat t / 10) m) (List.range 0 60)) sinkers)
+        , test "coins turn up, never in a tree" <|
+            \_ ->
+                let
+                    world =
+                        World.ensure 300 (World.init 8)
+
+                    rows =
+                        List.range 0 300 |> List.map (\y -> World.row y world)
+                in
+                Expect.equal ( True, True )
+                    ( List.any (\r -> not (List.isEmpty r.coins)) rows
+                    , List.all (\r -> List.all (\c -> not (List.member c r.trees)) r.coins) rows
+                    )
         , test "behind the start is a hedge" <|
             \_ ->
                 World.blocked (World.init 3) 5 -1 |> Expect.equal True

@@ -1,4 +1,4 @@
-module Draw exposing (Fx, Pip, Scene, colors, scene)
+module Draw exposing (Fx, Pip, Scene, colors, scene, skinPreview)
 
 {-| Drawing the world in SVG. One unit is one tile. Row y covers svg y
 from -y to -y + 1, so the world runs up the screen. Things with height
@@ -6,6 +6,7 @@ from -y to -y + 1, so the world runs up the screen. Things with height
 in their row's drawing order, so nearer things cover farther ones.
 -}
 
+import Set exposing (Set)
 import Svg exposing (Svg, circle, ellipse, g, rect)
 import Svg.Attributes as A
 import Svg.Keyed
@@ -23,6 +24,7 @@ type alias Scene =
     , pips : List Pip
     , fog : Maybe Float
     , fx : List Fx
+    , taken : Set ( Int, Int )
     }
 
 
@@ -36,6 +38,9 @@ type alias Pip =
     , color : Int
     , name : Maybe String
     , dead : Maybe ( String, Float )
+    , skin : String
+    , collar : Bool
+    , emote : Maybe ( String, Float )
     }
 
 
@@ -93,7 +98,7 @@ scene s =
         ]
         [ Svg.Keyed.node "g" [] (List.map (\y -> ( String.fromInt y, lazy ground (rowOf y) )) ys)
         , g [] (List.map (\y -> water s.t (rowOf y)) ys)
-        , g [] (List.concatMap (\y -> layer s.t (rowOf y) (pipsIn y) (fxIn y)) ys)
+        , g [] (List.concatMap (\y -> layer s.t s.taken (rowOf y) (pipsIn y) (fxIn y)) ys)
         , edges top s.height
         , case s.fog of
             Just fy ->
@@ -102,6 +107,41 @@ scene s =
             Nothing ->
                 g [] []
         ]
+
+
+
+-- ZONES
+
+
+type alias Palette =
+    { grassA : String
+    , grassB : String
+    , road : String
+    , roadEdge : String
+    , dash : String
+    , water : String
+    , waterEdge : String
+    , streak : String
+    , rail : String
+    }
+
+
+{-| Meadow, snow, desert, night.
+-}
+palette : Int -> Palette
+palette z =
+    case z of
+        1 ->
+            { grassA = "#f3f7fc", grassB = "#e7eef8", road = "#68707f", roadEdge = "#596170", dash = "#c3cad8", water = "#8fd3f0", waterEdge = "#79c2e3", streak = "#dcf4ff", rail = "#c9cdd6" }
+
+        2 ->
+            { grassA = "#f2d690", grassB = "#ebcd80", road = "#7a6a5c", roadEdge = "#6a5b4e", dash = "#d9c49a", water = "#3fc1c0", waterEdge = "#33a9a8", streak = "#a6ece8", rail = "#d8c3a0" }
+
+        3 ->
+            { grassA = "#3f6e55", grassB = "#39664e", road = "#2d313d", roadEdge = "#242833", dash = "#5a6070", water = "#24557d", waterEdge = "#1d4a6e", streak = "#4b84b0", rail = "#5e5a55" }
+
+        _ ->
+            { grassA = "#a3d96e", grassB = "#99d064", road = "#565b6b", roadEdge = "#4a4e5c", dash = "#7c8193", water = "#5ec4ea", waterEdge = "#4daed6", streak = "#a9e3f7", rail = "#b9ab9b" }
 
 
 
@@ -119,37 +159,40 @@ ground r =
 
         even =
             modBy 2 r.y == 0
+
+        pal =
+            palette (World.zone r.y)
     in
     case r.kind of
         Grass ->
             g []
                 (band
                     (if even then
-                        "#a3d96e"
+                        pal.grassA
 
                      else
-                        "#99d064"
+                        pal.grassB
                     )
                     :: List.filterMap (tuft r) (List.range -8 18)
                 )
 
         Road ->
             g []
-                [ band "#565b6b"
-                , rect [ A.x "-30", A.y (f (y + 0.96)), A.width "71", A.height "0.06", A.fill "#4a4e5c" ] []
-                , g [] (List.map (\i -> rect [ A.x (f (toFloat i * 2 + 0.3)), A.y (f (y - 0.03)), A.width "1", A.height "0.06", A.fill "#7c8193", A.rx "0.03" ] []) (List.range -10 10))
+                [ band pal.road
+                , rect [ A.x "-30", A.y (f (y + 0.96)), A.width "71", A.height "0.06", A.fill pal.roadEdge ] []
+                , g [] (List.map (\i -> rect [ A.x (f (toFloat i * 2 + 0.3)), A.y (f (y - 0.03)), A.width "1", A.height "0.06", A.fill pal.dash, A.rx "0.03" ] []) (List.range -10 10))
                 ]
 
         River ->
             g []
-                [ band "#5ec4ea"
-                , rect [ A.x "-30", A.y (f y), A.width "71", A.height "0.12", A.fill "#4daed6" ] []
+                [ band pal.water
+                , rect [ A.x "-30", A.y (f y), A.width "71", A.height "0.12", A.fill pal.waterEdge ] []
                 , g [] (List.map (pad y) r.pads)
                 ]
 
         Rail ->
             g []
-                [ band "#b9ab9b"
+                [ band pal.rail
                 , g [] (List.map (\i -> rect [ A.x (f (toFloat i * 0.62)), A.y (f (y + 0.12)), A.width "0.26", A.height "0.78", A.fill "#7a5a43", A.rx "0.04" ] []) (List.range -30 40))
                 , rect [ A.x "-30", A.y (f (y + 0.24)), A.width "71", A.height "0.08", A.fill "#e4e7ec" ] []
                 , rect [ A.x "-30", A.y (f (y + 0.68)), A.width "71", A.height "0.08", A.fill "#e4e7ec" ] []
@@ -169,7 +212,43 @@ tuft r c =
 
         y =
             toFloat -r.y + 0.25 + toFloat (modBy 50 (h // 64)) / 100
+        zone =
+            World.zone r.y
     in
+    if zone == 1 then
+        -- Snow: little drifts and sparkles.
+        case modBy 7 h of
+            0 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.16", A.ry "0.06", A.fill "#d5e2f2" ] [])
+
+            1 ->
+                Just (circle [ A.cx (f x), A.cy (f y), A.r "0.035", A.fill "#ffffff" ] [])
+
+            _ ->
+                Nothing
+
+    else if zone == 2 then
+        -- Desert: pebbles and dry tufts.
+        case modBy 8 h of
+            0 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.08", A.ry "0.05", A.fill "#c9a86a" ] [])
+
+            1 ->
+                Just (Svg.path [ A.d ("M" ++ f x ++ " " ++ f (y + 0.1) ++ " l0.05 -0.14 l0.05 0.14 l0.05 -0.1"), A.stroke "#b99a52", A.strokeWidth "0.035", A.fill "none", A.strokeLinecap "round" ] [])
+
+            _ ->
+                Nothing
+
+    else if zone == 3 then
+        -- Night: fireflies.
+        case modBy 10 h of
+            0 ->
+                Just (g [] [ circle [ A.cx (f x), A.cy (f y), A.r "0.1", A.fill "rgba(255,240,140,0.25)" ] [], circle [ A.cx (f x), A.cy (f y), A.r "0.035", A.fill "#fff6b0" ] [] ])
+
+            _ ->
+                Nothing
+
+    else
     case modBy 9 h of
         0 ->
             Just (g [] [ circle [ A.cx (f x), A.cy (f y), A.r "0.07", A.fill "#fff7e6" ] [], circle [ A.cx (f x), A.cy (f y), A.r "0.03", A.fill "#ffb84d" ] [] ])
@@ -214,12 +293,12 @@ water t r =
                 (\i ->
                     let
                         m =
-                            { at = toFloat i * 2.7 + toFloat (modBy 7 r.look), len = 0.6, look = 0 }
+                            { at = toFloat i * 2.7 + toFloat (modBy 7 r.look), len = 0.6, look = 0, sinks = False }
 
                         x =
                             World.moverX { r | speed = r.speed * 0.6 } t m
                     in
-                    rect [ A.x (f x), A.y (f (y + 0.3 + toFloat (modBy 3 (i + r.look)) * 0.18)), A.width "0.55", A.height "0.05", A.rx "0.025", A.fill "#a9e3f7", A.opacity "0.8" ] []
+                    rect [ A.x (f x), A.y (f (y + 0.3 + toFloat (modBy 3 (i + r.look)) * 0.18)), A.width "0.55", A.height "0.05", A.rx "0.025", A.fill (palette (World.zone r.y)).streak, A.opacity "0.8" ] []
                 )
                 (List.range 0 7)
             )
@@ -229,19 +308,28 @@ water t r =
 -- THINGS WITH HEIGHT
 
 
-layer : Float -> Row -> List Pip -> List Fx -> List (Svg msg)
-layer t r pips fx =
+layer : Float -> Set ( Int, Int ) -> Row -> List Pip -> List Fx -> List (Svg msg)
+layer t taken r pips fx =
     let
         y =
             toFloat -r.y
+
+        zone =
+            World.zone r.y
 
         movers =
             case r.kind of
                 Road ->
                     List.map (\m -> vehicle r (World.moverX r t m) y m) r.movers
+                        ++ (if zone == 3 then
+                                List.map (\m -> headlight r (World.moverX r t m) y m) r.movers
+
+                            else
+                                []
+                           )
 
                 River ->
-                    List.map (\m -> log (World.moverX r t m) y m) r.movers
+                    List.map (\m -> floater zone t (World.moverX r t m) y m) r.movers
 
                 Rail ->
                     [ signal y (World.trainWarning r t) t
@@ -255,8 +343,59 @@ layer t r pips fx =
 
                 Grass ->
                     [ lazy2 trees r.look r ]
+
+        coins =
+            r.coins
+                |> List.filter (\c -> not (Set.member ( c, r.y ) taken))
+                |> List.map (coin t y)
     in
-    movers ++ List.map (effect y) fx ++ List.map pip pips
+    coins ++ movers ++ List.map (effect y) fx ++ List.map pip pips
+
+
+coin : Float -> Float -> Int -> Svg msg
+coin t y c =
+    let
+        cx =
+            toFloat c + 0.5
+
+        bob =
+            sin (t * 3 + toFloat c) * 0.06
+
+        cy =
+            y + 0.32 + bob
+
+        squish =
+            0.55 + 0.45 * abs (cos (t * 2 + toFloat c))
+    in
+    g []
+        [ ellipse [ A.cx (f cx), A.cy (f (y + 0.72)), A.rx "0.18", A.ry "0.07", A.fill "rgba(0,0,0,0.18)" ] []
+        , ellipse [ A.cx (f cx), A.cy (f (cy + 0.03)), A.rx (f (0.22 * squish)), A.ry "0.22", A.fill "#e6a817" ] []
+        , ellipse [ A.cx (f cx), A.cy (f cy), A.rx (f (0.22 * squish)), A.ry "0.22", A.fill "#ffd23f" ] []
+        , ellipse [ A.cx (f cx), A.cy (f cy), A.rx (f (0.12 * squish)), A.ry "0.12", A.fill "none", A.stroke "#f0b81f", A.strokeWidth "0.04" ] []
+        , ellipse [ A.cx (f (cx - 0.07 * squish)), A.cy (f (cy - 0.08)), A.rx (f (0.04 * squish)), A.ry "0.06", A.fill "rgba(255,255,255,0.7)" ] []
+        ]
+
+
+{-| At night, cars light the road ahead of them.
+-}
+headlight : Row -> Float -> Float -> World.Mover -> Svg msg
+headlight r x y m =
+    let
+        front =
+            if r.dir > 0 then
+                x + m.len
+
+            else
+                x
+
+        reach =
+            r.dir * 1.6
+    in
+    Svg.path
+        [ A.d ("M" ++ f front ++ " " ++ f (y + 0.22) ++ " L" ++ f (front + reach) ++ " " ++ f (y + 0.02) ++ " L" ++ f (front + reach) ++ " " ++ f (y + 0.86) ++ " L" ++ f front ++ " " ++ f (y + 0.6) ++ " Z")
+        , A.fill "rgba(255,236,160,0.22)"
+        ]
+        []
 
 
 trees : Int -> Row -> Svg msg
@@ -274,17 +413,99 @@ trees _ r =
                 |> List.filter (\c -> c == -1 || c == World.cols || modBy 3 (World.hash r.look (c + 50)) /= 0)
                 |> List.map (\c -> ( c, World.hash r.look (c + 50) ))
     in
-    g [] (List.map (\( c, h ) -> tree (toFloat c) y h) (border ++ playable))
+    g [] (List.map (\( c, h ) -> tree (World.zone r.y) (toFloat c) y h) (border ++ playable))
 
 
-tree : Float -> Float -> Int -> Svg msg
-tree x y h =
+tree : Int -> Float -> Float -> Int -> Svg msg
+tree zone x y h =
+    case zone of
+        1 ->
+            pine x y h
+
+        2 ->
+            cactus x y h
+
+        3 ->
+            leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
+
+        _ ->
+            leafy [ ( "#4fae5a", "#3c8f47" ), ( "#5dbb63", "#46994d" ), ( "#3f9e6a", "#2f7f53" ) ] x y h
+
+
+{-| A snowy pine: stacked tiers with white caps.
+-}
+pine : Float -> Float -> Int -> Svg msg
+pine x y h =
+    let
+        tiers =
+            2 + modBy 2 h
+
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.62
+
+        tier i =
+            let
+                w =
+                    0.46 - toFloat i * 0.1
+
+                ty =
+                    base - toFloat i * 0.26
+            in
+            g []
+                [ Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f ty ++ " L" ++ f cx ++ " " ++ f (ty - 0.42) ++ " L" ++ f (cx + w) ++ " " ++ f ty ++ " Z"), A.fill "#2f7a5a" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - w * 0.55) ++ " " ++ f (ty - 0.19) ++ " L" ++ f cx ++ " " ++ f (ty - 0.42) ++ " L" ++ f (cx + w * 0.55) ++ " " ++ f (ty - 0.19) ++ " Q" ++ f cx ++ " " ++ f (ty - 0.12) ++ " " ++ f (cx - w * 0.55) ++ " " ++ f (ty - 0.19) ++ " Z"), A.fill "#ffffff" ] []
+                ]
+    in
+    g []
+        (ellipse [ A.cx (f (x + 0.55)), A.cy (f (y + 0.8)), A.rx "0.4", A.ry "0.14", A.fill "rgba(40,70,110,0.18)" ] []
+            :: rect [ A.x (f (x + 0.42)), A.y (f (base - 0.05)), A.width "0.16", A.height "0.25", A.fill "#7a5038" ] []
+            :: List.map tier (List.range 0 (tiers - 1))
+        )
+
+
+{-| A cactus (or, now and then, a sandy rock).
+-}
+cactus : Float -> Float -> Int -> Svg msg
+cactus x y h =
+    let
+        cx =
+            x + 0.5
+
+        tall =
+            0.55 + toFloat (modBy 3 h) * 0.12
+
+        base =
+            y + 0.8
+    in
+    if modBy 4 h == 0 then
+        g []
+            [ ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.78)), A.rx "0.4", A.ry "0.14", A.fill "rgba(120,80,30,0.2)" ] []
+            , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.22)), A.width "0.76", A.height "0.58", A.rx "0.22", A.fill "#b98b5a" ] []
+            , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.22)), A.width "0.76", A.height "0.42", A.rx "0.22", A.fill "#d4a874" ] []
+            ]
+
+    else
+        g []
+            [ ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.8)), A.rx "0.32", A.ry "0.12", A.fill "rgba(120,80,30,0.2)" ] []
+            , rect [ A.x (f (cx - 0.38)), A.y (f (base - tall * 0.75)), A.width "0.14", A.height (f (tall * 0.4)), A.rx "0.07", A.fill "#4f9a57" ] []
+            , rect [ A.x (f (cx - 0.38)), A.y (f (base - tall * 0.4)), A.width "0.3", A.height "0.12", A.rx "0.06", A.fill "#4f9a57" ] []
+            , rect [ A.x (f (cx + 0.24)), A.y (f (base - tall * 0.95)), A.width "0.14", A.height (f (tall * 0.45)), A.rx "0.07", A.fill "#4f9a57" ] []
+            , rect [ A.x (f (cx + 0.08)), A.y (f (base - tall * 0.55)), A.width "0.3", A.height "0.12", A.rx "0.06", A.fill "#4f9a57" ] []
+            , rect [ A.x (f (cx - 0.15)), A.y (f (base - tall - 0.1)), A.width "0.3", A.height (f (tall + 0.1)), A.rx "0.15", A.fill "#3f8a48" ] []
+            , rect [ A.x (f (cx - 0.15)), A.y (f (base - tall - 0.1)), A.width "0.3", A.height (f (tall - 0.02)), A.rx "0.15", A.fill "#5cb065" ] []
+            , rect [ A.x (f (cx - 0.07)), A.y (f (base - tall)), A.width "0.04", A.height (f (tall * 0.7)), A.rx "0.02", A.fill "rgba(255,255,255,0.25)" ] []
+            , circle [ A.cx (f cx), A.cy (f (base - tall - 0.08)), A.r "0.06", A.fill "#ff8fb1" ] []
+            ]
+
+
+leafy : List ( String, String ) -> Float -> Float -> Int -> Svg msg
+leafy greens x y h =
     let
         tiers =
             1 + modBy 3 h
-
-        greens =
-            [ ( "#4fae5a", "#3c8f47" ), ( "#5dbb63", "#46994d" ), ( "#3f9e6a", "#2f7f53" ) ]
 
         ( top, side ) =
             List.drop (modBy 3 (h // 8)) greens |> List.head |> Maybe.withDefault ( "#4fae5a", "#3c8f47" )
@@ -452,6 +673,53 @@ burger x y len =
         ++ List.map seed [ ( 0.3, 0.1 ), ( 0.55, 0.06 ), ( 0.8, 0.12 ), ( 1.0, 0.07 ), ( 0.45, 0.2 ), ( 0.75, 0.22 ), ( 1.05, 0.2 ) ]
 
 
+{-| What floats: logs, or ice floes in the snow. Sinking ones shudder,
+then slip under for a moment.
+-}
+floater : Int -> Float -> Float -> Float -> World.Mover -> Svg msg
+floater zone t x y m =
+    let
+        under =
+            World.submerged t m
+
+        soon =
+            World.sinkingSoon t m
+
+        dx =
+            if soon then
+                sin (t * 45) * 0.035
+
+            else
+                0
+
+        body =
+            if zone == 1 then
+                floe (x + dx) y m
+
+            else
+                log (x + dx) y m
+    in
+    if under then
+        g [ A.opacity "0.35" ]
+            [ rect [ A.x (f x), A.y (f (y + 0.26)), A.width (f m.len), A.height "0.5", A.rx "0.25", A.fill "none", A.stroke "#ffffff", A.strokeWidth "0.05" ] [] ]
+
+    else if soon then
+        g [ A.opacity "0.8" ] [ body ]
+
+    else
+        body
+
+
+floe : Float -> Float -> World.Mover -> Svg msg
+floe x y m =
+    g []
+        [ rect [ A.x (f x), A.y (f (y + 0.2)), A.width (f m.len), A.height "0.66", A.rx "0.16", A.fill "#a9d4ec" ] []
+        , rect [ A.x (f x), A.y (f (y + 0.14)), A.width (f m.len), A.height "0.56", A.rx "0.16", A.fill "#eef8ff" ] []
+        , Svg.path [ A.d ("M" ++ f (x + 0.3) ++ " " ++ f (y + 0.3) ++ " l0.25 0.12 l0.2 -0.06 m0.4 0.2 l0.3 -0.1"), A.stroke "#c4e2f3", A.strokeWidth "0.04", A.fill "none", A.strokeLinecap "round" ] []
+        , rect [ A.x (f (x + 0.15)), A.y (f (y + 0.19)), A.width (f (m.len * 0.4)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.9)" ] []
+        ]
+
+
 log : Float -> Float -> World.Mover -> Svg msg
 log x y m =
     g []
@@ -534,6 +802,53 @@ effect y e =
                 , circle [ A.cx (f (cx + 0.22)), A.cy (f (cy - 0.4 - k * 0.4 + k * k * 0.6)), A.r "0.05", A.fill "#e6f8ff" ] []
                 ]
 
+        "coin" ->
+            -- A sparkle and a +1 drifting up.
+            g [ A.opacity (f (1 - k)) ]
+                [ Svg.text_ [ A.x (f cx), A.y (f (cy - 0.6 - k * 0.7)), A.textAnchor "middle", A.class "plus" ] [ Svg.text "+1" ]
+                , circle [ A.cx (f cx), A.cy (f (cy - 0.2)), A.r (f (0.1 + k * 0.5)), A.fill "none", A.stroke "#ffe27a", A.strokeWidth "0.05" ] []
+                ]
+
+        "confetti" ->
+            let
+                kk =
+                    clamp 0 1 (e.age / 1.4)
+
+                bits =
+                    [ "#ffc93c", "#ff7b6b", "#46d3a4", "#6fa8ff", "#c08bff", "#ffffff" ]
+            in
+            g [ A.opacity (f (1 - kk * kk)) ]
+                (List.map
+                    (\i ->
+                        let
+                            a =
+                                toFloat i * 0.45
+
+                            speed =
+                                1.2 + toFloat (modBy 5 (i * 7)) * 0.35
+
+                            px =
+                                cx + cos a * speed * kk * 1.6
+
+                            py =
+                                cy - 0.5 - sin (abs a + 0.6) * speed * kk * 2.2 + kk * kk * 3.2
+
+                            color =
+                                List.drop (modBy 6 i) bits |> List.head |> Maybe.withDefault "#ffc93c"
+                        in
+                        rect
+                            [ A.x (f px)
+                            , A.y (f py)
+                            , A.width "0.14"
+                            , A.height "0.07"
+                            , A.fill color
+                            , A.transform ("rotate(" ++ f (kk * 720 + toFloat i * 40) ++ " " ++ f (px + 0.07) ++ " " ++ f (py + 0.035) ++ ")")
+                            ]
+                            []
+                    )
+                    (List.range 0 23)
+                )
+
         _ ->
             -- A puff of stars.
             g [ A.opacity (f (1 - k)) ]
@@ -560,7 +875,7 @@ pip : Pip -> Svg msg
 pip p =
     let
         ( body, shade ) =
-            colorOf p.color
+            skinColors p
 
         cx =
             p.x + 0.5
@@ -580,7 +895,7 @@ pip p =
                     0.3
 
                 _ ->
-                    1 - z * 0.25 + (if z == 0 then 0 else 0)
+                    1 - z * 0.25
 
         stretchX =
             if squash < 0.5 then
@@ -634,14 +949,56 @@ pip p =
         back =
             p.facing == 0 && p.dead == Nothing
 
+        -- Frogs' eyes sit up on top.
+        eyeY =
+            if p.skin == "frog" then
+                by - ry * 0.8
+
+            else
+                by - 0.04 * squash
+
         eye dx =
-            g []
-                [ ellipse [ A.cx (f (cx + dx + ex)), A.cy (f (by - 0.04 * squash + ey)), A.rx "0.085", A.ry (f (0.1 * squash)), A.fill "#ffffff" ] []
-                , circle [ A.cx (f (cx + dx + ex * 1.3)), A.cy (f (by - 0.03 * squash + ey * 1.3)), A.r (f (0.045 * squash)), A.fill "#2b2433" ] []
-                ]
+            if p.skin == "robot" then
+                rect [ A.x (f (cx + dx + ex - 0.05)), A.y (f (eyeY + ey - 0.04)), A.width "0.1", A.height (f (0.08 * squash)), A.rx "0.03", A.fill "#7df2ff" ] []
+
+            else
+                g []
+                    [ ellipse [ A.cx (f (cx + dx + ex)), A.cy (f (eyeY + ey)), A.rx "0.085", A.ry (f (0.1 * squash)), A.fill "#ffffff" ] []
+                    , circle [ A.cx (f (cx + dx + ex * 1.3)), A.cy (f (eyeY + 0.01 + ey * 1.3)), A.r (f (0.045 * squash)), A.fill "#2b2433" ] []
+                    ]
 
         deadEyes dx =
-            Svg.path [ A.d ("M" ++ f (cx + dx - 0.05) ++ " " ++ f (by - 0.07) ++ " l0.1 0.08 m0 -0.08 l-0.1 0.08"), A.stroke "#2b2433", A.strokeWidth "0.035", A.strokeLinecap "round" ] []
+            Svg.path [ A.d ("M" ++ f (cx + dx - 0.05) ++ " " ++ f (eyeY - 0.03) ++ " l0.1 0.08 m0 -0.08 l-0.1 0.08"), A.stroke "#2b2433", A.strokeWidth "0.035", A.strokeLinecap "round" ] []
+
+        cheeks =
+            [ ellipse [ A.cx (f (cx - 0.21 + ex)), A.cy (f (by + 0.07 + ey)), A.rx "0.05", A.ry "0.03", A.fill "#ff9aa2", A.opacity "0.8" ] []
+            , ellipse [ A.cx (f (cx + 0.21 + ex)), A.cy (f (by + 0.07 + ey)), A.rx "0.05", A.ry "0.03", A.fill "#ff9aa2", A.opacity "0.8" ] []
+            ]
+
+        smile w =
+            Svg.path [ A.d ("M" ++ f (cx - w + ex) ++ " " ++ f (by + 0.08 + ey) ++ " q" ++ f w ++ " " ++ f (w * 0.9) ++ " " ++ f (w * 2) ++ " 0"), A.stroke "#2b2433", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] []
+
+        mouth =
+            case p.skin of
+                "frog" ->
+                    [ smile 0.14 ]
+
+                "duck" ->
+                    [ ellipse [ A.cx (f (cx + ex * 1.5)), A.cy (f (by + 0.1 + ey)), A.rx "0.11", A.ry "0.06", A.fill "#f39a2b" ] []
+                    , ellipse [ A.cx (f (cx + ex * 1.5)), A.cy (f (by + 0.08 + ey)), A.rx "0.1", A.ry "0.04", A.fill "#ffb347" ] []
+                    ]
+
+                "robot" ->
+                    [ rect [ A.x (f (cx - 0.07 + ex)), A.y (f (by + 0.09 + ey)), A.width "0.14", A.height "0.03", A.rx "0.015", A.fill "#4a5568" ] [] ]
+
+                "cat" ->
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.03 + ex) ++ " " ++ f (by + 0.05 + ey) ++ " l0.06 0 l-0.03 0.035 z"), A.fill "#e86b7a" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + ex) ++ " " ++ f (by + 0.085 + ey) ++ " q-0.03 0.04 -0.07 0.01 m0.07 -0.01 q0.03 0.04 0.07 0.01"), A.stroke "#2b2433", A.strokeWidth "0.02", A.fill "none", A.strokeLinecap "round" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.16 + ex) ++ " " ++ f (by + 0.06 + ey) ++ " l-0.16 -0.02 m0.16 0.05 l-0.16 0.03 M" ++ f (cx + 0.16 + ex) ++ " " ++ f (by + 0.06 + ey) ++ " l0.16 -0.02 m-0.16 0.05 l0.16 0.03"), A.stroke "#6b4a3a", A.strokeWidth "0.015", A.strokeLinecap "round" ] []
+                    ]
+
+                _ ->
+                    [ smile 0.04 ]
 
         face =
             case p.dead of
@@ -650,41 +1007,145 @@ pip p =
 
                 Nothing ->
                     if back then
-                        [ circle [ A.cx (f cx), A.cy (f (by + 0.12)), A.r "0.06", A.fill "#fff7e8" ] [] ]
+                        if p.skin == "robot" then
+                            [ rect [ A.x (f (cx - 0.1)), A.y (f (by - 0.02)), A.width "0.2", A.height "0.12", A.rx "0.03", A.fill shade ] [] ]
+
+                        else
+                            [ circle [ A.cx (f cx), A.cy (f (by + 0.12)), A.r "0.06", A.fill (if p.skin == "cat" then shade else "#fff7e8") ] [] ]
 
                     else
-                        [ eye -0.12
-                        , eye 0.12
-                        , ellipse [ A.cx (f (cx - 0.21 + ex)), A.cy (f (by + 0.07 + ey)), A.rx "0.05", A.ry "0.03", A.fill "#ff9aa2", A.opacity "0.8" ] []
-                        , ellipse [ A.cx (f (cx + 0.21 + ex)), A.cy (f (by + 0.07 + ey)), A.rx "0.05", A.ry "0.03", A.fill "#ff9aa2", A.opacity "0.8" ] []
-                        , Svg.path [ A.d ("M" ++ f (cx - 0.04 + ex) ++ " " ++ f (by + 0.08 + ey) ++ " q0.04 0.04 0.08 0"), A.stroke "#2b2433", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] []
-                        ]
+                        [ eye -0.12, eye 0.12 ]
+                            ++ (if p.skin == "pip" || p.skin == "cat" then
+                                    cheeks
+
+                                else
+                                    []
+                               )
+                            ++ mouth
+
+        top =
+            by - ry * 0.95
+
+        ears =
+            case p.skin of
+                "pip" ->
+                    [ ellipse [ A.cx (f (cx - 0.13)), A.cy (f top), A.rx "0.07", A.ry (f (0.12 * squash)), A.fill shade, A.transform ("rotate(-18 " ++ f (cx - 0.13) ++ " " ++ f top ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + 0.13)), A.cy (f top), A.rx "0.07", A.ry (f (0.12 * squash)), A.fill shade, A.transform ("rotate(18 " ++ f (cx + 0.13) ++ " " ++ f top ++ ")") ] []
+                    ]
+
+                "cat" ->
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.25) ++ " " ++ f (top + 0.1) ++ " l0.05 -0.2 l0.14 0.12 z"), A.fill shade ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.25) ++ " " ++ f (top + 0.1) ++ " l-0.05 -0.2 l-0.14 0.12 z"), A.fill shade ] []
+                    ]
+
+                "duck" ->
+                    [ Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (top + 0.05) ++ " q-0.02 -0.12 0.06 -0.14 m-0.06 0.14 q0.04 -0.1 0.12 -0.08"), A.stroke shade, A.strokeWidth "0.04", A.fill "none", A.strokeLinecap "round" ] [] ]
+
+                "robot" ->
+                    [ rect [ A.x (f (cx - 0.012)), A.y (f (top - 0.12)), A.width "0.024", A.height "0.16", A.fill "#7b8799" ] []
+                    , circle [ A.cx (f cx), A.cy (f (top - 0.13)), A.r "0.045", A.fill "#ff5c5c" ] []
+                    ]
+
+                _ ->
+                    []
+
+        feetColor =
+            case p.skin of
+                "duck" ->
+                    "#f39a2b"
+
+                _ ->
+                    shade
+
+        torso =
+            if p.skin == "robot" then
+                [ rect [ A.x (f (cx - rx)), A.y (f (by - ry + 0.03)), A.width (f (rx * 2)), A.height (f (ry * 2)), A.rx "0.1", A.fill shade ] []
+                , rect [ A.x (f (cx - rx)), A.y (f (by - ry)), A.width (f (rx * 2)), A.height (f (ry * 1.9)), A.rx "0.1", A.fill body ] []
+                , rect [ A.x (f (cx - rx + 0.06)), A.y (f (by - ry + 0.04)), A.width "0.14", A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.5)" ] []
+                ]
+
+            else
+                [ ellipse [ A.cx (f cx), A.cy (f (by + 0.03)), A.rx (f rx), A.ry (f ry), A.fill shade ] []
+                , ellipse [ A.cx (f cx), A.cy (f by), A.rx (f rx), A.ry (f (ry * 0.94)), A.fill body ] []
+                , ellipse [ A.cx (f (cx - 0.1)), A.cy (f (by - ry * 0.55)), A.rx "0.09", A.ry (f (0.05 * squash)), A.fill "rgba(255,255,255,0.45)" ] []
+                ]
+
+        -- In a party, every hopper wears its player's colour.
+        collar =
+            if p.collar && p.skin /= "pip" then
+                let
+                    ( c, _ ) =
+                        colorOf p.color
+                in
+                [ Svg.path [ A.d ("M" ++ f (cx - rx * 0.92) ++ " " ++ f (by + ry * 0.35) ++ " Q" ++ f cx ++ " " ++ f (by + ry * 0.95) ++ " " ++ f (cx + rx * 0.92) ++ " " ++ f (by + ry * 0.35)), A.stroke c, A.strokeWidth "0.07", A.fill "none", A.strokeLinecap "round" ] [] ]
+
+            else
+                []
+
+        ( tagColor, _ ) =
+            colorOf p.color
 
         tag =
             case p.name of
                 Just n ->
-                    [ Svg.text_ [ A.x (f cx), A.y (f (by - 0.55)), A.textAnchor "middle", A.class "tag", A.fill body ] [ Svg.text n ] ]
+                    [ Svg.text_ [ A.x (f cx), A.y (f (by - 0.55)), A.textAnchor "middle", A.class "tag", A.fill tagColor ] [ Svg.text n ] ]
+
+                Nothing ->
+                    []
+
+        bubble =
+            case p.emote of
+                Just ( e, age ) ->
+                    [ Svg.text_ [ A.x (f cx), A.y (f (by - 0.8 - age * 0.35)), A.textAnchor "middle", A.class "emote", A.opacity (f (clamp 0 1 (2 - age))) ] [ Svg.text e ] ]
 
                 Nothing ->
                     []
     in
     if hidden then
-        g [] tag
+        g [] (tag ++ bubble)
 
     else
-        g [ A.opacity (f fade), A.transform ("translate(" ++ f cx ++ " " ++ f gy ++ ") scale(1.25) translate(" ++ f -cx ++ " " ++ f -gy ++ ")") ]
-            ([ ellipse [ A.cx (f cx), A.cy (f (gy + 0.02)), A.rx (f (0.3 - z * 0.15)), A.ry (f (0.11 - z * 0.05)), A.fill "rgba(0,0,0,0.22)" ] []
-             , ellipse [ A.cx (f (cx - 0.15)), A.cy (f (gy - z * 0.6)), A.rx "0.1", A.ry "0.06", A.fill shade ] []
-             , ellipse [ A.cx (f (cx + 0.15)), A.cy (f (gy - z * 0.6)), A.rx "0.1", A.ry "0.06", A.fill shade ] []
-             , ellipse [ A.cx (f (cx - 0.13)), A.cy (f (by - ry * 0.95)), A.rx "0.07", A.ry (f (0.12 * squash)), A.fill shade, A.transform ("rotate(-18 " ++ f (cx - 0.13) ++ " " ++ f (by - ry * 0.95) ++ ")") ] []
-             , ellipse [ A.cx (f (cx + 0.13)), A.cy (f (by - ry * 0.95)), A.rx "0.07", A.ry (f (0.12 * squash)), A.fill shade, A.transform ("rotate(18 " ++ f (cx + 0.13) ++ " " ++ f (by - ry * 0.95) ++ ")") ] []
-             , ellipse [ A.cx (f cx), A.cy (f (by + 0.03)), A.rx (f rx), A.ry (f ry), A.fill shade ] []
-             , ellipse [ A.cx (f cx), A.cy (f by), A.rx (f rx), A.ry (f (ry * 0.94)), A.fill body ] []
-             , ellipse [ A.cx (f (cx - 0.1)), A.cy (f (by - ry * 0.55)), A.rx "0.09", A.ry (f (0.05 * squash)), A.fill "rgba(255,255,255,0.45)" ] []
-             ]
-                ++ face
-                ++ tag
-            )
+        g []
+            [ g [ A.opacity (f fade), A.transform ("translate(" ++ f cx ++ " " ++ f gy ++ ") scale(1.25) translate(" ++ f -cx ++ " " ++ f -gy ++ ")") ]
+                ([ ellipse [ A.cx (f cx), A.cy (f (gy + 0.02)), A.rx (f (0.3 - z * 0.15)), A.ry (f (0.11 - z * 0.05)), A.fill "rgba(0,0,0,0.22)" ] []
+                 , ellipse [ A.cx (f (cx - 0.15)), A.cy (f (gy - z * 0.6)), A.rx "0.1", A.ry "0.06", A.fill feetColor ] []
+                 , ellipse [ A.cx (f (cx + 0.15)), A.cy (f (gy - z * 0.6)), A.rx "0.1", A.ry "0.06", A.fill feetColor ] []
+                 ]
+                    ++ ears
+                    ++ torso
+                    ++ collar
+                    ++ face
+                    ++ tag
+                )
+            , g [] bubble
+            ]
+
+
+skinColors : Pip -> ( String, String )
+skinColors p =
+    case p.skin of
+        "frog" ->
+            ( "#7ccf52", "#5aa83a" )
+
+        "duck" ->
+            ( "#fdfdfb", "#d9dde5" )
+
+        "robot" ->
+            ( "#c3cedd", "#95a3b8" )
+
+        "cat" ->
+            ( "#f5a35a", "#d9823a" )
+
+        _ ->
+            colorOf p.color
+
+
+{-| A hopper on its own, for the shop.
+-}
+skinPreview : String -> Int -> Svg msg
+skinPreview skin color =
+    Svg.svg [ A.viewBox "0 -1.05 1 1", A.class "preview" ]
+        [ pip { x = 0, y = 0, lift = 0, facing = 2, color = color, name = Nothing, dead = Nothing, skin = skin, collar = False, emote = Nothing } ]
 
 
 

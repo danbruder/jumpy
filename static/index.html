@@ -34,10 +34,35 @@
       var pid = load("jumpy-pid", "");
       if (!pid) { pid = Math.random().toString(36).slice(2) + Date.now().toString(36); save("jumpy-pid", pid); }
 
+      function json(k, d) { try { var v = JSON.parse(load(k, "null")); return v === null ? d : v; } catch (e) { return d; } }
+      var d = new Date();
+      var today = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      var wallet = json("jumpy-wallet", { coins: 0, owned: [], skin: "pip" });
+      var daily = json("jumpy-daily", { date: "", best: 0 });
+      var standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+      var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      var installHint = !standalone && ios && load("jumpy-install-dismissed", "") !== "1" ? "ios" : "";
+      var muted = load("jumpy-muted", "") === "1";
+
       var app = Elm.Main.init({ flags: {
         name: load("jumpy-name", ""), best: parseInt(load("jumpy-best", "0"), 10) || 0, pid: pid,
-        w: innerWidth, h: innerHeight, online: navigator.onLine !== false, now: Date.now(), origin: location.origin
+        w: innerWidth, h: innerHeight, online: navigator.onLine !== false, now: Date.now(), origin: location.origin,
+        coins: wallet.coins | 0, owned: Array.isArray(wallet.owned) ? wallet.owned : [], skin: typeof wallet.skin === "string" ? wallet.skin : "pip",
+        muted: muted, today: today, dailyBest: daily.date === today ? daily.best | 0 : 0, install: installHint
       } });
+      app.ports.saveWallet.subscribe(function (w) { save("jumpy-wallet", JSON.stringify(w)); });
+      app.ports.saveDaily.subscribe(function (v) { save("jumpy-daily", JSON.stringify(v)); });
+      app.ports.setMuted.subscribe(function (m) { muted = m; save("jumpy-muted", m ? "1" : ""); });
+
+      // ---- Install as an app (Chrome and Android offer a prompt).
+      var deferred = null;
+      addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        if (load("jumpy-install-dismissed", "") === "1") return;
+        deferred = e; app.ports.installReady.send(true);
+      });
+      app.ports.promptInstall.subscribe(function () { if (deferred) { deferred.prompt(); deferred = null; } });
+      app.ports.dismissInstall.subscribe(function () { save("jumpy-install-dismissed", "1"); });
       app.ports.saveName.subscribe(function (n) { save("jumpy-name", n); });
       app.ports.saveBest.subscribe(function (b) { save("jumpy-best", String(b)); });
 
@@ -154,8 +179,14 @@
         src.buffer = buf; f.type = "lowpass"; f.frequency.value = freq; g.gain.value = gain;
         src.connect(f); f.connect(g); g.connect(ctx.destination); src.start(at);
       }
-      var muted = load("jumpy-muted", "") === "1";
+      // Phones buzz along (where the browser allows it).
+      function buzz(p) { try { if (!muted && navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
       app.ports.sound.subscribe(function (kind) {
+        if (kind === "hop") buzz(6);
+        else if (kind === "coin") buzz(10);
+        else if (kind === "squashed" || kind === "train") buzz([40, 30, 80]);
+        else if (kind === "splash" || kind === "swept" || kind === "fog") buzz([25, 40, 25]);
+        else if (kind === "best") buzz([15, 30, 15, 30, 15]);
         if (muted || !ctx || ctx.state !== "running") return;
         var t = ctx.currentTime + 0.005;
         if (kind === "hop") sweep(t, 420 + Math.random() * 60, 820, 0.07, 0.09, "triangle");
@@ -163,6 +194,8 @@
         else if (kind === "squashed" || kind === "train") { noise(t, 0.25, 0.5, 900); sweep(t, 220, 60, 0.2, 0.3, "sawtooth"); }
         else if (kind === "splash" || kind === "swept") { noise(t, 0.5, 0.35, 2400); sweep(t, 700, 200, 0.05, 0.3); }
         else if (kind === "fog") { sweep(t, 500, 180, 0.08, 0.6); }
+        else if (kind === "coin") { sweep(t, 988, 988, 0.06, 0.07, "square"); sweep(t + 0.06, 1319, 1319, 0.06, 0.18, "square"); }
+        else if (kind === "best") { [523, 659, 784, 1047].forEach(function (f, i) { sweep(t + i * 0.07, f, f, 0.07, 0.22, "triangle"); }); }
         else if (kind === "start") { sweep(t, 523, 523, 0.07, 0.15); sweep(t + 0.1, 659, 659, 0.07, 0.15); sweep(t + 0.2, 784, 784, 0.07, 0.3); }
       });
 
