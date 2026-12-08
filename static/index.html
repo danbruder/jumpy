@@ -91,7 +91,8 @@
         var s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/" + encodeURIComponent(id));
         socket = s;
         s.onopen = function () { retry = 0; app.ports.wsStatus.send(true); };
-        s.onmessage = function (e) { try { app.ports.wsMessage.send(JSON.parse(e.data)); } catch (err) {} };
+        // recvAt: when it arrived, for the clock offset (Elm's frame time can lag).
+        s.onmessage = function (e) { try { var m = JSON.parse(e.data); m.recvAt = Date.now(); app.ports.wsMessage.send(m); } catch (err) {} };
         s.onclose = function () {
           if (socket !== s) return;
           socket = null;

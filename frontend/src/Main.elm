@@ -494,7 +494,7 @@ update msg model =
                 Ok "room" ->
                     case D.decodeValue roomDecoder v of
                         Ok room ->
-                            gotRoom room model
+                            gotRoom room (D.decodeValue (D.field "recvAt" D.float) v |> Result.withDefault model.now) model
 
                         Err _ ->
                             ( model, Cmd.none )
@@ -580,11 +580,11 @@ join model =
             ( model, Cmd.none )
 
 
-gotRoom : Room -> Model -> ( Model, Cmd Msg )
-gotRoom room model =
+gotRoom : Room -> Float -> Model -> ( Model, Cmd Msg )
+gotRoom room recvAt model =
     let
         sample =
-            room.now - model.now
+            room.now - recvAt
 
         offset =
             case model.offset of
