@@ -604,7 +604,7 @@ pip p =
         g [] tag
 
     else
-        g [ A.opacity (f fade) ]
+        g [ A.opacity (f fade), A.transform ("translate(" ++ f cx ++ " " ++ f gy ++ ") scale(1.25) translate(" ++ f -cx ++ " " ++ f -gy ++ ")") ]
             ([ ellipse [ A.cx (f cx), A.cy (f (gy + 0.02)), A.rx (f (0.3 - z * 0.15)), A.ry (f (0.11 - z * 0.05)), A.fill "rgba(0,0,0,0.22)" ] []
              , ellipse [ A.cx (f (cx - 0.15)), A.cy (f (gy - z * 0.6)), A.rx "0.1", A.ry "0.06", A.fill shade ] []
              , ellipse [ A.cx (f (cx + 0.15)), A.cy (f (gy - z * 0.6)), A.rx "0.1", A.ry "0.06", A.fill shade ] []
@@ -643,8 +643,8 @@ fog t fy left width bottom =
         g [] []
 
     else
-        g [ A.class "fog" ]
-            (rect [ A.x (f (left - 1)), A.y (f (y0 + 0.3)), A.width (f (width + 2)), A.height (f (bottom - y0 + 1)), A.fill "rgba(244,247,252,0.88)" ] []
+        g [ A.class "fog", A.opacity "0.9" ]
+            (rect [ A.x (f (left - 1)), A.y (f (y0 + 0.3)), A.width (f (width + 2)), A.height (f (bottom - y0 + 1)), A.fill "#f2f5fa" ] []
                 :: List.map
                     (\i ->
                         let
@@ -654,7 +654,7 @@ fog t fy left width bottom =
                             wob =
                                 sin (t * 1.7 + toFloat i * 1.3) * 0.12
                         in
-                        circle [ A.cx (f x), A.cy (f (y0 + 0.4 + wob)), A.r (f (0.55 + 0.15 * sin (toFloat i * 2.1))), A.fill "rgba(244,247,252,0.88)" ] []
+                        circle [ A.cx (f x), A.cy (f (y0 + 0.4 + wob)), A.r (f (0.55 + 0.15 * sin (toFloat i * 2.1))), A.fill "#f2f5fa" ] []
                     )
                     (List.range 0 (ceiling (width / 0.9) + 2))
             )

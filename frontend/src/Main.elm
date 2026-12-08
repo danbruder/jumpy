@@ -153,7 +153,7 @@ type alias Room =
 
 
 type alias Other =
-    { x : Float, y : Float, tx : Float, ty : Float }
+    { x : Float, y : Float, tx : Float, ty : Float, best : Int }
 
 
 type alias Score =
@@ -357,7 +357,7 @@ startParty room model =
         , others =
             room.seats
                 |> List.filter (\s -> s.playing && Just s.slot /= room.you)
-                |> List.map (\s -> ( s.slot, { x = startCol s.slot, y = 0, tx = startCol s.slot, ty = 0 } ))
+                |> List.map (\s -> ( s.slot, { x = startCol s.slot, y = 0, tx = startCol s.slot, ty = 0, best = 0 } ))
                 |> Dict.fromList
     }
 
@@ -501,7 +501,7 @@ update msg model =
 
                 Ok "pos" ->
                     case D.decodeValue posDecoder v of
-                        Ok ( slot, x, y ) ->
+                        Ok ( slot, ( x, y ), best ) ->
                             if Just slot == Maybe.andThen .slot model.run then
                                 ( model, Cmd.none )
 
@@ -512,10 +512,10 @@ update msg model =
                                             (\o ->
                                                 case o of
                                                     Just other ->
-                                                        Just { other | tx = x, ty = toFloat y }
+                                                        Just { other | tx = x, ty = toFloat y, best = max other.best best }
 
                                                     Nothing ->
-                                                        Just { x = x, y = toFloat y, tx = x, ty = toFloat y }
+                                                        Just { x = x, y = toFloat y, tx = x, ty = toFloat y, best = best }
                                             )
                                             model.others
                                   }
@@ -1403,7 +1403,7 @@ partyHud id model =
                             [ i [ class ("dot c" ++ String.fromInt s.slot) ] []
                             , span [] [ text s.name ]
                             , if phase /= "lobby" && s.playing then
-                                b [] [ text (String.fromInt s.best) ]
+                                b [] [ text (String.fromInt (liveBest model s)) ]
 
                               else
                                 text ""
@@ -1553,6 +1553,25 @@ partyHud id model =
         ]
 
 
+{-| A seat's score right now: the room's record, or fresher news from a hop.
+-}
+liveBest : Model -> Seat -> Int
+liveBest model seat =
+    let
+        mine =
+            model.run |> Maybe.andThen (\r -> if r.slot == Just seat.slot && not r.watching then Just r.me.best else Nothing)
+
+        heard =
+            Dict.get seat.slot model.others |> Maybe.map .best |> Maybe.withDefault 0
+    in
+    case mine of
+        Just m ->
+            max m seat.best
+
+        Nothing ->
+            max heard seat.best
+
+
 medal : Int -> String
 medal n =
     case n of
@@ -1623,12 +1642,13 @@ roomDecoder =
         |> D.andThen (\f -> D.map f (D.field "seats" (D.list seatDecoder)))
 
 
-posDecoder : D.Decoder ( Int, Float, Int )
+posDecoder : D.Decoder ( Int, ( Float, Int ), Int )
 posDecoder =
-    D.map3 (\a b c -> ( a, b, c ))
+    D.map4 (\slot x y best -> ( slot, ( x, y ), best ))
         (D.field "slot" D.int)
         (D.field "x" D.float)
         (D.field "y" D.int)
+        (D.field "best" D.int)
 
 
 
