@@ -6,6 +6,7 @@
 mod api;
 mod app;
 mod db;
+mod names;
 mod rooms;
 mod scores;
 mod util;

@@ -30,12 +30,7 @@ pub fn random_u32() -> u32 {
     u32::from_le_bytes(b)
 }
 
-/// A display name: trimmed, single-spaced, at most 16 characters.
+/// A display name: tidy, short and clean (see `names`).
 pub fn clean_name(raw: &str) -> String {
-    let name: String = raw.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !c.is_control()).take(16).collect();
-    if name.is_empty() {
-        "Hopper".into()
-    } else {
-        name
-    }
+    crate::names::clean(raw)
 }

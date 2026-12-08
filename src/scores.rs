@@ -26,7 +26,7 @@ pub fn top(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
     let mut st = conn.prepare(
         "SELECT name, max(score) AS best, mode FROM scores GROUP BY name ORDER BY best DESC, min(id) LIMIT ?1",
     )?;
-    let rows = st.query_map([limit], |r| Ok(json!({"name": r.get::<_, String>(0)?, "score": r.get::<_, i64>(1)?, "mode": r.get::<_, String>(2)?})))?;
+    let rows = st.query_map([limit], |r| Ok(json!({"name": clean_name(&r.get::<_, String>(0)?), "score": r.get::<_, i64>(1)?, "mode": r.get::<_, String>(2)?})))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 

@@ -376,6 +376,7 @@ type Msg
     | Go String
     | Draft String
     | SaveName
+    | NameChecked String (Result Http.Error String)
     | CreateRoom
     | RoomCreated (Result Http.Error String)
     | GotScores (Result Http.Error (List Score))
@@ -441,8 +442,21 @@ update msg model =
             if n == "" then
                 ( model, Cmd.none )
 
+            else if model.online then
+                -- The server says how it will show (rude names get swapped).
+                ( model
+                , Http.post
+                    { url = "/rpc/cleanName"
+                    , body = Http.jsonBody (JE.object [ ( "name", JE.string n ) ])
+                    , expect = Http.expectJson (NameChecked n) (D.field "name" D.string)
+                    }
+                )
+
             else
-                join { model | name = n, draft = n } |> addCmd (saveName n)
+                setName n model
+
+        NameChecked typed result ->
+            setName (Result.withDefault typed result) model
 
         CreateRoom ->
             ( model
@@ -557,6 +571,11 @@ update msg model =
             ( model, Cmd.none )
 
 
+setName : String -> Model -> ( Model, Cmd Msg )
+setName n model =
+    join { model | name = n, draft = n } |> addCmd (saveName n)
+
+
 addCmd : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 addCmd c ( m, cmd ) =
     ( m, Cmd.batch [ cmd, c ] )
@@ -595,8 +614,26 @@ gotRoom room recvAt model =
                 Nothing ->
                     Just sample
 
+        -- The room may have tidied the name we joined with.
+        serverName =
+            room.you |> Maybe.andThen (\slot -> List.filter (\seat -> seat.slot == slot) room.seats |> List.head) |> Maybe.map .name
+
+        renamed =
+            case serverName of
+                Just n ->
+                    n /= model.name
+
+                Nothing ->
+                    False
+
         withRoom =
-            { model | room = Just room, offset = offset, notice = if room.you /= Nothing then Nothing else model.notice }
+            { model
+                | room = Just room
+                , offset = offset
+                , notice = if room.you /= Nothing then Nothing else model.notice
+                , name = if renamed then Maybe.withDefault model.name serverName else model.name
+                , draft = if renamed then Maybe.withDefault model.draft serverName else model.draft
+            }
 
         fresh =
             room.phase /= "lobby" && Maybe.map .round model.run /= Just room.round
@@ -613,11 +650,18 @@ gotRoom room recvAt model =
             -- Keep only hoppers still in the room.
             Dict.filter (\slot _ -> List.any (\s -> s.slot == slot && s.playing) room.seats) started.others
       }
-    , if fresh && room.phase == "playing" then
-        sound "start"
+    , Cmd.batch
+        [ if fresh && room.phase == "playing" then
+            sound "start"
 
-      else
-        Cmd.none
+          else
+            Cmd.none
+        , if renamed then
+            saveName (Maybe.withDefault model.name serverName)
+
+          else
+            Cmd.none
+        ]
     )
 
 

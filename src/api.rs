@@ -7,7 +7,12 @@ use serde_json::{json, Value};
 
 use crate::app::App;
 use crate::scores;
-use crate::util::{oops, token};
+use crate::util::{clean_name, oops, token};
+
+#[derive(Deserialize)]
+struct NameIn {
+    name: String,
+}
 
 #[derive(Deserialize)]
 struct ScoreIn {
@@ -22,6 +27,11 @@ fn parse<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T> {
 pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
     match method {
         "createRoom" => Ok(json!({"id": token(6)})),
+        // What a name will show as, so the page can say so straight away.
+        "cleanName" => {
+            let b: NameIn = parse(body)?;
+            Ok(json!({"name": clean_name(&b.name)}))
+        }
         "scores" => Ok(json!({"top": scores::top(&app.db.read(), 10)?})),
         // A solo run (played on the page, maybe offline, sent when online).
         "submitScore" => {
