@@ -52,8 +52,12 @@ mod tests {
         record(&w, "Cy", 0, "solo", None, Some("cy")).unwrap();
         record(&w, "Dee", 999_999, "solo", None, Some("dee")).unwrap();
         record(&w, "Guest", 99, "solo", None, None).unwrap();
+        record(&w, "Fay", 3, "solo", None, None).unwrap();
+        assert!(top(&w, 10, None).unwrap().iter().all(|r| r["name"] != "Fay"));
+        crate::accounts::claim(&w, "fay", "hopper123", wallet()).unwrap();
+        assert!(top(&w, 10, None).unwrap().iter().any(|r| r["name"] == "fay"), "old runs come with the claim");
         let t = top(&db.read(), 10, None).unwrap();
-        assert_eq!(t.len(), 2);
+        assert_eq!(t.len(), 3);
         assert_eq!(t[0]["name"], "Ada");
         assert_eq!(t[0]["score"], 40);
         assert_eq!(t[1]["name"], "Bo");

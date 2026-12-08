@@ -117,6 +117,8 @@ pub fn claim(conn: &Connection, name: &str, password: &str, wallet: Wallet) -> R
         "INSERT INTO accounts (key, name, pass_hash, recovery_hash, coins, owned, skin, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![key, shown, hash(password)?, hash(&fold_code(&recovery))?, wallet.coins.clamp(0, MAX_COINS), serde_json::to_string(&owned)?, skin, now()],
     )?;
+    // Runs played under this name before anyone claimed it come along.
+    conn.execute("UPDATE scores SET account = ?1 WHERE account IS NULL AND lower(trim(name)) = ?1", [&key])?;
     let token = start_session(conn, &key)?;
     let account = by_key(conn, &key)?.ok_or_else(|| anyhow::anyhow!("account vanished"))?;
     Ok((account, token, recovery))
