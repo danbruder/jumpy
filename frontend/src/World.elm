@@ -20,6 +20,7 @@ module World exposing
     , doubleDecker
     , hotDog
     , zone
+    , city
     , submerged
     , sinkingSoon
     )
@@ -387,8 +388,9 @@ withCoins chance where_ r =
         r
 
 
-{-| Which part of the world row y is in: 0 meadow, 1 snow, 2 desert,
-3 night, then round again every 100 rows.
+{-| Which part of the world row y is in. Every 100 rows the look moves
+on: meadow (0), snow (1), desert (2), volcano (4), night (3), then round
+again.
 -}
 zone : Int -> Int
 zone y =
@@ -396,7 +398,23 @@ zone y =
         0
 
     else
-        modBy 4 (y // 100)
+        case modBy 5 (y // 100) of
+            3 ->
+                4
+
+            4 ->
+                3
+
+            n ->
+                n
+
+
+{-| Whether row y is in a city stretch. The road alternates between
+nature and city every 20 rows; the start is always nature.
+-}
+city : Int -> Bool
+city y =
+    y >= 20 && modBy 2 (y // 20) == 1
 
 
 sinkPhase : Float -> Mover -> Float

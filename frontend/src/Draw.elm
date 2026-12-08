@@ -126,7 +126,7 @@ type alias Palette =
     }
 
 
-{-| Meadow, snow, desert, night.
+{-| Meadow, snow, desert, night, volcano.
 -}
 palette : Int -> Palette
 palette z =
@@ -136,6 +136,9 @@ palette z =
 
         2 ->
             { grassA = "#f2d690", grassB = "#ebcd80", road = "#7a6a5c", roadEdge = "#6a5b4e", dash = "#d9c49a", water = "#3fc1c0", waterEdge = "#33a9a8", streak = "#a6ece8", rail = "#d8c3a0" }
+
+        4 ->
+            { grassA = "#6e5a54", grassB = "#66524c", road = "#3a3336", roadEdge = "#2d272a", dash = "#a0705a", water = "#ff6b2c", waterEdge = "#e2481b", streak = "#ffc94d", rail = "#5c4b45" }
 
         3 ->
             { grassA = "#3f6e55", grassB = "#39664e", road = "#2d313d", roadEdge = "#242833", dash = "#5a6070", water = "#24557d", waterEdge = "#1d4a6e", streak = "#4b84b0", rail = "#5e5a55" }
@@ -165,6 +168,10 @@ ground r =
     in
     case r.kind of
         Grass ->
+            if World.city r.y then
+                pavement r y
+
+            else
             g []
                 (band
                     (if even then
@@ -187,7 +194,7 @@ ground r =
             g []
                 [ band pal.water
                 , rect [ A.x "-30", A.y (f y), A.width "71", A.height "0.12", A.fill pal.waterEdge ] []
-                , g [] (List.map (pad y) r.pads)
+                , g [] (List.map (pad (World.zone r.y) y) r.pads)
                 ]
 
         Rail ->
@@ -197,6 +204,60 @@ ground r =
                 , rect [ A.x "-30", A.y (f (y + 0.24)), A.width "71", A.height "0.08", A.fill "#e4e7ec" ] []
                 , rect [ A.x "-30", A.y (f (y + 0.68)), A.width "71", A.height "0.08", A.fill "#e4e7ec" ] []
                 ]
+
+
+{-| A city block's pavement: tiles, a kerb and the odd hydrant.
+-}
+pavement : Row -> Float -> Svg msg
+pavement r y =
+    let
+        zone =
+            World.zone r.y
+
+        ( slab, seam, kerb ) =
+            case zone of
+                1 ->
+                    ( "#e9eef5", "#d4dce8", "#c3ccda" )
+
+                2 ->
+                    ( "#ead3a4", "#d8bd88", "#c7a974" )
+
+                3 ->
+                    ( "#4c5468", "#424a5c", "#3a4152" )
+
+                4 ->
+                    ( "#6a5c58", "#5c4f4b", "#4c403d" )
+
+                _ ->
+                    ( "#dfe2e8", "#cdd1da", "#bcc1cc" )
+
+        hydrant c =
+            let
+                h =
+                    World.hash (r.look + 303) c
+
+                x =
+                    toFloat c + 0.2 + toFloat (modBy 50 h) / 100
+            in
+            if modBy 11 h == 0 && not (List.member c r.trees) then
+                Just
+                    (g []
+                        [ rect [ A.x (f x), A.y (f (y + 0.46)), A.width "0.14", A.height "0.24", A.rx "0.04", A.fill "#e0533f" ] []
+                        , rect [ A.x (f (x - 0.03)), A.y (f (y + 0.52)), A.width "0.2", A.height "0.05", A.rx "0.02", A.fill "#b83c2d" ] []
+                        , rect [ A.x (f (x + 0.02)), A.y (f (y + 0.42)), A.width "0.1", A.height "0.06", A.rx "0.03", A.fill "#ff7a62" ] []
+                        ]
+                    )
+
+            else
+                Nothing
+    in
+    g []
+        (rect [ A.x "-30", A.y (f y), A.width "71", A.height "1.02", A.fill slab ] []
+            :: rect [ A.x "-30", A.y (f (y + 0.5)), A.width "71", A.height "0.03", A.fill seam ] []
+            :: rect [ A.x "-30", A.y (f (y + 0.94)), A.width "71", A.height "0.08", A.fill kerb ] []
+            :: List.map (\c -> rect [ A.x (f (toFloat c)), A.y (f y), A.width "0.03", A.height "0.94", A.fill seam ] []) (List.range -8 18)
+            ++ List.filterMap hydrant (List.range -2 (World.cols + 1))
+        )
 
 
 {-| A grass tuft or a flower, now and then.
@@ -239,6 +300,21 @@ tuft r c =
             _ ->
                 Nothing
 
+    else if zone == 4 then
+        -- Volcano: glowing cracks and the odd puff of steam.
+        case modBy 7 h of
+            0 ->
+                Just (Svg.path [ A.d ("M" ++ f x ++ " " ++ f y ++ " l0.12 0.06 l0.06 0.12 l0.14 0.02"), A.stroke "#ff8a3d", A.strokeWidth "0.04", A.fill "none", A.strokeLinecap "round" ] [])
+
+            1 ->
+                Just (g [] [ ellipse [ A.cx (f x), A.cy (f (y + 0.08)), A.rx "0.1", A.ry "0.05", A.fill "#2e2628" ] [], circle [ A.cx (f x), A.cy (f (y - 0.06)), A.r "0.06", A.fill "rgba(255,255,255,0.3)" ] [], circle [ A.cx (f (x + 0.05)), A.cy (f (y - 0.16)), A.r "0.045", A.fill "rgba(255,255,255,0.18)" ] [] ])
+
+            2 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.09", A.ry "0.055", A.fill "#4a3c38" ] [])
+
+            _ ->
+                Nothing
+
     else if zone == 3 then
         -- Night: fireflies.
         case modBy 10 h of
@@ -263,12 +339,22 @@ tuft r c =
             Nothing
 
 
-pad : Float -> Int -> Svg msg
-pad y c =
+pad : Int -> Float -> Int -> Svg msg
+pad zone y c =
     let
         cx =
             toFloat c + 0.5
     in
+    if zone == 4 then
+        -- A cool basalt stepping stone with a warm rim.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.58)), A.rx "0.43", A.ry "0.34", A.fill "#ffb347", A.opacity "0.6" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.55)), A.rx "0.4", A.ry "0.32", A.fill "#2f2729" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.49)), A.rx "0.38", A.ry "0.28", A.fill "#4a3f40" ] []
+            , ellipse [ A.cx (f (cx - 0.12)), A.cy (f (y + 0.42)), A.rx "0.12", A.ry "0.06", A.fill "rgba(255,255,255,0.12)" ] []
+            ]
+
+    else
     g []
         [ ellipse [ A.cx (f cx), A.cy (f (y + 0.56)), A.rx "0.42", A.ry "0.34", A.fill "#3a9a55" ] []
         , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.42", A.ry "0.34", A.fill "#5cc26f" ] []
@@ -413,7 +499,120 @@ trees _ r =
                 |> List.filter (\c -> c == -1 || c == World.cols || modBy 3 (World.hash r.look (c + 50)) /= 0)
                 |> List.map (\c -> ( c, World.hash r.look (c + 50) ))
     in
-    g [] (List.map (\( c, h ) -> tree (World.zone r.y) (toFloat c) y h) (border ++ playable))
+    if World.city r.y then
+        g []
+            (List.map (\( c, h ) -> tower (World.zone r.y) (c < 0 || c >= World.cols) (toFloat c) y h) border
+                ++ List.map (\( c, h ) -> tower (World.zone r.y) False (toFloat c) y h) playable
+            )
+
+    else
+        g [] (List.map (\( c, h ) -> tree (World.zone r.y) (toFloat c) y h) (border ++ playable))
+
+
+{-| A little skyscraper, the city's answer to a tree. Ones beside the
+road (tall) can soar; ones you hop around stay short enough that a hopper
+behind them still shows.
+-}
+tower : Int -> Bool -> Float -> Float -> Int -> Svg msg
+tower zone tall x y h =
+    let
+        looks =
+            case zone of
+                1 ->
+                    [ ( "#9ec3e6", "#7aa3cc" ), ( "#c9b6e4", "#a993cc" ), ( "#e6e1d6", "#c8c1b2" ), ( "#f2b8a2", "#d9967e" ) ]
+
+                2 ->
+                    [ ( "#ecc993", "#cfa56b" ), ( "#e19a72", "#c27954" ), ( "#f1dcb4", "#d7bd8d" ), ( "#9cc7c4", "#79a7a3" ) ]
+
+                4 ->
+                    [ ( "#5c4f52", "#463b3e" ), ( "#7a4b3e", "#5e392f" ), ( "#4f4a4f", "#3c373c" ), ( "#8a5a45", "#6b4535" ) ]
+
+                3 ->
+                    [ ( "#56607c", "#434b63" ), ( "#5d5378", "#484062" ), ( "#3f5a6e", "#314757" ), ( "#66606a", "#4f4a54" ) ]
+
+                _ ->
+                    [ ( "#8fbde6", "#6b9ccb" ), ( "#f4c3a1", "#dba17c" ), ( "#c8b5e6", "#a891cc" ), ( "#e8e4da", "#c9c2b3" ) ]
+
+        ( top, side ) =
+            List.drop (modBy 4 (h // 8)) looks |> List.head |> Maybe.withDefault ( "#8fbde6", "#6b9ccb" )
+
+        floors =
+            if tall then
+                4 + modBy 6 (h // 32)
+
+            else
+                3 + modBy 2 (h // 32)
+
+        hgt =
+            0.16 + toFloat floors * 0.2
+
+        base =
+            y + 0.84
+
+        left =
+            x + 0.08
+
+        roofY =
+            base - hgt
+
+        night =
+            zone == 3 || zone == 4
+
+        window fl col =
+            let
+                lit =
+                    modBy 3 (World.hash h (fl * 7 + col)) == 0
+
+                fill =
+                    if night && lit then
+                        "#ffd86b"
+
+                    else if night then
+                        "#2a3142"
+
+                    else if lit then
+                        "#eaf6ff"
+
+                    else
+                        "#4d6a8a"
+            in
+            rect [ A.x (f (left + 0.1 + toFloat col * 0.24)), A.y (f (roofY + 0.22 + toFloat fl * 0.2)), A.width "0.16", A.height "0.11", A.rx "0.02", A.fill fill ] []
+
+        windows =
+            List.concatMap (l -> List.map (window fl) [ 0, 1, 2 ]) (List.range 0 (floors - 2))
+
+        extra =
+            if tall && modBy 3 h == 0 then
+                [ rect [ A.x (f (left + 0.4)), A.y (f (roofY - 0.5)), A.width "0.04", A.height "0.42", A.fill "#8a8f9c" ] []
+                , circle [ A.cx (f (left + 0.42)), A.cy (f (roofY - 0.52)), A.r "0.05", A.fill "#ff5a5a" ] []
+                ]
+
+            else if modBy 3 h == 1 then
+                [ rect [ A.x (f (left + 0.5)), A.y (f (roofY - 0.14)), A.width "0.2", A.height "0.14", A.rx "0.02", A.fill side ] []
+                , rect [ A.x (f (left + 0.5)), A.y (f (roofY - 0.18)), A.width "0.2", A.height "0.08", A.rx "0.02", A.fill top ] []
+                ]
+
+            else
+                []
+
+        snowCap =
+            if zone == 1 then
+                [ rect [ A.x (f (left - 0.02)), A.y (f (roofY - 0.06)), A.width "0.88", A.height "0.12", A.rx "0.06", A.fill "#ffffff" ] [] ]
+
+            else
+                []
+    in
+    g []
+        ([ ellipse [ A.cx (f (x + 0.56)), A.cy (f (y + 0.84)), A.rx "0.46", A.ry "0.14", A.fill "rgba(30,40,60,0.22)" ] []
+         , rect [ A.x (f left), A.y (f roofY), A.width "0.84", A.height (f hgt), A.rx "0.04", A.fill side ] []
+         , rect [ A.x (f left), A.y (f (roofY - 0.04)), A.width "0.84", A.height "0.22", A.rx "0.04", A.fill top ] []
+         , rect [ A.x (f (left + 0.06)), A.y (f roofY), A.width "0.72", A.height "0.04", A.fill "rgba(255,255,255,0.28)" ] []
+         ]
+            ++ windows
+            ++ [ rect [ A.x (f (left + 0.32)), A.y (f (base - 0.2)), A.width "0.2", A.height "0.2", A.rx "0.03", A.fill (if night then "#ffd86b" else "#3b4a5e") ] [] ]
+            ++ extra
+            ++ snowCap
+        )
 
 
 tree : Int -> Float -> Float -> Int -> Svg msg
@@ -425,11 +624,55 @@ tree zone x y h =
         2 ->
             cactus x y h
 
+        4 ->
+            rock x y h
+
         3 ->
             leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
 
         _ ->
             leafy [ ( "#4fae5a", "#3c8f47" ), ( "#5dbb63", "#46994d" ), ( "#3f9e6a", "#2f7f53" ) ] x y h
+
+
+{-| Volcano country: a basalt boulder with glowing cracks, a charred
+stump, or now and then a little smoking cone.
+-}
+rock : Float -> Float -> Int -> Svg msg
+rock x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+    in
+    case modBy 5 h of
+        0 ->
+            g []
+                [ ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.8)), A.rx "0.44", A.ry "0.14", A.fill "rgba(20,10,10,0.3)" ] []
+                , Svg.path [ A.d ("M" ++ f (x + 0.06) ++ " " ++ f base ++ " L" ++ f (cx - 0.14) ++ " " ++ f (base - 0.78) ++ " L" ++ f (cx + 0.14) ++ " " ++ f (base - 0.78) ++ " L" ++ f (x + 0.94) ++ " " ++ f base ++ " Z"), A.fill "#4a3b3a" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.14) ++ " " ++ f (base - 0.78) ++ " L" ++ f (cx + 0.14) ++ " " ++ f (base - 0.78) ++ " L" ++ f (cx + 0.2) ++ " " ++ f (base - 0.6) ++ " L" ++ f (cx + 0.05) ++ " " ++ f (base - 0.52) ++ " L" ++ f (cx - 0.04) ++ " " ++ f (base - 0.64) ++ " L" ++ f (cx - 0.2) ++ " " ++ f (base - 0.6) ++ " Z"), A.fill "#ff7a2f" ] []
+                , Svg.path [ A.d ("M" ++ f (cx + 0.02) ++ " " ++ f (base - 0.52) ++ " l-0.05 0.2 l0.07 0.16"), A.stroke "#ff9a3d", A.strokeWidth "0.05", A.fill "none", A.strokeLinecap "round" ] []
+                , circle [ A.cx (f (cx - 0.04)), A.cy (f (base - 0.92)), A.r "0.1", A.fill "rgba(120,110,110,0.55)" ] []
+                , circle [ A.cx (f (cx + 0.08)), A.cy (f (base - 1.06)), A.r "0.08", A.fill "rgba(120,110,110,0.4)" ] []
+                ]
+
+        1 ->
+            g []
+                [ ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.8)), A.rx "0.3", A.ry "0.1", A.fill "rgba(20,10,10,0.3)" ] []
+                , rect [ A.x (f (cx - 0.12)), A.y (f (base - 0.62)), A.width "0.24", A.height "0.62", A.rx "0.06", A.fill "#2d2424" ] []
+                , rect [ A.x (f (cx + 0.06)), A.y (f (base - 0.5)), A.width "0.24", A.height "0.07", A.rx "0.035", A.fill "#2d2424", A.transform ("rotate(-30 " ++ f (cx + 0.06) ++ " " ++ f (base - 0.46) ++ ")") ] []
+                , rect [ A.x (f (cx - 0.1)), A.y (f (base - 0.3)), A.width "0.03", A.height "0.18", A.fill "#ff7a2f" ] []
+                ]
+
+        _ ->
+            g []
+                [ ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.8)), A.rx "0.44", A.ry "0.15", A.fill "rgba(20,10,10,0.3)" ] []
+                , rect [ A.x (f (x + 0.08)), A.y (f (base - 0.6)), A.width "0.84", A.height "0.6", A.rx "0.24", A.fill "#352c2d" ] []
+                , rect [ A.x (f (x + 0.08)), A.y (f (base - 0.62)), A.width "0.84", A.height "0.42", A.rx "0.22", A.fill "#54474a" ] []
+                , Svg.path [ A.d ("M" ++ f (x + 0.22) ++ " " ++ f (base - 0.12) ++ " l0.18 -0.1 l0.14 0.04 l0.2 -0.12"), A.stroke "#ff8a3d", A.strokeWidth "0.045", A.fill "none", A.strokeLinecap "round", A.strokeLinejoin "round" ] []
+                , rect [ A.x (f (x + 0.22)), A.y (f (base - 0.54)), A.width "0.24", A.height "0.07", A.rx "0.035", A.fill "rgba(255,255,255,0.14)" ] []
+                ]
 
 
 {-| A snowy pine: stacked tiers with white caps.
@@ -747,6 +990,9 @@ floater zone t x y m =
             if zone == 1 then
                 floe (x + dx) y m
 
+            else if zone == 4 then
+                raft (x + dx) y m
+
             else
                 log (x + dx) y m
     in
@@ -768,6 +1014,19 @@ floe x y m =
         , rect [ A.x (f x), A.y (f (y + 0.14)), A.width (f m.len), A.height "0.56", A.rx "0.16", A.fill "#eef8ff" ] []
         , Svg.path [ A.d ("M" ++ f (x + 0.3) ++ " " ++ f (y + 0.3) ++ " l0.25 0.12 l0.2 -0.06 m0.4 0.2 l0.3 -0.1"), A.stroke "#c4e2f3", A.strokeWidth "0.04", A.fill "none", A.strokeLinecap "round" ] []
         , rect [ A.x (f (x + 0.15)), A.y (f (y + 0.19)), A.width (f (m.len * 0.4)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.9)" ] []
+        ]
+
+
+{-| A cooled slab of basalt riding the lava.
+-}
+raft : Float -> Float -> World.Mover -> Svg msg
+raft x y m =
+    g []
+        [ rect [ A.x (f (x - 0.04)), A.y (f (y + 0.2)), A.width (f (m.len + 0.08)), A.height "0.74", A.rx "0.2", A.fill "#ffb347", A.opacity "0.55" ] []
+        , rect [ A.x (f x), A.y (f (y + 0.22)), A.width (f m.len), A.height "0.66", A.rx "0.18", A.fill "#2b2325" ] []
+        , rect [ A.x (f x), A.y (f (y + 0.14)), A.width (f m.len), A.height "0.58", A.rx "0.18", A.fill "#4d4244" ] []
+        , Svg.path [ A.d ("M" ++ f (x + 0.35) ++ " " ++ f (y + 0.3) ++ " l0.2 0.14 l0.25 -0.05 m0.5 0.18 l0.3 -0.12"), A.stroke "#ff8a3d", A.strokeWidth "0.04", A.fill "none", A.strokeLinecap "round" ] []
+        , rect [ A.x (f (x + 0.15)), A.y (f (y + 0.19)), A.width (f (m.len * 0.35)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.14)" ] []
         ]
 
 
