@@ -11,7 +11,7 @@ var FONTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 
 var APP = ["/", "/assets/app.css?v=" + BUILD, "/assets/main.js?v=" + BUILD,
   "/assets/icon.svg", "/assets/icon-180.png", "/assets/icon-192.png", "/assets/icon-512.png",
-  "/assets/icon-maskable-512.png", "/assets/manifest.webmanifest", "/apple-touch-icon.png"];
+  "/assets/icon-maskable-512.png", "/assets/manifest.webmanifest?v=" + BUILD, "/apple-touch-icon.png"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(
