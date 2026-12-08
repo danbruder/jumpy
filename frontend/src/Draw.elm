@@ -541,7 +541,7 @@ tower zone tall x y h =
                 4 + modBy 6 (h // 32)
 
             else
-                3 + modBy 2 (h // 32)
+                4 + modBy 2 (h // 32)
 
         hgt =
             0.16 + toFloat floors * 0.2
