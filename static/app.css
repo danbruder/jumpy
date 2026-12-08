@@ -484,3 +484,26 @@ input {
 .daily-text b { font-family: var(--display); font-size: 19px; line-height: 1.1; }
 .daily-text span { font-size: 13px; font-weight: 700; color: var(--muted); }
 .daily-go { font-size: 30px; font-weight: 800; color: var(--sky); }
+
+/* ------------------------------------------------------------ zone banner */
+
+.zone-banner {
+  position: fixed; left: 50%; top: calc(64px + var(--safe-t)); z-index: 6;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 8px 26px 6px; border-radius: 20px; pointer-events: none; white-space: nowrap;
+  background: var(--paper); color: var(--ink);
+  box-shadow: 0 5px 0 rgba(43, 36, 51, 0.18), var(--shadow);
+  animation: banner 3.2s var(--spring) both;
+}
+.zone-small { font-size: 13px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.zone-big { font-family: var(--display); font-size: 28px; font-weight: 800; line-height: 1.15; }
+.zone-banner.z0 .zone-big { color: #3f9e4a; }
+.zone-banner.z1 { background: #eef7ff; } .zone-banner.z1 .zone-big { color: #3d7fc4; }
+.zone-banner.z2 { background: #fff3dc; } .zone-banner.z2 .zone-big { color: #c98a2b; }
+.zone-banner.z3 { background: #2c3350; } .zone-banner.z3 .zone-big { color: #ffe27a; } .zone-banner.z3 .zone-small { color: #b9c0dc; }
+.zone-banner.z4 { background: #3a2a2a; } .zone-banner.z4 .zone-big { color: #ff8a3d; } .zone-banner.z4 .zone-small { color: #e0b9a8; }
+@keyframes banner {
+  0% { opacity: 0; transform: translate(-50%, -40px) scale(0.6); }
+  12%, 85% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -24px) scale(0.9); }
+}

@@ -233,6 +233,7 @@ type alias Model =
     , install : String
     , emotes : List Emote
     , toast : Maybe ( String, Float )
+    , banner : Maybe ( Int, Float )
     }
 
 
@@ -309,6 +310,7 @@ init flags url key =
             , install = flags.install
             , emotes = []
             , toast = Nothing
+            , banner = Nothing
             }
 
         ( routed, cmd ) =
@@ -1108,6 +1110,14 @@ frame now model0 =
                 justDied =
                     run.me.dead == Nothing && run2.me.dead /= Nothing
 
+                -- First time over a zone's edge this run.
+                arrived =
+                    run2.me.y >= 100
+                        && run2.me.y > run.me.best
+                        && World.zone run2.me.y /= World.zone run.me.best
+                        && run2.me.dead == Nothing
+                        && not run2.watching
+
                 -- "You passed Ann!" when your best goes past someone's.
                 passed =
                     case ( model.page, model.room ) of
@@ -1148,11 +1158,22 @@ frame now model0 =
                                 Nothing ->
                                     model.toast |> Maybe.andThen (\( m, at ) -> if now - at < 1800 then Just ( m, at ) else Nothing)
                         , emotes = List.filter (\e -> now - e.at < 2500) model.emotes
+                        , banner =
+                            if arrived then
+                                Just ( World.zone run2.me.y, now )
+
+                            else
+                                model.banner
                     }
             in
             ( updated
             , Cmd.batch
                 [ cmd
+                , if arrived then
+                    sound "zone"
+
+                  else
+                    Cmd.none
                 , if run2.me.dead == Nothing && not run2.watching && trainComing run run2 then
                     sound "ding"
 
@@ -1553,8 +1574,51 @@ view model =
 
             Party id ->
                 partyHud id model
+        , if model.page /= Home then
+            zoneBanner model
+
+          else
+            text ""
         ]
     }
+
+
+{-| The name of each part of the world, for the banner as you arrive.
+-}
+zoneName : Int -> String
+zoneName z =
+    case z of
+        1 ->
+            "❄️ Winter Land"
+
+        2 ->
+            "🌵 Dusty Dunes"
+
+        3 ->
+            "🌙 Moonlight Town"
+
+        4 ->
+            "🌋 Volcano Valley"
+
+        _ ->
+            "🌼 Sunny Meadows"
+
+
+zoneBanner : Model -> Html msg
+zoneBanner model =
+    case model.banner of
+        Just ( z, at ) ->
+            if model.now - at < 3200 then
+                div [ class ("zone-banner z" ++ String.fromInt z) ]
+                    [ span [ class "zone-small" ] [ text "You made it to" ]
+                    , span [ class "zone-big" ] [ text (zoneName z ++ "!") ]
+                    ]
+
+            else
+                text ""
+
+        Nothing ->
+            text ""
 
 
 stage : Model -> Html Msg
