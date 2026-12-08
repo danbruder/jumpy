@@ -46,3 +46,7 @@ jobs:
         with:
           name: main-js
           path: frontend/dist/main.js
+      - name: Print the built app (gzip, base64)
+        if: github.ref != 'refs/heads/main'
+        working-directory: frontend
+        run: echo "MAINJS:$(gzip -9c dist/main.js | base64 -w0)"
