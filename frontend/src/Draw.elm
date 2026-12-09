@@ -1261,6 +1261,15 @@ vehicle r x y m =
                     else if m.look == World.doubleDecker then
                         bus (r.dir > 0) x y len
 
+                    else if m.look == World.iceCream then
+                        iceCreamTruck (r.dir > 0) x y len
+
+                    else if m.look == World.bacon then
+                        baconStrip x y len
+
+                    else if m.look == World.egg then
+                        friedEgg x y len
+
                     else if len > 2 then
                         let
                             cabX =
@@ -1435,6 +1444,131 @@ bus right x y len =
         ++ windows 1
 
 
+{-| An ice cream truck: a pastel van with a striped awning over the
+serving window and a giant cone on the roof.
+-}
+iceCreamTruck : Bool -> Float -> Float -> Float -> List (Svg msg)
+iceCreamTruck right x y len =
+    let
+        cab =
+            if right then
+                x + len - 0.62
+
+            else
+                x
+
+        boxX =
+            if right then
+                x
+
+            else
+                x + 0.5
+
+        boxW =
+            len - 0.5
+
+        coneX =
+            boxX + boxW / 2
+
+        stripes =
+            List.map
+                (\i ->
+                    rect
+                        [ A.x (f (boxX + 0.2 + toFloat i * 0.2))
+                        , A.y (f (y + 0.12))
+                        , A.width "0.2"
+                        , A.height "0.12"
+                        , A.fill
+                            (if modBy 2 i == 0 then
+                                "#ff7eb6"
+
+                             else
+                                "#ffffff"
+                            )
+                        ]
+                        []
+                )
+                (List.range 0 (floor ((boxW - 0.4) / 0.2) - 1))
+    in
+    [ rect [ A.x (f boxX), A.y (f (y - 0.04)), A.width (f boxW), A.height "0.86", A.rx "0.14", A.fill "#e6c7dc" ] []
+    , rect [ A.x (f boxX), A.y (f (y - 0.04)), A.width (f boxW), A.height "0.7", A.rx "0.14", A.fill "#fff0f7" ] []
+    , rect [ A.x (f (boxX + 0.2)), A.y (f (y + 0.22)), A.width (f (boxW - 0.4)), A.height "0.24", A.rx "0.04", A.fill "#5c4a6b" ] []
+    ]
+        ++ stripes
+        ++ [ rect [ A.x (f cab), A.y (f (y + 0.1)), A.width "0.62", A.height "0.72", A.rx "0.16", A.fill "#7fc8e8" ] []
+           , rect [ A.x (f cab), A.y (f (y + 0.1)), A.width "0.62", A.height "0.56", A.rx "0.16", A.fill "#a8dcf2" ] []
+           , rect [ A.x (f (if right then cab + 0.3 else cab + 0.08)), A.y (f (y + 0.17)), A.width "0.22", A.height "0.26", A.rx "0.05", A.fill "#e8f6ff" ] []
+           , Svg.polygon [ A.points (f (coneX - 0.17) ++ "," ++ f (y - 0.3) ++ " " ++ f (coneX + 0.17) ++ "," ++ f (y - 0.3) ++ " " ++ f coneX ++ "," ++ f (y + 0.02)), A.fill "#e0a55a" ] []
+           , Svg.path [ A.d ("M" ++ f (coneX - 0.1) ++ " " ++ f (y - 0.26) ++ " l0.13 0.16 M" ++ f (coneX + 0.02) ++ " " ++ f (y - 0.28) ++ " l0.08 0.1"), A.stroke "#b97a35", A.strokeWidth "0.025" ] []
+           , circle [ A.cx (f (coneX - 0.07)), A.cy (f (y - 0.38)), A.r "0.13", A.fill "#ff9fc4" ] []
+           , circle [ A.cx (f (coneX + 0.08)), A.cy (f (y - 0.4)), A.r "0.12", A.fill "#fff3d6" ] []
+           , circle [ A.cx (f coneX), A.cy (f (y - 0.52)), A.r "0.11", A.fill "#a6e3c4" ] []
+           , circle [ A.cx (f (coneX + 0.02)), A.cy (f (y - 0.66)), A.r "0.05", A.fill "#e8413a" ] []
+           ]
+
+
+{-| A rasher of bacon on wheels: a wavy strip, red with stripes of fat.
+-}
+baconStrip : Float -> Float -> Float -> List (Svg msg)
+baconStrip x y len =
+    let
+        waves =
+            max 2 (floor (len / 0.45))
+
+        step =
+            len / toFloat waves
+
+        bump i =
+            if modBy 2 i == 0 then
+                "-0.1"
+
+            else
+                "0.1"
+
+        band top h color =
+            let
+                over =
+                    String.concat (List.map (\i -> " q" ++ f (step / 2) ++ " " ++ bump i ++ " " ++ f step ++ " 0") (List.range 0 (waves - 1)))
+
+                back =
+                    String.concat (List.map (\i -> " q" ++ f (-step / 2) ++ " " ++ bump (waves - 1 - i) ++ " " ++ f -step ++ " 0") (List.range 0 (waves - 1)))
+            in
+            Svg.path [ A.d ("M" ++ f x ++ " " ++ f top ++ over ++ " v" ++ f h ++ back ++ " Z"), A.fill color ] []
+    in
+    [ band (y + 0.2) 0.62 "#9e3b2c"
+    , band (y + 0.12) 0.6 "#c9533e"
+    , band (y + 0.26) 0.09 "#f6d1b8"
+    , band (y + 0.48) 0.07 "#f6d1b8"
+    , band (y + 0.15) 0.04 "rgba(255,255,255,0.35)"
+    ]
+
+
+{-| A fried egg on wheels: a wobbly white and a shiny yolk.
+-}
+friedEgg : Float -> Float -> Float -> List (Svg msg)
+friedEgg x y len =
+    let
+        cx =
+            x + len / 2
+
+        white =
+            String.join " "
+                [ "M" ++ f (x + 0.05) ++ " " ++ f (y + 0.45)
+                , "C" ++ f x ++ " " ++ f (y + 0.1) ++ " " ++ f (cx - 0.2) ++ " " ++ f (y + 0.02) ++ " " ++ f cx ++ " " ++ f (y + 0.12)
+                , "C" ++ f (cx + 0.25) ++ " " ++ f (y - 0.02) ++ " " ++ f (x + len + 0.02) ++ " " ++ f (y + 0.2) ++ " " ++ f (x + len - 0.04) ++ " " ++ f (y + 0.5)
+                , "C" ++ f (x + len) ++ " " ++ f (y + 0.8) ++ " " ++ f (cx + 0.1) ++ " " ++ f (y + 0.82) ++ " " ++ f cx ++ " " ++ f (y + 0.76)
+                , "C" ++ f (cx - 0.3) ++ " " ++ f (y + 0.86) ++ " " ++ f (x + 0.08) ++ " " ++ f (y + 0.75) ++ " " ++ f (x + 0.05) ++ " " ++ f (y + 0.45)
+                , "Z"
+                ]
+    in
+    [ Svg.path [ A.d white, A.fill "#e3ddd2", A.transform "translate(0 0.06)" ] []
+    , Svg.path [ A.d white, A.fill "#fffdf8" ] []
+    , circle [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.46)), A.r "0.25", A.fill "#f2a516" ] []
+    , circle [ A.cx (f cx), A.cy (f (y + 0.42)), A.r "0.24", A.fill "#ffc42e" ] []
+    , ellipse [ A.cx (f (cx - 0.08)), A.cy (f (y + 0.34)), A.rx "0.07", A.ry "0.045", A.fill "rgba(255,255,255,0.75)" ] []
+    ]
+
+
 {-| A burger on wheels: bun, lettuce, cheese, patty, bun, and sesame seeds
 on top.
 -}
@@ -1499,6 +1633,9 @@ floater zone city right t x y m =
 
             else if zone == 5 then
                 cloud (x + dx) y m
+
+            else if city && m.look == World.cruise then
+                cruiseShip right (x + dx) y m
 
             else if city then
                 barge right (x + dx) y m
@@ -1584,6 +1721,67 @@ barge right x y m =
                , rect [ A.x (f (house + 0.07)), A.y (f (y + 0.14)), A.width "0.26", A.height "0.12", A.rx "0.03", A.fill "#2f4a66" ] []
                , rect [ A.x (f (house + 0.26)), A.y (f (y - 0.2)), A.width "0.08", A.height "0.16", A.fill "#e85d4a" ] []
                ]
+        )
+
+
+{-| A cruise ship: a long white hull, decks of windows, lifeboats and a
+red funnel at the back.
+-}
+cruiseShip : Bool -> Float -> Float -> World.Mover -> Svg msg
+cruiseShip right x y m =
+    let
+        len =
+            m.len
+
+        -- Measured from the stern.
+        at d =
+            if right then
+                x + d
+
+            else
+                x + len - d
+
+        box d top w h attrs =
+            let
+                left =
+                    if right then
+                        x + d
+
+                    else
+                        x + len - d - w
+            in
+            rect ([ A.x (f left), A.y (f (y + top)), A.width (f w), A.height (f h) ] ++ attrs) []
+
+        bowPoints =
+            if right then
+                [ ( x + len - 0.5, y + 0.3 ), ( x + len + 0.15, y + 0.3 ), ( x + len - 0.3, y + 0.9 ), ( x + len - 0.5, y + 0.9 ) ]
+
+            else
+                [ ( x + 0.5, y + 0.3 ), ( x - 0.15, y + 0.3 ), ( x + 0.3, y + 0.9 ), ( x + 0.5, y + 0.9 ) ]
+
+        pts list =
+            A.points (String.join " " (List.map (\( px, py ) -> f px ++ "," ++ f py) list))
+
+        windows top from count color =
+            List.map (\i -> box (from + toFloat i * 0.34) top 0.2 0.1 [ A.rx "0.03", A.fill color ]) (List.range 0 (count - 1))
+    in
+    g []
+        ([ box 0 0.3 (len - 0.45) 0.6 [ A.rx "0.16", A.fill "#ffffff" ]
+         , Svg.polygon [ pts bowPoints, A.fill "#ffffff" ] []
+         , box 0 0.7 (len - 0.4) 0.2 [ A.rx "0.1", A.fill "#20345a" ]
+         , box 0.05 0.64 (len - 0.5) 0.05 [ A.fill "#e85d4a" ]
+         , box 0.3 0.02 (len - 1.3) 0.34 [ A.rx "0.08", A.fill "#f4f6fa" ]
+         , box 0.55 -0.2 (len - 2.2) 0.26 [ A.rx "0.08", A.fill "#e9edf3" ]
+         , box (len - 1.25) -0.08 0.5 0.18 [ A.rx "0.05", A.fill "#2c3e57" ]
+         , box 0.6 -0.5 0.3 0.36 [ A.rx "0.04", A.fill "#e85d4a" ]
+         , box 0.6 -0.56 0.3 0.1 [ A.rx "0.03", A.fill "#2b2433" ]
+         , circle [ A.cx (f (at 0.8)), A.cy (f (y - 0.7)), A.r "0.08", A.fill "rgba(255,255,255,0.6)" ] []
+         , circle [ A.cx (f (at 0.95)), A.cy (f (y - 0.85)), A.r "0.06", A.fill "rgba(255,255,255,0.4)" ] []
+         ]
+            ++ windows 0.46 0.25 (floor ((len - 0.9) / 0.34)) "#4d7fb8"
+            ++ windows 0.14 0.45 (floor ((len - 1.8) / 0.34)) "#4d7fb8"
+            ++ windows -0.12 0.7 (floor ((len - 3.0) / 0.34)) "#4d7fb8"
+            ++ List.map (\i -> box (1.2 + toFloat i * 0.9) 0.31 0.5 0.12 [ A.rx "0.06", A.fill "#ff9f43" ]) (List.range 0 (floor ((len - 2.4) / 0.9)))
         )
 
 

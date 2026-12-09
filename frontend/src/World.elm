@@ -20,6 +20,10 @@ module World exposing
     , doubleDecker
     , hotDog
     , f1
+    , iceCream
+    , bacon
+    , egg
+    , cruise
     , raceLane
     , zone
     , city
@@ -61,6 +65,31 @@ burger =
 doubleDecker : Int
 doubleDecker =
     8
+
+
+{-| More snacks on wheels: an ice cream truck, a rasher of bacon and a
+fried egg.
+-}
+iceCream : Int
+iceCream =
+    10
+
+
+bacon : Int
+bacon =
+    11
+
+
+egg : Int
+egg =
+    12
+
+
+{-| A cruise ship on a city river (the look of a floater).
+-}
+cruise : Int
+cruise =
+    1
 
 
 {-| A Formula 1 car: one to a lane, rare and very fast.
@@ -329,8 +358,17 @@ build seed y kind g prev =
                     else if truck && k < 0.2 then
                         doubleDecker
 
+                    else if truck && k < 0.29 then
+                        iceCream
+
+                    else if truck && k < 0.36 then
+                        bacon
+
                     else if not truck && k < 0.12 then
                         burger
+
+                    else if not truck && k < 0.2 then
+                        egg
 
                     else
                         pick (r (30 + i)) 0 5
@@ -379,14 +417,23 @@ build seed y kind g prev =
                         else
                             dir
                 in
-                { base
-                    | dir = riverDir
-                    , speed = 0.9 + r 15 * 1.2 + d * 1.4
-                    , movers =
-                        spread (r 17) 3 len 20 (always 0) (\i -> r (40 + i))
-                            -- Deeper in, some logs bob under now and then.
-                            |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < 0.35 })
-                }
+                if city y && r 21 < 0.3 then
+                    -- A cruise ship: one long, slow, steady ride.
+                    { base
+                        | dir = riverDir
+                        , speed = 0.8 + r 15 * 0.6 + d * 0.8
+                        , movers = spread (r 17) 2 5.4 20 (always cruise) (\i -> r (40 + i))
+                    }
+
+                else
+                    { base
+                        | dir = riverDir
+                        , speed = 0.9 + r 15 * 1.2 + d * 1.4
+                        , movers =
+                            spread (r 17) 3 len 20 (always 0) (\i -> r (40 + i))
+                                -- Deeper in, some logs bob under now and then.
+                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < 0.35 })
+                    }
 
         Rail ->
             { base | period = 4 + r 15 * 3.5 - d * 1.2, phase = r 16 * 10 }
