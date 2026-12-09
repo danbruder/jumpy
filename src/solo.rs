@@ -29,13 +29,15 @@ struct Run {
 #[derive(Clone)]
 pub struct Solos {
     runs: Arc<Mutex<HashMap<String, Run>>>,
+    /// How many friends are watching each player.
+    watchers: Arc<Mutex<HashMap<String, usize>>>,
     /// (whose run, what happened)
     pub tx: broadcast::Sender<(String, Event)>,
 }
 
 impl Default for Solos {
     fn default() -> Solos {
-        Solos { runs: Arc::default(), tx: broadcast::channel(512).0 }
+        Solos { runs: Arc::default(), watchers: Arc::default(), tx: broadcast::channel(512).0 }
     }
 }
 
@@ -101,6 +103,27 @@ impl Solos {
         had
     }
 
+    /// Someone started watching this player.
+    pub fn watch(&self, key: &str) {
+        *self.watchers.lock().unwrap().entry(key.into()).or_default() += 1;
+    }
+
+    /// Someone stopped watching.
+    pub fn unwatch(&self, key: &str) {
+        let mut w = self.watchers.lock().unwrap();
+        if let Some(n) = w.get_mut(key) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                w.remove(key);
+            }
+        }
+    }
+
+    /// How many are watching this player.
+    pub fn watching(&self, key: &str) -> usize {
+        self.watchers.lock().unwrap().get(key).copied().unwrap_or(0)
+    }
+
     /// Whether they're on the solo page right now.
     pub fn playing(&self, key: &str) -> bool {
         self.runs.lock().unwrap().contains_key(key)
@@ -154,6 +177,12 @@ mod tests {
         assert_eq!(s.view("dan", "x")["phase"], "over");
         assert!(s.hop("dan", "Dan", hop(1)), "a hop after dying is a new run");
         assert_eq!(s.view("dan", "x")["round"], 2);
+        s.watch("dan");
+        s.watch("dan");
+        s.unwatch("dan");
+        assert_eq!(s.watching("dan"), 1);
+        s.unwatch("dan");
+        assert_eq!(s.watching("dan"), 0);
         assert!(s.end("dan"));
         assert_eq!(s.view("dan", "x")["phase"], "lobby");
         assert!(matches!(rx.try_recv().unwrap(), (k, Event::Changed) if k == "dan"));

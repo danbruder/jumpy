@@ -107,6 +107,7 @@ pub fn live_view(app: &App, me: Option<&accounts::Account>) -> Result<Value> {
         "online": online,
         "friends": match me { Some(a) => friends_json(app, &a.key)?, None => vec![] },
         "signedIn": me.is_some(),
+        "watchers": me.map_or(0, |a| app.solos.watching(&a.key)),
         "scores": app.scores.load(std::sync::atomic::Ordering::Relaxed),
     }))
 }

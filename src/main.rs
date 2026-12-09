@@ -259,6 +259,8 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                     None => false,
                 };
                 if allowed {
+                    app.solos.watch(&them);
+                    app.presence.pulse.bump();
                     app.solos.view(&them, &id).to_string()
                 } else {
                     json!({"type": "error", "message": "You can only watch your friends. Claim a name and add them first."}).to_string()
@@ -287,6 +289,10 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
         if tx.send(Message::Text(out.into())).await.is_err() {
             break;
         }
+    }
+    if allowed {
+        app.solos.unwatch(&them);
+        app.presence.pulse.bump();
     }
 }
 
