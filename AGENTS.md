@@ -15,6 +15,9 @@ Backend (`src/`):
 - `rooms.rs`: party rooms in memory: seats (max 4), rounds (seed + start
   time), relaying `pos`, recording `out`, friends knocking to be let in
   (the host answers). The server never simulates.
+- `limits.rs`: rate limits per IP (login, claims, room codes, RPC),
+  socket caps and per-socket message budgets. Behind Cloudflare, set env
+  `CLIENT_IP_HEADER=cf-connecting-ip`.
 - `scores.rs`: the leaderboard (SQLite). `db.rs` + `src/migrations/`.
 
 Frontend (`frontend/src/`):

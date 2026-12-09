@@ -29,6 +29,9 @@ pub const COUNTDOWN_MS: i64 = 3000;
 const MAX_X: f64 = 10.5;
 /// In a race, the first hopper to this row wins.
 pub const RACE_GOAL: i64 = 100;
+/// Most rooms open at once (each is tiny, but a script could make lots).
+pub const MAX_ROOMS: usize = 2000;
+pub const TOO_MANY: &str = "Lots of rooms are open right now. Try again in a minute.";
 /// An empty room is dropped after this long.
 const IDLE_MS: i64 = 10 * 60 * 1000;
 
@@ -179,6 +182,9 @@ impl Hub {
             return None;
         }
         let mut rooms = self.rooms.lock().unwrap();
+        if !rooms.contains_key(id) && rooms.len() >= MAX_ROOMS {
+            return None;
+        }
         let room = rooms.entry(id.to_string()).or_insert_with(|| {
             Arc::new(Room {
                 id: id.to_string(),
@@ -192,18 +198,23 @@ impl Hub {
     /// Open a new room under a fresh six-digit join code, one that no open
     /// room is using.
     /// The mode is set here, for good: a race room or a classic one.
-    pub fn open_new(&self, race: bool, zones: Vec<u8>) -> String {
+    /// None when too many rooms are open.
+    pub fn open_new(&self, race: bool, zones: Vec<u8>) -> Option<String> {
         loop {
             let code = (100_000 + crate::util::random_u32() % 900_000).to_string();
             if !self.rooms.lock().unwrap().contains_key(&code) {
-                if let Some(room) = self.room(&code) {
-                    let mut st = room.state.lock().unwrap();
-                    st.race = race;
-                    st.zones = zones;
-                }
-                return code;
+                let room = self.room(&code)?;
+                let mut st = room.state.lock().unwrap();
+                st.race = race;
+                st.zones = zones;
+                return Some(code);
             }
         }
+    }
+
+    /// Whether a room with this id is open.
+    pub fn exists(&self, id: &str) -> bool {
+        self.rooms.lock().unwrap().contains_key(id)
     }
 
     /// The id of the open room a typed join code names, if there is one.
@@ -523,7 +534,7 @@ mod tests {
     #[test]
     fn race_to_the_goal() {
         let hub = Hub::new(Db::temp(), Pulse::default());
-        let id = hub.open_new(true, ZONES.to_vec());
+        let id = hub.open_new(true, ZONES.to_vec()).unwrap();
         assert!(hub.is_race(&id));
         let room = hub.room(&id).unwrap();
         join(&hub, &room, "a").unwrap();

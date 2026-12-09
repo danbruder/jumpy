@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::accounts;
 use crate::app::App;
+use crate::limits;
 use crate::scores;
 use crate::util::{clean_name, oops};
 
@@ -152,24 +153,56 @@ fn parse<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T> {
     serde_json::from_value(body.clone()).map_err(|_| oops("That request didn't make sense."))
 }
 
-pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
+/// Spend one of `rule` for this caller, or say to slow down.
+fn limit(app: &App, what: &'static str, key: &str, rule: limits::Rule, msg: &str) -> Result<()> {
+    if app.limits.take(what, key, rule) {
+        Ok(())
+    } else {
+        Err(oops(msg))
+    }
+}
+
+const SLOW_DOWN: &str = "That's a lot of tries. Wait a few minutes and try again.";
+
+pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result<Value> {
     match method {
         // A new room, classic or race, through the maker's zones. Both are
         // fixed for the room.
         "createRoom" => {
+            limit(app, "newroom", ip, limits::NEW_ROOM, "You've made a lot of rooms. Wait a few minutes and try again.")?;
             let race = body["mode"].as_str() == Some("race");
-            Ok(json!({"id": app.hub.open_new(race, crate::rooms::clean_zones(&body["zones"]))}))
+            let id = app.hub.open_new(race, crate::rooms::clean_zones(&body["zones"])).ok_or_else(|| oops(crate::rooms::TOO_MANY))?;
+            Ok(json!({"id": id}))
         }
 
         // ---- Claimed names.
         "claim" => {
             let b: ClaimIn = parse(body)?;
-            let (acc, token) = accounts::claim(&app.db.write(), &b.name, &b.password, wallet(&b.wallet))?;
+            accounts::check_claim(&app.db.read(), &b.name, &b.password)?;
+            limit(app, "claim", ip, limits::CLAIM, SLOW_DOWN)?;
+            let pass_hash = accounts::hash_async(b.password.clone()).await?;
+            let (acc, token) = accounts::claim_hashed(&app.db.write(), &b.name, &pass_hash, wallet(&b.wallet))?;
             Ok(json!({"token": token, "account": acc.json()}))
         }
         "login" => {
             let b: LoginIn = parse(body)?;
-            let (acc, token) = accounts::login(&app.db.write(), &b.name, &b.password)?;
+            let key = accounts::key_of(&b.name);
+            // Per IP, and per name from anywhere: guessing someone's
+            // password takes years, not minutes.
+            if !app.limits.has("loginname", &key, limits::LOGIN_NAME) {
+                return Err(oops(SLOW_DOWN));
+            }
+            limit(app, "login", ip, limits::LOGIN_IP, SLOW_DOWN)?;
+            let stored = accounts::pass_hash(&app.db.read(), &b.name)?;
+            let ok = match stored {
+                Some(h) if b.password.len() <= 256 => accounts::verify_async(b.password.clone(), h).await,
+                _ => false,
+            };
+            if !ok {
+                app.limits.take("loginname", &key, limits::LOGIN_NAME);
+                return Err(oops(accounts::WRONG));
+            }
+            let (acc, token) = accounts::start(&app.db.write(), &b.name)?;
             Ok(json!({"token": token, "account": acc.json()}))
         }
         "logout" => {
@@ -244,6 +277,7 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
         // A typed join code: the room's id, if it's open.
         "findRoom" => {
             let b: CodeIn = parse(body)?;
+            limit(app, "findroom", ip, limits::FIND_ROOM, "That's a lot of codes. Wait a few minutes and try again.")?;
             match app.hub.find(&b.code) {
                 Some(id) => Ok(json!({"id": id})),
                 None => Err(oops("No room with that code. Check the numbers?")),

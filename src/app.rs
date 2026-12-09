@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use crate::db::Db;
+use crate::limits::Limits;
 use crate::presence::Presence;
 use crate::rooms::Hub;
 use crate::solo::Solos;
@@ -15,11 +16,13 @@ pub struct App {
     pub scores: Arc<AtomicU64>,
     /// Solo runs friends can watch.
     pub solos: Solos,
+    /// Rate limits and socket counts per IP.
+    pub limits: Limits,
 }
 
 impl App {
     pub fn new(db: Db) -> App {
         let presence = Presence::default();
-        App { hub: Hub::new(db.clone(), presence.pulse.clone()), db, presence, scores: Arc::default(), solos: Solos::default() }
+        App { hub: Hub::new(db.clone(), presence.pulse.clone()), db, presence, scores: Arc::default(), solos: Solos::default(), limits: Limits::default() }
     }
 }

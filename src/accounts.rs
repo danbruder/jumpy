@@ -45,6 +45,22 @@ pub fn key_of(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
+/// Argon2 takes ~19 MB and a good fraction of a core per check, so only a
+/// couple run at once, and never on the threads that serve sockets.
+static HASHING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+/// `hash`, off the async threads.
+pub async fn hash_async(secret: String) -> Result<String> {
+    let _permit = HASHING.acquire().await?;
+    tokio::task::spawn_blocking(move || hash(&secret)).await?
+}
+
+/// `verify`, off the async threads.
+pub async fn verify_async(secret: String, stored: String) -> bool {
+    let Ok(_permit) = HASHING.acquire().await else { return false };
+    tokio::task::spawn_blocking(move || verify(&secret, &stored)).await.unwrap_or(false)
+}
+
 fn hash(secret: &str) -> Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("random: {e}"))?;
@@ -56,7 +72,7 @@ fn verify(secret: &str, stored: &str) -> bool {
     PasswordHash::new(stored).is_ok_and(|h| Argon2::default().verify_password(secret.as_bytes(), &h).is_ok())
 }
 
-fn check_password(p: &str) -> Result<()> {
+pub fn check_password(p: &str) -> Result<()> {
     let n = p.chars().count();
     if n < MIN_PASSWORD {
         return Err(oops(format!("Passwords need at least {MIN_PASSWORD} characters.")));
@@ -73,10 +89,29 @@ fn clean_owned(owned: &[String]) -> Vec<String> {
     v
 }
 
+/// Sign-ins last this long, then you log in again.
+const SESSION_DAYS: i64 = 180;
+/// Devices one account may stay signed in on; the oldest go first.
+const MAX_SESSIONS: i64 = 20;
+
+fn session_cutoff() -> String {
+    (chrono::Utc::now() - chrono::Duration::days(SESSION_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
 fn start_session(conn: &Connection, key: &str) -> Result<String> {
     let t = token(32);
     conn.execute("INSERT INTO sessions (token, key, created_at) VALUES (?1, ?2, ?3)", params![t, key, now()])?;
+    conn.execute(
+        "DELETE FROM sessions WHERE key = ?1 AND token NOT IN
+         (SELECT token FROM sessions WHERE key = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2)",
+        params![key, MAX_SESSIONS],
+    )?;
     Ok(t)
+}
+
+/// Drop sign-ins that have run out.
+pub fn sweep_sessions(conn: &Connection) -> Result<usize> {
+    Ok(conn.execute("DELETE FROM sessions WHERE created_at <= ?1", [session_cutoff()])?)
 }
 
 /// Whether someone has claimed this name.
@@ -91,7 +126,15 @@ pub struct Wallet<'a> {
 }
 
 /// Claim a name. Returns the account and a session token.
+#[cfg(test)]
 pub fn claim(conn: &Connection, name: &str, password: &str, wallet: Wallet) -> Result<(Account, String)> {
+    check_claim(conn, name, password)?;
+    claim_hashed(conn, name, &hash(password)?, wallet)
+}
+
+/// Whether this name and password could be claimed, before the (slow)
+/// hashing. Returns the name as it will show.
+pub fn check_claim(conn: &Connection, name: &str, password: &str) -> Result<String> {
     let shown = clean_name(name);
     if shown.is_empty() || key_of(&shown) != key_of(name) {
         return Err(oops("Pick another name to claim."));
@@ -100,12 +143,24 @@ pub fn claim(conn: &Connection, name: &str, password: &str, wallet: Wallet) -> R
     if claimed(conn, &shown)? {
         return Err(oops(format!("“{shown}” is already claimed.")));
     }
+    Ok(shown)
+}
+
+/// Claim a name with an already hashed password.
+pub fn claim_hashed(conn: &Connection, name: &str, pass_hash: &str, wallet: Wallet) -> Result<(Account, String)> {
+    let shown = clean_name(name);
+    if shown.is_empty() || key_of(&shown) != key_of(name) {
+        return Err(oops("Pick another name to claim."));
+    }
+    if claimed(conn, &shown)? {
+        return Err(oops(format!("“{shown}” is already claimed.")));
+    }
     let key = key_of(&shown);
     let owned = clean_owned(wallet.owned);
     let skin = if owned.iter().any(|o| o == wallet.skin) || wallet.skin == "pip" { wallet.skin } else { "pip" };
     conn.execute(
         "INSERT INTO accounts (key, name, pass_hash, recovery_hash, coins, owned, skin, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![key, shown, hash(password)?, "", wallet.coins.clamp(0, MAX_COINS), serde_json::to_string(&owned)?, skin, now()],
+        params![key, shown, pass_hash, "", wallet.coins.clamp(0, MAX_COINS), serde_json::to_string(&owned)?, skin, now()],
     )?;
     // Runs played under this name before anyone claimed it come along.
     conn.execute("UPDATE scores SET account = ?1 WHERE account IS NULL AND lower(trim(name)) = ?1", [&key])?;
@@ -114,8 +169,21 @@ pub fn claim(conn: &Connection, name: &str, password: &str, wallet: Wallet) -> R
     Ok((account, token))
 }
 
-const WRONG: &str = "That name and password don't match.";
+pub const WRONG: &str = "That name and password don't match.";
 
+/// The stored password hash for a name, if it's claimed.
+pub fn pass_hash(conn: &Connection, name: &str) -> Result<Option<String>> {
+    Ok(conn.query_row("SELECT pass_hash FROM accounts WHERE key = ?1", [key_of(name)], |r| r.get(0)).optional()?)
+}
+
+/// Sign in a name whose password has been checked.
+pub fn start(conn: &Connection, name: &str) -> Result<(Account, String)> {
+    let key = key_of(name);
+    let account = by_key(conn, &key)?.ok_or_else(|| oops(WRONG))?;
+    Ok((account, start_session(conn, &key)?))
+}
+
+#[cfg(test)]
 pub fn login(conn: &Connection, name: &str, password: &str) -> Result<(Account, String)> {
     let key = key_of(name);
     let stored: Option<String> = conn.query_row("SELECT pass_hash FROM accounts WHERE key = ?1", [&key], |r| r.get(0)).optional()?;
@@ -153,7 +221,8 @@ pub fn by_token(conn: &Connection, token: &str) -> Result<Option<Account>> {
     if token.is_empty() {
         return Ok(None);
     }
-    let key: Option<String> = conn.query_row("SELECT key FROM sessions WHERE token = ?1", [token], |r| r.get(0)).optional()?;
+    let key: Option<String> =
+        conn.query_row("SELECT key FROM sessions WHERE token = ?1 AND created_at > ?2", params![token, session_cutoff()], |r| r.get(0)).optional()?;
     match key {
         Some(k) => by_key(conn, &k),
         None => Ok(None),

@@ -7,6 +7,7 @@ mod accounts;
 mod api;
 mod app;
 mod db;
+mod limits;
 mod names;
 mod presence;
 mod rooms;
@@ -45,12 +46,20 @@ async fn main() -> anyhow::Result<()> {
     let path = env("DATABASE_PATH").unwrap_or_else(|| "data/jumpy.db".into());
     let db = db::Db::open(&path)?;
     let app = App::new(db);
-    let hub = app.hub.clone();
+    let sweeper = app.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        let mut minutes = 0u64;
         loop {
             every.tick().await;
-            hub.sweep();
+            sweeper.hub.sweep();
+            sweeper.limits.sweep();
+            if minutes.is_multiple_of(60) {
+                if let Err(e) = accounts::sweep_sessions(&sweeper.db.write()) {
+                    tracing::error!(error = %format!("{e:#}"), "session sweep failed");
+                }
+            }
+            minutes += 1;
         }
     });
     let port = env("PORT").unwrap_or_else(|| "8080".into());
@@ -100,6 +109,10 @@ fn is_json(headers: &HeaderMap) -> bool {
 }
 
 async fn rpc(State(app): State<App>, Path(method): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    let ip = limits::client_ip(&headers);
+    if !app.limits.take("rpc", &ip, limits::RPC) {
+        return (StatusCode::TOO_MANY_REQUESTS, Json(json!({"error": "Slow down a little and try again in a minute."}))).into_response();
+    }
     if !is_json(&headers) {
         return (StatusCode::UNSUPPORTED_MEDIA_TYPE, Json(json!({"error": "expected application/json"}))).into_response();
     }
@@ -111,7 +124,7 @@ async fn rpc(State(app): State<App>, Path(method): Path<String>, headers: Header
             Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "bad json"}))).into_response(),
         }
     };
-    let mut res = match api::dispatch(&app, &method, &body).await {
+    let mut res = match api::dispatch(&app, &method, &body, &ip).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => error_response(e),
     };
@@ -134,15 +147,32 @@ fn same_origin(headers: &HeaderMap) -> bool {
     true
 }
 
+/// Checks every websocket before it opens: from one of our pages, and not
+/// too many from one IP. Gives the upgrade (with a size cap on messages)
+/// and a guard that counts the socket while it's open.
+fn open_socket(app: &App, headers: &HeaderMap, upgrade: WebSocketUpgrade) -> Result<(WebSocketUpgrade, limits::SocketGuard), Response> {
+    if !same_origin(headers) {
+        return Err(StatusCode::FORBIDDEN.into_response());
+    }
+    let Some(guard) = app.limits.open_socket(&limits::client_ip(headers)) else {
+        return Err(StatusCode::TOO_MANY_REQUESTS.into_response());
+    };
+    Ok((upgrade.max_message_size(limits::MAX_MESSAGE).max_frame_size(limits::MAX_MESSAGE), guard))
+}
+
 /// Every open page keeps one of these. It counts the tab as online and
 /// pushes the home screen's live view (players, rooms, friends, online
 /// names) whenever something changes. The page may send `{"token": ...}`
 /// to say who's signed in, at the start and whenever that changes.
 async fn live(State(app): State<App>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-    if !same_origin(&headers) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    upgrade.on_upgrade(move |socket| live_loop(app, socket))
+    let (upgrade, guard) = match open_socket(&app, &headers, upgrade) {
+        Ok(ok) => ok,
+        Err(res) => return res,
+    };
+    upgrade.on_upgrade(move |socket| async move {
+        live_loop(app, socket).await;
+        drop(guard);
+    })
 }
 
 /// Keeps a socket honest: a ping every 10 seconds, and the socket counts as
@@ -189,6 +219,7 @@ async fn live_loop(app: App, socket: WebSocket) {
     let mut me: Option<accounts::Account> = None;
     let mut last = String::new();
     let mut beat = Heartbeat::new();
+    let mut budget = limits::SocketBudget::new();
     loop {
         // Send the view if it changed since the last one.
         match api::live_view(&app, me.as_ref()) {
@@ -208,6 +239,9 @@ async fn live_loop(app: App, socket: WebSocket) {
                 let Some(Ok(msg)) = msg else { break };
                 beat.saw();
                 let Message::Text(text) = msg else { continue };
+                if !budget.take() {
+                    continue;
+                }
                 let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
                 match (v["type"].as_str(), &me) {
                     // A signed-in player's solo run, for friends to watch.
@@ -280,10 +314,14 @@ async fn live_loop(app: App, socket: WebSocket) {
 /// it sends `join` (with its token), then gets one-hopper `room` snapshots
 /// and `pos` updates for as long as it watches.
 async fn watch(State(app): State<App>, Path(name): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-    if !same_origin(&headers) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    upgrade.on_upgrade(move |socket| watch_loop(app, accounts::key_of(&name), socket))
+    let (upgrade, guard) = match open_socket(&app, &headers, upgrade) {
+        Ok(ok) => ok,
+        Err(res) => return res,
+    };
+    upgrade.on_upgrade(move |socket| async move {
+        watch_loop(app, accounts::key_of(&name), socket).await;
+        drop(guard);
+    })
 }
 
 async fn watch_loop(app: App, them: String, socket: WebSocket) {
@@ -294,12 +332,16 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
     let mut who = String::new();
     let mut last_cheer = 0;
     let mut beat = Heartbeat::new();
+    let mut budget = limits::SocketBudget::new();
     loop {
         let out = tokio::select! {
             msg = rx.next() => {
                 let Some(Ok(msg)) = msg else { break };
                 beat.saw();
                 let Message::Text(text) = msg else { continue };
+                if !budget.take() {
+                    continue;
+                }
                 let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
                 if v["type"] == "emote" && allowed {
                     // Cheering them on, at most twice a second.
@@ -358,11 +400,20 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
 }
 
 async fn ws(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-    if !same_origin(&headers) {
-        return StatusCode::FORBIDDEN.into_response();
+    let (upgrade, guard) = match open_socket(&app, &headers, upgrade) {
+        Ok(ok) => ok,
+        Err(res) => return res,
+    };
+    // A link to a room that isn't open (say, after a deploy) opens it
+    // again, but that counts as making a room.
+    if rooms::valid_id(&id) && !app.hub.exists(&id) && !app.limits.take("newroom", &limits::client_ip(&headers), limits::NEW_ROOM) {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     let Some(room) = app.hub.room(&id) else { return StatusCode::NOT_FOUND.into_response() };
-    upgrade.on_upgrade(move |socket| play(app, room, socket))
+    upgrade.on_upgrade(move |socket| async move {
+        play(app, room, socket).await;
+        drop(guard);
+    })
 }
 
 async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
@@ -371,6 +422,7 @@ async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
     // Who this socket is, once it has said (`join`).
     let mut pid: Option<String> = None;
     let mut beat = Heartbeat::new();
+    let mut budget = limits::SocketBudget::new();
     let snapshot = |pid: &Option<String>| app.hub.view(&room, pid.as_deref()).to_string();
     if tx.send(Message::Text(snapshot(&pid).into())).await.is_ok() {
         loop {
@@ -379,6 +431,9 @@ async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
                     let Some(Ok(msg)) = msg else { break };
                     beat.saw();
                     let Message::Text(text) = msg else { continue };
+                    if !budget.take() {
+                        continue;
+                    }
                     let action = match serde_json::from_str::<Action>(&text) {
                         Ok(a) => a,
                         Err(_) => continue,
@@ -676,6 +731,47 @@ mod tests {
     }
 
     /// Two browsers in one room over real sockets.
+    #[tokio::test]
+    async fn password_guessing_is_slowed_down() {
+        let app = app();
+        let (s, _) = send(&app, rpc_req("claim", json!({"name": "Pip", "password": "hopper123"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        for _ in 0..limits::LOGIN_NAME.burst as usize {
+            let (s, v) = send(&app, rpc_req("login", json!({"name": "pip", "password": "guess123"}))).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST);
+            assert_eq!(v["error"], accounts::WRONG);
+        }
+        // Even the right password waits now.
+        let (s, v) = send(&app, rpc_req("login", json!({"name": "pip", "password": "hopper123"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(v["error"].as_str().unwrap().contains("Wait"));
+        // Other names are fine.
+        send(&app, rpc_req("claim", json!({"name": "Bo", "password": "hopper123"}))).await;
+        let (s, _) = send(&app, rpc_req("login", json!({"name": "bo", "password": "hopper123"}))).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn sockets_drop_huge_messages() {
+        use tokio_tungstenite::tungstenite::Message as M;
+        let app = app();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(std::future::IntoFuture::into_future(axum::serve(listener, router(app.clone()))));
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/live")).await.unwrap();
+        let _ = ws.send(M::Text("x".repeat(limits::MAX_MESSAGE * 4).into())).await;
+        let closed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                match ws.next().await {
+                    None | Some(Err(_)) | Some(Ok(M::Close(_))) => return true,
+                    _ => continue,
+                }
+            }
+        })
+        .await;
+        assert_eq!(closed, Ok(true));
+    }
+
     #[tokio::test]
     async fn two_hoppers_over_websockets() {
         use tokio_tungstenite::tungstenite::Message as M;
