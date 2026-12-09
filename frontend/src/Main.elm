@@ -1720,8 +1720,8 @@ trainComing before after =
 {-| Where a racer comes back: the nearest grass at least five rows behind
 where they were hit, in the open column closest to where they were.
 -}
-respawnAt : World -> Hopper -> Hopper
-respawnAt world me =
+respawnAt : Int -> World -> Hopper -> Hopper
+respawnAt back world me =
     let
         grassBelow y =
             if y <= 0 || (World.row y world).kind == World.Grass then
@@ -1731,7 +1731,7 @@ respawnAt world me =
                 grassBelow (y - 1)
 
         ry =
-            grassBelow (me.y - 5)
+            grassBelow (me.y - back)
 
         trees =
             (World.row ry world).trees
@@ -1769,7 +1769,15 @@ step model t run =
 
         me0 =
             if respawned then
-                respawnAt world run.me
+                respawnAt
+                    (if run.explore then
+                        0
+
+                     else
+                        5
+                    )
+                    world
+                    run.me
 
             else
                 run.me
@@ -2796,7 +2804,7 @@ smooshedAgo model =
             (\run ->
                 case run.me.dead of
                     Just ( how, at ) ->
-                        if how == "squashed" || how == "train" then
+                        if (how == "squashed" || how == "train") && not run.explore then
                             Just (clock model run - at)
 
                         else
@@ -2836,7 +2844,7 @@ soakedAgo model =
             (\run ->
                 case run.me.dead of
                     Just ( how, at ) ->
-                        if how == "splash" || how == "swept" then
+                        if (how == "splash" || how == "swept") && not run.explore then
                             Just (clock model run - at)
 
                         else
@@ -3246,7 +3254,7 @@ soloHud model =
                 , smooshedSign model
                 , case run.me.dead of
                     Just ( how, _ ) ->
-                        if cardAfter then
+                        if cardAfter && not run.explore then
                             div [ class "overlay center" ]
                                 [ div [ class "card over" ]
                                     [ p [ class "how" ] [ text (deathLine how) ]
