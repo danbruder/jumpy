@@ -149,6 +149,9 @@ palette z =
         2 ->
             { grassA = "#f2d690", grassB = "#ebcd80", road = "#7a6a5c", roadEdge = "#6a5b4e", dash = "#d9c49a", water = "#3fc1c0", waterEdge = "#33a9a8", streak = "#a6ece8", rail = "#d8c3a0" }
 
+        5 ->
+            { grassA = "#cdbdfb", grassB = "#c3b1f7", road = "#6b5b93", roadEdge = "#5a4b80", dash = "#ffd1f0", water = "#9fe6ff", waterEdge = "#86d6f5", streak = "#ffffff", rail = "#bba8dc" }
+
         4 ->
             { grassA = "#6e5a54", grassB = "#66524c", road = "#3a3336", roadEdge = "#2d272a", dash = "#a0705a", water = "#ff6b2c", waterEdge = "#e2481b", streak = "#ffc94d", rail = "#5c4b45" }
 
@@ -196,11 +199,33 @@ ground r =
                 )
 
         Road ->
-            g []
-                [ band pal.road
-                , rect [ A.x "-30", A.y (f (y + 0.96)), A.width "71", A.height "0.06", A.fill pal.roadEdge ] []
-                , g [] (List.map (\i -> rect [ A.x (f (toFloat i * 2 + 0.3)), A.y (f (y - 0.03)), A.width "1", A.height "0.06", A.fill pal.dash, A.rx "0.03" ] []) (List.range -10 10))
-                ]
+            if World.raceLane r then
+                -- A race track: red and white kerbs on both edges.
+                g []
+                    ([ band pal.road ]
+                        ++ List.concatMap
+                            (\i ->
+                                let
+                                    fill =
+                                        if modBy 2 i == 0 then
+                                            "#e8413a"
+
+                                        else
+                                            "#ffffff"
+                                in
+                                [ rect [ A.x (f (toFloat i * 0.5)), A.y (f (y - 0.02)), A.width "0.5", A.height "0.12", A.fill fill ] []
+                                , rect [ A.x (f (toFloat i * 0.5)), A.y (f (y + 0.9)), A.width "0.5", A.height "0.12", A.fill fill ] []
+                                ]
+                            )
+                            (List.range -60 82)
+                    )
+
+            else
+                g []
+                    [ band pal.road
+                    , rect [ A.x "-30", A.y (f (y + 0.96)), A.width "71", A.height "0.06", A.fill pal.roadEdge ] []
+                    , g [] (List.map (\i -> rect [ A.x (f (toFloat i * 2 + 0.3)), A.y (f (y - 0.03)), A.width "1", A.height "0.06", A.fill pal.dash, A.rx "0.03" ] []) (List.range -10 10))
+                    ]
 
         River ->
             g []
@@ -239,6 +264,9 @@ pavement r y =
 
                 4 ->
                     ( "#6a5c58", "#5c4f4b", "#4c403d" )
+
+                5 ->
+                    ( "#f4ecff", "#e3d6fb", "#d4c2f5" )
 
                 _ ->
                     ( "#dfe2e8", "#cdd1da", "#bcc1cc" )
@@ -312,6 +340,25 @@ tuft r c =
             _ ->
                 Nothing
 
+    else if zone == 5 then
+        -- Rainbow: twinkling stars and tiny toadstools.
+        case modBy 6 h of
+            0 ->
+                Just (Svg.path [ A.d ("M" ++ f x ++ " " ++ f (y - 0.09) ++ " q0.02 0.07 0.09 0.09 q-0.07 0.02 -0.09 0.09 q-0.02 -0.07 -0.09 -0.09 q0.07 -0.02 0.09 -0.09 Z"), A.fill (rainbowAt h) ] [])
+
+            1 ->
+                Just
+                    (g []
+                        [ rect [ A.x (f (x - 0.025)), A.y (f y), A.width "0.05", A.height "0.1", A.rx "0.02", A.fill "#fff8ee" ] []
+                        , ellipse [ A.cx (f x), A.cy (f y), A.rx "0.08", A.ry "0.05", A.fill "#ff7eb6" ] []
+                        , circle [ A.cx (f (x - 0.03)), A.cy (f (y - 0.01)), A.r "0.012", A.fill "#ffffff" ] []
+                        , circle [ A.cx (f (x + 0.03)), A.cy (f (y - 0.015)), A.r "0.012", A.fill "#ffffff" ] []
+                        ]
+                    )
+
+            _ ->
+                Nothing
+
     else if zone == 4 then
         -- Volcano: glowing cracks and the odd puff of steam.
         case modBy 7 h of
@@ -357,7 +404,15 @@ pad zone y c =
         cx =
             toFloat c + 0.5
     in
-    if zone == 4 then
+    if zone == 5 then
+        -- A pink water-lily.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.56)), A.rx "0.42", A.ry "0.34", A.fill "#e58fcf" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.42", A.ry "0.34", A.fill "#ffb8e6" ] []
+            , circle [ A.cx (f cx), A.cy (f (y + 0.47)), A.r "0.1", A.fill "#fff6a8" ] []
+            ]
+
+    else if zone == 4 then
         -- A cool basalt stepping stone with a warm rim.
         g []
             [ ellipse [ A.cx (f cx), A.cy (f (y + 0.58)), A.rx "0.43", A.ry "0.34", A.fill "#ffb347", A.opacity "0.6" ] []
@@ -535,6 +590,9 @@ tower zone tall x y h =
                 2 ->
                     [ ( "#ecc993", "#cfa56b" ), ( "#e19a72", "#c27954" ), ( "#f1dcb4", "#d7bd8d" ), ( "#9cc7c4", "#79a7a3" ) ]
 
+                5 ->
+                    [ ( "#ffb8d9", "#f08fbd" ), ( "#b8e6ff", "#8fcff2" ), ( "#fff1a8", "#f2d675" ), ( "#c9f2c7", "#9ed99b" ) ]
+
                 4 ->
                     [ ( "#5c4f52", "#463b3e" ), ( "#7a4b3e", "#5e392f" ), ( "#4f4a4f", "#3c373c" ), ( "#8a5a45", "#6b4535" ) ]
 
@@ -638,11 +696,128 @@ tree zone x y h =
         4 ->
             rock x y h
 
+        5 ->
+            whimsy x y h
+
         3 ->
             leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
 
         _ ->
             leafy [ ( "#4fae5a", "#3c8f47" ), ( "#5dbb63", "#46994d" ), ( "#3f9e6a", "#2f7f53" ) ] x y h
+
+
+rainbow : List String
+rainbow =
+    [ "#ff8fa3", "#ffb36b", "#ffe36b", "#8fe39a", "#7cc8ff", "#b49bff" ]
+
+
+rainbowAt : Int -> String
+rainbowAt i =
+    List.drop (modBy 6 i) rainbow |> List.head |> Maybe.withDefault "#ff8fa3"
+
+
+{-| The rainbow realm's trees: giant toadstools, swirly lollipops and
+pastel crystals.
+-}
+whimsy : Float -> Float -> Int -> Svg msg
+whimsy x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.8)), A.rx "0.4", A.ry "0.14", A.fill "rgba(80,40,120,0.2)" ] []
+    in
+    case modBy 3 h of
+        0 ->
+            let
+                ( cap, rim ) =
+                    if modBy 2 (h // 4) == 0 then
+                        ( "#ff7eb6", "#e05e98" )
+
+                    else
+                        ( "#8fd3ff", "#62b5ea" )
+            in
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.11)), A.y (f (base - 0.42)), A.width "0.22", A.height "0.42", A.rx "0.08", A.fill "#fff6ea" ] []
+                , ellipse [ A.cx (f cx), A.cy (f (base - 0.44)), A.rx "0.44", A.ry "0.24", A.fill rim ] []
+                , ellipse [ A.cx (f cx), A.cy (f (base - 0.5)), A.rx "0.42", A.ry "0.26", A.fill cap ] []
+                , circle [ A.cx (f (cx - 0.2)), A.cy (f (base - 0.55)), A.r "0.06", A.fill "#ffffff" ] []
+                , circle [ A.cx (f (cx + 0.12)), A.cy (f (base - 0.64)), A.r "0.07", A.fill "#ffffff" ] []
+                , circle [ A.cx (f (cx + 0.24)), A.cy (f (base - 0.48)), A.r "0.045", A.fill "#ffffff" ] []
+                ]
+
+        1 ->
+            let
+                r =
+                    0.3
+
+                cy =
+                    base - 0.78
+            in
+            g []
+                ([ shadow
+                 , rect [ A.x (f (cx - 0.035)), A.y (f (cy + 0.1)), A.width "0.07", A.height (f (base - cy - 0.1)), A.rx "0.03", A.fill "#fff6ea" ] []
+                 , circle [ A.cx (f cx), A.cy (f cy), A.r (f r), A.fill "#ffffff" ] []
+                 ]
+                    ++ List.indexedMap
+                        (\i c ->
+                            circle
+                                [ A.cx (f cx)
+                                , A.cy (f cy)
+                                , A.r (f (r - 0.05 - toFloat i * 0.045))
+                                , A.fill "none"
+                                , A.stroke c
+                                , A.strokeWidth "0.045"
+                                ]
+                                []
+                        )
+                        (List.drop (modBy 3 h) rainbow |> List.take 5)
+                    ++ [ ellipse [ A.cx (f (cx - 0.1)), A.cy (f (cy - 0.14)), A.rx "0.08", A.ry "0.04", A.fill "rgba(255,255,255,0.7)" ] [] ]
+                )
+
+        _ ->
+            let
+                shard dx tall c =
+                    g []
+                        [ Svg.path [ A.d ("M" ++ f (cx + dx - 0.1) ++ " " ++ f base ++ " L" ++ f (cx + dx - 0.1) ++ " " ++ f (base - tall + 0.12) ++ " L" ++ f (cx + dx) ++ " " ++ f (base - tall) ++ " L" ++ f (cx + dx + 0.1) ++ " " ++ f (base - tall + 0.12) ++ " L" ++ f (cx + dx + 0.1) ++ " " ++ f base ++ " Z"), A.fill c ] []
+                        , Svg.path [ A.d ("M" ++ f (cx + dx) ++ " " ++ f (base - tall) ++ " L" ++ f (cx + dx + 0.1) ++ " " ++ f (base - tall + 0.12) ++ " L" ++ f (cx + dx + 0.1) ++ " " ++ f base ++ " L" ++ f (cx + dx) ++ " " ++ f base ++ " Z"), A.fill "rgba(255,255,255,0.35)" ] []
+                        ]
+            in
+            g []
+                [ shadow
+                , shard -0.18 0.55 (rainbowAt (h + 4))
+                , shard 0.18 0.65 (rainbowAt (h + 2))
+                , shard 0 0.95 (rainbowAt h)
+                ]
+
+
+{-| A fluffy cloud you can ride across the rainbow realm's rivers.
+-}
+cloud : Float -> Float -> World.Mover -> Svg msg
+cloud x y m =
+    let
+        puffs =
+            max 2 (round (m.len / 0.55))
+
+        puff i =
+            let
+                px =
+                    x + 0.3 + toFloat i * ((m.len - 0.6) / toFloat (puffs - 1))
+            in
+            circle [ A.cx (f px), A.cy (f (y + 0.38 - toFloat (modBy 2 i) * 0.06)), A.r "0.28", A.fill "#ffffff" ] []
+    in
+    g []
+        ([ rect [ A.x (f x), A.y (f (y + 0.4)), A.width (f m.len), A.height "0.42", A.rx "0.21", A.fill "#e6dcff" ] []
+         , rect [ A.x (f x), A.y (f (y + 0.32)), A.width (f m.len), A.height "0.42", A.rx "0.21", A.fill "#ffffff" ] []
+         ]
+            ++ List.map puff (List.range 0 (puffs - 1))
+            ++ [ rect [ A.x (f (x + 0.2)), A.y (f (y + 0.2)), A.width (f (m.len * 0.3)), A.height "0.05", A.rx "0.025", A.fill "#fff0fa" ] [] ]
+        )
 
 
 {-| Volcano country: a basalt boulder with glowing cracks, a charred
@@ -820,52 +995,120 @@ vehicle r x y m =
             , rect [ A.x (f (if right then frontX - 0.07 else frontX - 0.02)), A.y (f (y + 0.48)), A.width "0.09", A.height "0.1", A.rx "0.03", A.fill "#fff3b0" ] []
             ]
     in
+    if m.look == World.f1 then
+        raceCar right x y len
+
+    else
+        g []
+            ([ rect [ A.x (f (x + 0.08)), A.y (f (y + 0.3)), A.width (f len), A.height "0.66", A.rx "0.18", A.fill "rgba(0,0,0,0.18)" ] [] ]
+                ++ wheels
+                ++ (if m.look == World.hotDog then
+                        hotDog x y len
+
+                    else if m.look == World.burger then
+                        burger x y len
+
+                    else if m.look == World.doubleDecker then
+                        bus (r.dir > 0) x y len
+
+                    else if len > 2 then
+                        let
+                            cabX =
+                                if right then
+                                    frontX - 0.72
+
+                                else
+                                    frontX
+
+                            boxX =
+                                if right then
+                                    x
+
+                                else
+                                    x + 0.78
+                        in
+                        [ rect [ A.x (f boxX), A.y (f (y - 0.08)), A.width (f (len - 0.78)), A.height "0.84", A.rx "0.1", A.fill "#d9dde6" ] []
+                        , rect [ A.x (f boxX), A.y (f (y - 0.08)), A.width (f (len - 0.78)), A.height "0.66", A.rx "0.1", A.fill "#f4f5f8" ] []
+                        , rect [ A.x (f boxX), A.y (f (y + 0.22)), A.width (f (len - 0.78)), A.height "0.1", A.fill body ] []
+                        , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.72", A.rx "0.16", A.fill dark ] []
+                        , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.56", A.rx "0.16", A.fill body ] []
+                        , rect [ A.x (f (if right then towards 0.3 else towards 0.1)), A.y (f (y + 0.13)), A.width "0.2", A.height "0.4", A.rx "0.06", A.fill "#cfe8ff" ] []
+                        ]
+
+                    else
+                        [ rect [ A.x (f x), A.y (f (y + 0.12)), A.width (f len), A.height "0.7", A.rx "0.2", A.fill dark ] []
+                        , rect [ A.x (f x), A.y (f (y + 0.12)), A.width (f len), A.height "0.54", A.rx "0.2", A.fill body ] []
+                        , rect [ A.x (f (x + 0.3)), A.y (f (y + 0.0)), A.width (f (len - 0.6)), A.height "0.56", A.rx "0.14", A.fill dark ] []
+                        , rect [ A.x (f (x + 0.3)), A.y (f (y + 0.0)), A.width (f (len - 0.6)), A.height "0.44", A.rx "0.14", A.fill body ] []
+                        , rect [ A.x (f (if right then towards 0.48 else towards 0.3)), A.y (f (y + 0.06)), A.width "0.18", A.height "0.34", A.rx "0.05", A.fill "#cfe8ff" ] []
+                        ]
+                   )
+                ++ lights
+            )
+
+
+{-| A Formula 1 car from the side: low and long, a pointed nose, a front
+wing, a tall rear wing, a driver's helmet and fat tyres, with speed lines
+streaming off the back.
+-}
+raceCar : Bool -> Float -> Float -> Float -> Svg msg
+raceCar right x0 y len =
+    let
+        -- Draw facing right, then mirror for left-going lanes.
+        x d =
+            if right then
+                x0 + d
+
+            else
+                x0 + len - d
+
+        box d top w h attrs =
+            let
+                left =
+                    if right then
+                        x0 + d
+
+                    else
+                        x0 + len - d - w
+            in
+            rect ([ A.x (f left), A.y (f (y + top)), A.width (f w), A.height (f h) ] ++ attrs) []
+
+        pts list =
+            A.points (String.join " " (List.map (\( d, t ) -> f (x d) ++ "," ++ f (y + t)) list))
+
+        tyre d =
+            g []
+                [ Svg.circle [ A.cx (f (x d)), A.cy (f (y + 0.68)), A.r "0.21", A.fill "#1d1f27" ] []
+                , Svg.circle [ A.cx (f (x d)), A.cy (f (y + 0.68)), A.r "0.08", A.fill "#c9ced8" ] []
+                ]
+
+        streak d t w =
+            box (0 - d - w) t w 0.04 [ A.rx "0.02", A.fill "rgba(255,255,255,0.75)" ]
+    in
     g []
-        ([ rect [ A.x (f (x + 0.08)), A.y (f (y + 0.3)), A.width (f len), A.height "0.66", A.rx "0.18", A.fill "rgba(0,0,0,0.18)" ] [] ]
-            ++ wheels
-            ++ (if m.look == World.hotDog then
-                    hotDog x y len
+        [ box 0.1 0.62 (len - 0.1) 0.3 [ A.rx "0.15", A.fill "rgba(0,0,0,0.18)" ]
+        , streak 0.15 0.36 1.2
+        , streak 0.35 0.52 1.6
+        , streak 0.1 0.7 0.9
 
-                else if m.look == World.burger then
-                    burger x y len
+        -- rear wing
+        , box 0.02 0.12 0.1 0.46 [ A.fill "#2b2d36" ]
+        , box -0.02 0.06 0.34 0.12 [ A.rx "0.03", A.fill "#e8413a" ]
 
-                else if m.look == World.doubleDecker then
-                    bus (r.dir > 0) x y len
+        -- body: a long wedge to the nose
+        , Svg.polygon [ pts [ ( 0.02, 0.42 ), ( 0.5, 0.32 ), ( 1.2, 0.36 ), ( len, 0.55 ), ( len, 0.66 ), ( 0.02, 0.66 ) ], A.fill "#e8413a" ] []
+        , Svg.polygon [ pts [ ( 0.02, 0.56 ), ( len, 0.6 ), ( len, 0.66 ), ( 0.02, 0.66 ) ], A.fill "#b3261f" ] []
+        , box 0.45 0.47 1.1 0.05 [ A.fill "#ffffff" ]
 
-                else if len > 2 then
-                    let
-                        cabX =
-                            if right then
-                                frontX - 0.72
+        -- front wing
+        , box (len - 0.26) 0.6 0.34 0.08 [ A.rx "0.03", A.fill "#2b2d36" ]
 
-                            else
-                                frontX
-
-                        boxX =
-                            if right then
-                                x
-
-                            else
-                                x + 0.78
-                    in
-                    [ rect [ A.x (f boxX), A.y (f (y - 0.08)), A.width (f (len - 0.78)), A.height "0.84", A.rx "0.1", A.fill "#d9dde6" ] []
-                    , rect [ A.x (f boxX), A.y (f (y - 0.08)), A.width (f (len - 0.78)), A.height "0.66", A.rx "0.1", A.fill "#f4f5f8" ] []
-                    , rect [ A.x (f boxX), A.y (f (y + 0.22)), A.width (f (len - 0.78)), A.height "0.1", A.fill body ] []
-                    , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.72", A.rx "0.16", A.fill dark ] []
-                    , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.56", A.rx "0.16", A.fill body ] []
-                    , rect [ A.x (f (if right then towards 0.3 else towards 0.1)), A.y (f (y + 0.13)), A.width "0.2", A.height "0.4", A.rx "0.06", A.fill "#cfe8ff" ] []
-                    ]
-
-                else
-                    [ rect [ A.x (f x), A.y (f (y + 0.12)), A.width (f len), A.height "0.7", A.rx "0.2", A.fill dark ] []
-                    , rect [ A.x (f x), A.y (f (y + 0.12)), A.width (f len), A.height "0.54", A.rx "0.2", A.fill body ] []
-                    , rect [ A.x (f (x + 0.3)), A.y (f (y + 0.0)), A.width (f (len - 0.6)), A.height "0.56", A.rx "0.14", A.fill dark ] []
-                    , rect [ A.x (f (x + 0.3)), A.y (f (y + 0.0)), A.width (f (len - 0.6)), A.height "0.44", A.rx "0.14", A.fill body ] []
-                    , rect [ A.x (f (if right then towards 0.48 else towards 0.3)), A.y (f (y + 0.06)), A.width "0.18", A.height "0.34", A.rx "0.05", A.fill "#cfe8ff" ] []
-                    ]
-               )
-            ++ lights
-        )
+        -- driver
+        , Svg.circle [ A.cx (f (x 0.86)), A.cy (f (y + 0.25)), A.r "0.13", A.fill "#ffd23f" ] []
+        , box 0.86 0.2 0.13 0.07 [ A.rx "0.03", A.fill "#2b2d36" ]
+        , tyre 0.36
+        , tyre (len - 0.36)
+        ]
 
 
 {-| A hot dog on wheels: a long bun, a sausage poking out both ends, and
@@ -1003,6 +1246,9 @@ floater zone city right t x y m =
 
             else if zone == 4 then
                 raft (x + dx) y m
+
+            else if zone == 5 then
+                cloud (x + dx) y m
 
             else if city then
                 barge right (x + dx) y m

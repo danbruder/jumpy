@@ -980,7 +980,7 @@ update msg model =
                 m =
                     { model | account = Just acc.name, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = acc.skin }
             in
-            ( m, Cmd.batch [ saveName acc.name, wallet m ] )
+            ( m, Cmd.batch [ saveName acc.name, wallet m, fetchFriends m ] )
 
         GotMe (Err e) ->
             if e == "Please sign in again." then
@@ -1094,7 +1094,7 @@ update msg model =
             ( model, Cmd.none )
 
         BoardTick _ ->
-            ( model, Cmd.batch [ fetchScores, fetchDaily model.today ] )
+            ( model, Cmd.batch [ fetchScores, fetchDaily model.today, fetchFriends model ] )
 
         CancelKnock ->
             ( { model | knock = Nothing }, Cmd.none )
@@ -2099,20 +2099,8 @@ accountArea : Model -> Html Msg
 accountArea model =
     case model.account of
         Just name ->
-            let
-                incoming =
-                    List.length (List.filter (\f -> f.status == "incoming") model.friends)
-            in
             div [ class "account-row" ]
                 [ span [ class "signed-in" ] [ text "Playing as ", b [] [ text name ] ]
-                , button [ class "btn small", E.onClick (OpenPanel FriendsP) ]
-                    [ text "Friends"
-                    , if incoming > 0 then
-                        span [ class "badge" ] [ text (String.fromInt incoming) ]
-
-                      else
-                        text ""
-                    ]
                 ]
 
         Nothing ->
@@ -2226,6 +2214,19 @@ panelView panel model =
                 ]
 
         FriendsP ->
+            if model.account == Nothing then
+                sheet "Friends"
+                    [ div [ class "remember" ]
+                        [ span [ class "remember-icon", A.attribute "aria-hidden" "true" ] [ text "👥" ]
+                        , p [] [ text "Claim a name to add friends, see when they're online, and jump into their rooms." ]
+                        ]
+                    , div [ class "actions" ]
+                        [ button [ class "btn primary big", E.onClick (OpenPanel ClaimP) ] [ text "Claim your name" ]
+                        , button [ class "btn", E.onClick (OpenPanel LoginP) ] [ text "Log in" ]
+                        ]
+                    ]
+
+            else
             let
                 incoming =
                     List.filter (\f -> f.status == "incoming") model.friends
@@ -2342,6 +2343,118 @@ panelView panel model =
                 ]
 
 
+{-| Friends on the home screen: who's around, with a door into their room.
+Guests get a nudge to claim a name instead.
+-}
+friendsCard : Model -> Html Msg
+friendsCard model =
+    let
+        incoming =
+            List.length (List.filter (\f -> f.status == "incoming") model.friends)
+
+        mates =
+            model.friends
+                |> List.filter (\f -> f.status == "friend")
+                |> List.sortBy
+                    (\f ->
+                        ( if f.inRoom then
+                            0
+
+                          else if f.online then
+                            1
+
+                          else
+                            2
+                        , String.toLower f.name
+                        )
+                    )
+
+        onlineCount =
+            List.length (List.filter (\f -> f.online || f.inRoom) mates)
+
+        head extra =
+            div [ class "friends-head" ]
+                (h2 []
+                    [ text "Friends"
+                    , if incoming > 0 then
+                        span [ class "badge" ] [ text (String.fromInt incoming) ]
+
+                      else
+                        text ""
+                    ]
+                    :: extra
+                )
+    in
+    div [ class "card friends-card" ]
+        (case model.account of
+            Nothing ->
+                [ head []
+                , p [ class "muted" ] [ text "Claim a name to add friends, see when they're online, and hop into their rooms." ]
+                , div [ class "friends-cta" ]
+                    [ button [ class "btn small primary", E.onClick (OpenPanel ClaimP) ] [ text "Claim your name" ]
+                    , button [ class "link", E.onClick (OpenPanel LoginP) ] [ text "Log in" ]
+                    ]
+                ]
+
+            Just _ ->
+                [ head [ button [ class "btn small", E.onClick (OpenPanel FriendsP) ] [ text "+ Add" ] ]
+                , if incoming > 0 then
+                    button [ class "friends-incoming", E.onClick (OpenPanel FriendsP) ]
+                        [ text
+                            (String.fromInt incoming
+                                ++ (if incoming == 1 then
+                                        " friend request →"
+
+                                    else
+                                        " friend requests →"
+                                   )
+                            )
+                        ]
+
+                  else
+                    text ""
+                , if List.isEmpty mates then
+                    p [ class "muted" ] [ text "No friends yet. Tap Add and search for a name." ]
+
+                  else
+                    ul [ class "friends mini" ]
+                        (List.map
+                            (\f ->
+                                li [ class "friend" ]
+                                    [ i [ classList [ ( "status-dot", True ), ( "on", f.online || f.inRoom ) ] ] []
+                                    , span [ class "friend-name" ]
+                                        [ text f.name
+                                        , span [ class "friend-status" ]
+                                            [ text
+                                                (if f.inRoom then
+                                                    "in a party room"
+
+                                                 else if f.online then
+                                                    "online"
+
+                                                 else
+                                                    "offline"
+                                                )
+                                            ]
+                                        ]
+                                    , if f.inRoom then
+                                        button [ class "btn small primary", E.onClick (JoinFriend f.name), A.disabled (model.knock /= Nothing) ] [ text "Join" ]
+
+                                      else
+                                        text ""
+                                    ]
+                            )
+                            (List.take 6 mates)
+                        )
+                , if List.length mates > 6 then
+                    button [ class "link friends-more", E.onClick (OpenPanel FriendsP) ] [ text ("See all " ++ String.fromInt (List.length mates) ++ " · " ++ String.fromInt onlineCount ++ " online") ]
+
+                  else
+                    text ""
+                ]
+        )
+
+
 {-| The name of each part of the world, for the banner as you arrive.
 -}
 zoneName : Int -> String
@@ -2358,6 +2471,9 @@ zoneName z =
 
         4 ->
             "🌋 Volcano Valley"
+
+        5 ->
+            "🌈 Rainbow Realm"
 
         _ ->
             "🌼 Sunny Meadows"
@@ -2556,15 +2672,44 @@ shake model =
             "none"
 
 
+{-| How long ago you went in the drink, if you did.
+-}
+soakedAgo : Model -> Maybe Float
+soakedAgo model =
+    model.run
+        |> Maybe.andThen
+            (\run ->
+                case run.me.dead of
+                    Just ( how, at ) ->
+                        if how == "splash" || how == "swept" then
+                            Just (clock model run - at)
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+            )
+
+
 smooshedSign : Model -> Html msg
 smooshedSign model =
-    case smooshedAgo model of
-        Just age ->
+    let
+        sign =
+            case smooshedAgo model of
+                Just age ->
+                    Just ( age, False )
+
+                Nothing ->
+                    soakedAgo model |> Maybe.map (\age -> ( age, True ))
+    in
+    case sign of
+        Just ( age, wet ) ->
             if age < 2.4 then
-                div [ classList [ ( "smooshed", True ), ( "leaving", age > 1.9 ) ] ]
+                div [ classList [ ( "smooshed", True ), ( "wet", wet ), ( "leaving", age > 1.9 ) ] ]
                     [ div [ class "smooshed-inner" ]
-                        [ span [ class "small" ] [ text "You got" ]
-                        , span [ class "big" ] (List.indexedMap (\i c -> span [ A.style "--i" (String.fromInt i) ] [ text (String.fromChar c) ]) (String.toList "SMOOSHED!"))
+                        [ span [ class "small" ] [ text (if wet then "You've been" else "You got") ]
+                        , span [ class "big" ] (List.indexedMap (\i c -> span [ A.style "--i" (String.fromInt i) ] [ text (String.fromChar c) ]) (String.toList (if wet then "RAMUNDOED!" else "SMOOSHED!")))
                         ]
                     ]
 
@@ -2653,7 +2798,12 @@ nameForm model cta =
 home : Model -> Html Msg
 home model =
     div [ class "overlay home" ]
-        [ div [ class "top-bar" ] [ muteButton model, button [ class "chip-btn", E.onClick OpenShop ] [ coinChip model.coins, span [ class "chip-label" ] [ text "Hoppers" ] ] ]
+        [ div [ class "top-bar" ]
+            [ muteButton model
+            , div [ class "top-right" ]
+                [ button [ class "chip-btn", E.onClick OpenShop ] [ coinChip model.coins, span [ class "chip-label" ] [ text "Hoppers" ] ]
+                ]
+            ]
         , div [ class "home-main" ]
             [ div [ class "card hero" ]
                 [ button [ class "hero-pip", E.onClick OpenShop, A.attribute "aria-label" "Choose your hopper" ] [ Draw.skinPreview model.skin 0 ]
@@ -2716,6 +2866,7 @@ home model =
                         ]
                     , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
                     ]
+                , friendsCard model
                 , installHint model
                 , div [ class "card board" ]
                     [ div [ class "tabs" ]
@@ -2875,7 +3026,7 @@ soloHud model =
 
                 -- Let the smooshed sign have the stage first.
                 cardAfter =
-                    case smooshedAgo model of
+                    case smooshedAgo model |> orElse (soakedAgo model) of
                         Just age ->
                             age > 1.1
 
@@ -3444,3 +3595,13 @@ subscriptions model =
         , liveCount LiveCount
         , installReady InstallReady
         ]
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse other first =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            other

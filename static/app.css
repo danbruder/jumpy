@@ -437,6 +437,8 @@ input {
   transform: rotate(-4deg);
   animation: slam 0.55s var(--spring) both, wobble 1.2s ease-in-out 0.55s infinite;
 }
+.smooshed.wet .smooshed-inner { background: #4aa8ff; box-shadow: 0 8px 0 #2f7fd6, 0 24px 60px rgba(43, 36, 51, 0.35); }
+.smooshed.wet .big { text-shadow: 0 5px 0 #2f7fd6; font-size: clamp(40px, 11.5vw, 96px); }
 .smooshed.leaving .smooshed-inner { animation: leave 0.5s ease-in both; }
 .smooshed .small { font-family: var(--display); font-weight: 800; color: #fff; font-size: clamp(20px, 5vw, 30px); line-height: 1; }
 .smooshed .big { font-family: var(--display); font-weight: 800; font-size: clamp(48px, 14vw, 104px); line-height: 0.95; color: #fff; text-shadow: 0 5px 0 #c9473a; letter-spacing: 1px; }
@@ -597,3 +599,18 @@ input {
 .suggest li:hover { background: var(--paper-2); }
 .suggest-note { font-size: 12px; font-weight: 800; color: var(--muted); padding-right: 8px; }
 .suggest-none { margin: 8px 0 0; font-size: 13px; }
+
+.top-right { display: flex; gap: 8px; }
+.chip-icon { font-size: 16px; line-height: 1; }
+.zone-banner.z5 { background: linear-gradient(100deg, #ffe0ef, #fff6cf, #dcf7e0, #dcefff, #eee2ff); }
+.zone-banner.z5 .zone-big { color: #9a5cf0; }
+
+/* ------------------------------------------------------- friends card */
+.card.friends-card { text-align: left; animation-delay: 0.05s; }
+.friends-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.friends-head h2 { font-size: 20px; margin: 0; display: inline-flex; align-items: center; gap: 8px; }
+.friends-card .muted { margin: 8px 0 0; }
+.friends-cta { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.friends-incoming { all: unset; cursor: pointer; display: block; margin-top: 10px; padding: 8px 12px; border-radius: 12px; background: #fff4d6; color: #8a5a00; font-weight: 700; font-size: 14px; }
+.friends.mini { margin-top: 8px; }
+.friends-more { margin-top: 8px; font-size: 14px; }

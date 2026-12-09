@@ -19,6 +19,8 @@ module World exposing
     , burger
     , doubleDecker
     , hotDog
+    , f1
+    , raceLane
     , zone
     , city
     , submerged
@@ -59,6 +61,18 @@ burger =
 doubleDecker : Int
 doubleDecker =
     8
+
+
+{-| A Formula 1 car: one to a lane, rare and very fast.
+-}
+f1 : Int
+f1 =
+    9
+
+
+raceLane : Row -> Bool
+raceLane r =
+    r.kind == Road && List.any (\m -> m.look == f1) r.movers
 
 
 type Kind
@@ -321,7 +335,12 @@ build seed y kind g prev =
                     else
                         pick (r (30 + i)) 0 5
             in
-            { base | speed = speed, movers = spread (r 17) n len (cycleFor len) look (\i -> r (40 + i)) }
+            if y >= 8 && r 19 < 0.07 then
+                -- A race lane: empty, until a race car screams through.
+                { base | speed = 13 + d * 3, movers = [ { at = r 17 * f1Cycle, len = 1.9, look = f1, sinks = False } ] }
+
+            else
+                { base | speed = speed, movers = spread (r 17) n len (cycleFor len) look (\i -> r (40 + i)) }
 
         River ->
             let
@@ -389,8 +408,8 @@ withCoins chance where_ r =
 
 
 {-| Which part of the world row y is in. Every 50 rows the look moves
-on: meadow (0), snow (1), desert (2), volcano (4), night (3), then round
-again.
+on: meadow (0), snow (1), desert (2), volcano (4), rainbow (5), night
+(3), then round again.
 -}
 zone : Int -> Int
 zone y =
@@ -398,11 +417,14 @@ zone y =
         0
 
     else
-        case modBy 5 (y // 50) of
+        case modBy 6 (y // 50) of
             3 ->
                 4
 
             4 ->
+                5
+
+            5 ->
                 3
 
             n ->
@@ -434,6 +456,13 @@ submerged t m =
 sinkingSoon : Float -> Mover -> Bool
 sinkingSoon t m =
     m.sinks && sinkPhase t m > 3.4 && sinkPhase t m <= 4.4
+
+
+{-| A race car laps a long way off screen, so it only shows up now and then.
+-}
+f1Cycle : Float
+f1Cycle =
+    150
 
 
 cycleFor : Float -> Float
@@ -505,6 +534,9 @@ moverX r t m =
         cycle =
             if r.kind == River then
                 20
+
+            else if m.look == f1 then
+                f1Cycle
 
             else
                 cycleFor m.len
