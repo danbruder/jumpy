@@ -248,7 +248,7 @@ type alias Friend =
 
 
 type alias Account =
-    { name : String, coins : Int, owned : List String, skin : String, zones : Maybe (List Int) }
+    { name : String, coins : Int, owned : List String, skin : String, zones : Maybe (List Int), admin : Bool }
 
 
 type alias Model =
@@ -293,6 +293,7 @@ type alias Model =
     , live : Maybe ( Int, Int )
     , token : String
     , account : Maybe String
+    , admin : Bool
     , panel : Maybe Panel
     , form : Form
     , friends : List Friend
@@ -448,6 +449,7 @@ init flags url key =
             , banner = Nothing
             , live = Nothing
             , token = flags.token
+            , admin = False
             , account =
                 if flags.token /= "" && flags.account /= "" then
                     Just flags.account
@@ -1050,6 +1052,7 @@ update msg model =
                     { model
                         | token = r.token
                         , account = Just acc.name
+                        , admin = acc.admin
                         , name = acc.name
                         , draft = acc.name
                         , coins =
@@ -1086,7 +1089,7 @@ update msg model =
         GotMe (Ok acc) ->
             let
                 m =
-                    { model | account = Just acc.name, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = acc.skin }
+                    { model | account = Just acc.name, admin = acc.admin, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = acc.skin }
 
 
                 ( m2, zonesCmd ) =
@@ -1096,13 +1099,13 @@ update msg model =
 
         GotMe (Err e) ->
             if e == "Please sign in again." then
-                ( { model | token = "", account = Nothing }, saveAccount { token = "", name = "" } )
+                ( { model | token = "", account = Nothing, admin = False }, saveAccount { token = "", name = "" } )
 
             else
                 ( model, Cmd.none )
 
         LogOut ->
-            ( { model | token = "", account = Nothing, friends = [], panel = Nothing }
+            ( { model | token = "", account = Nothing, admin = False, friends = [], panel = Nothing }
             , Cmd.batch
                 [ saveAccount { token = "", name = "" }
                 , rpc "logout" [ ( "token", JE.string model.token ) ] (\_ -> NoOp) (D.succeed ())
@@ -1767,12 +1770,13 @@ friendDecoder =
 
 accountDecoder : D.Decoder Account
 accountDecoder =
-    D.map5 Account
+    D.map6 Account
         (D.field "name" D.string)
         (D.field "coins" D.int)
         (D.field "owned" (D.list D.string))
         (D.field "skin" D.string)
         (D.oneOf [ D.field "zones" (D.nullable (D.list D.int)), D.succeed Nothing ])
+        (D.oneOf [ D.field "admin" D.bool, D.succeed False ])
 
 
 {-| Signed in: the account's world picks win if it has any; otherwise this
@@ -2273,6 +2277,7 @@ accountArea model =
         Just name ->
             div [ class "account-row" ]
                 [ span [ class "signed-in" ] [ text "Playing as ", b [] [ text name ] ]
+                , button [ class "link", E.onClick LogOut ] [ text "Log out" ]
                 ]
 
         Nothing ->
@@ -3094,7 +3099,13 @@ home model =
         [ div [ class "top-bar" ]
             [ muteButton model
             , div [ class "top-right" ]
-                [ button [ class "chip-btn", E.onClick OpenShop ] [ coinChip model.coins, span [ class "chip-label" ] [ text "Jumpbux" ] ]
+                [ if model.admin then
+                    -- A target keeps Elm from routing it: /admin is its own page.
+                    a [ class "chip-btn admin-link", A.href "/admin", A.target "_self" ] [ text "🛠 Admin" ]
+
+                  else
+                    text ""
+                , button [ class "chip-btn", E.onClick OpenShop ] [ coinChip model.coins, span [ class "chip-label" ] [ text "Jumpbux" ] ]
                 ]
             ]
         , div [ class "home-main" ]

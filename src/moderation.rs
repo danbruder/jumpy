@@ -177,6 +177,16 @@ impl Moderation {
     }
 }
 
+/// Delete a claimed name for good: the account, its sign-ins, friends
+/// and scores. The name can be claimed again afterwards. Returns whether
+/// there was one.
+pub fn delete_account(conn: &Connection, key: &str) -> Result<bool> {
+    conn.execute("DELETE FROM scores WHERE account = ?1", [key])?;
+    conn.execute("DELETE FROM sessions WHERE key = ?1", [key])?;
+    conn.execute("DELETE FROM friends WHERE a = ?1 OR b = ?1", [key])?;
+    Ok(conn.execute("DELETE FROM accounts WHERE key = ?1", [key])? > 0)
+}
+
 /// How someone first came, as their page remembers it: a room link or
 /// not, the site that sent them, the room and who was in it. Cleaned and
 /// kept small.

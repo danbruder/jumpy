@@ -928,6 +928,28 @@ mod tests {
         send(&app, rpc_req("adminBan", json!({"token": admin, "name": "troll", "ban": 0}))).await;
         let (s, _) = send(&app, rpc_req("login", json!({"name": "troll", "password": "hopper123"}))).await;
         assert_eq!(s, StatusCode::OK);
+
+        // Only the admin's own account says so (for the home page link).
+        let (_, v) = send(&app, rpc_req("me", json!({"token": admin}))).await;
+        assert_eq!(v["account"]["admin"], true);
+        let (_, v) = send(&app, rpc_req("me", json!({"token": ann}))).await;
+        assert_eq!(v["account"]["admin"], false);
+
+        // Deleting a name takes everything with it, and frees the name.
+        let (s, _) = send(&app, rpc_req("adminDelete", json!({"token": ann, "name": "troll"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "not for players");
+        let (s, _) = send(&app, rpc_req("adminDelete", json!({"token": admin, "name": "cargo shorts"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "not yourself");
+        let (s, _) = send(&app, rpc_req("adminDelete", json!({"token": admin, "name": "Troll"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = send(&app, rpc_req("login", json!({"name": "troll", "password": "hopper123"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (_, v) = send(&app, rpc_req("friends", json!({"token": ann}))).await;
+        assert!(v["friends"].as_array().unwrap().is_empty());
+        let (_, v) = send(&app, rpc_req("cleanName", json!({"name": "troll"}))).await;
+        assert_eq!(v["claimed"], false);
+        let (_, v) = send(&app, rpc_req("adminOverview", json!({"token": admin}))).await;
+        assert_eq!(v["signups"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]

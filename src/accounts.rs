@@ -38,7 +38,7 @@ pub struct Account {
 
 impl Account {
     pub fn json(&self) -> Value {
-        json!({"name": self.name, "coins": self.coins, "owned": self.owned, "skin": self.skin, "zones": self.zones})
+        json!({"name": self.name, "coins": self.coins, "owned": self.owned, "skin": self.skin, "zones": self.zones, "admin": crate::moderation::is_admin(&self.key)})
     }
 }
 

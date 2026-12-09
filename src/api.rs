@@ -371,6 +371,22 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             app.presence.pulse.bump();
             Ok(json!({}))
         }
+        "adminDelete" => {
+            let me = admin(app, body)?;
+            let key = accounts::key_of(body["name"].as_str().unwrap_or(""));
+            if key == me.key {
+                return Err(oops("That's you!"));
+            }
+            if !moderation::delete_account(&app.db.write(), &key)? {
+                return Err(oops("Nobody has that name."));
+            }
+            app.moderation.reload(&app.db.read())?;
+            app.hub.kick(&key);
+            app.solos.end(&key);
+            app.scores.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            app.presence.pulse.bump();
+            Ok(json!({}))
+        }
         "adminBanNet" => {
             admin(app, body)?;
             let net = body["net"].as_str().unwrap_or("");

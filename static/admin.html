@@ -24,6 +24,20 @@
     .banned { opacity: .55; }
     #msg { padding: 10px 12px; border: 1px solid var(--warn); border-radius: 8px; display: none; margin: 12px 0; }
     .scroll { overflow-x: auto; }
+    button.danger { color: var(--bad); }
+    td .row { gap: 6px; }
+    /* Phones: every table row becomes a card, each cell labelled. */
+    @media (max-width: 720px) {
+      body { padding: 12px; font-size: 15px; }
+      table, tbody, tr, td { display: block; width: auto; }
+      tr.head { display: none; }
+      tr { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; }
+      td { border: 0; padding: 3px 0; display: flex; gap: 10px; }
+      td[data-label]::before { content: attr(data-label); flex: 0 0 96px; color: var(--dim); font-size: 12px; padding-top: 2px; }
+      td > * { min-width: 0; }
+      select, button { padding: 6px 10px; }
+      h2 { margin-top: 22px; }
+    }
   </style>
 </head>
 <body>
@@ -99,12 +113,19 @@
       }
       function banName(name, level) {
         if (level && !confirm((level === 2 ? "Hard" : "Shadow") + " ban " + name + "?")) return refresh();
-        rpc("adminBan", { name: name, ban: level }).then(refresh, function (e) { say(e.message); });
+        rpc("adminBan", { name: name, ban: level }).then(function () { say(""); refresh(); }, function (e) { say(e.message); });
       }
       function banNet(net, level) {
         var note = "";
         if (level) { note = prompt("Shadow/hard ban network " + net + "? Add a note (optional):", ""); if (note === null) return refresh(); }
-        rpc("adminBanNet", { net: net, ban: level, note: note }).then(refresh, function (e) { say(e.message); });
+        rpc("adminBanNet", { net: net, ban: level, note: note }).then(function () { say(""); refresh(); }, function (e) { say(e.message); });
+      }
+      function head(names) { return el("tr", { class: "head" }, names.map(function (h) { return el("th", { text: h }); })); }
+      function del(name) {
+        var typed = prompt("Delete " + name + " for good? Their scores, friends and Jumpbux go too, and the name can be claimed again.\n\nType the name to confirm:", "");
+        if (typed === null) return;
+        if (typed.trim().toLowerCase() !== name.toLowerCase()) { say("That didn't match, so nothing was deleted."); return; }
+        rpc("adminDelete", { name: name }).then(function () { say(name + " was deleted."); refresh(); }, function (e) { say(e.message); });
       }
       function netBanLevel(net) { var b = (data.netBans || []).filter(function (x) { return x.net === net; })[0]; return b ? b.ban : 0; }
 
@@ -130,12 +151,12 @@
           el("span", { class: "pill", text: d.rooms.length + " rooms" }),
         ]), el("div", { class: "row", style: "margin-top:6px" }, d.online.map(function (n) { return el("span", { class: "pill", text: n }); }))]);
 
-        var rooms = [el("tr", {}, ["Room", "Mode", "Who's in it"].map(function (h) { return el("th", { text: h }); }))];
+        var rooms = [head(["Room", "Mode", "Who's in it"])];
         d.rooms.forEach(function (r) {
           rooms.push(el("tr", {}, [
-            el("td", {}, [el("code", { text: r.id })]),
-            el("td", { text: r.mode + " · " + r.phase }),
-            el("td", {}, r.seats.map(function (s) {
+            el("td", { "data-label": "Room" }, [el("code", { text: r.id })]),
+            el("td", { "data-label": "Mode", text: r.mode + " · " + r.phase }),
+            el("td", { "data-label": "Who", style: "flex-direction:column" }, r.seats.map(function (s) {
               return el("div", { class: "row" }, [
                 el("b", { text: s.name }),
                 el("span", { class: "dim", text: (s.claimed ? "claimed" : "guest") + (s.online ? "" : " · gone") }),
@@ -153,31 +174,34 @@
         fill("watching", d.watching.length ? d.watching.map(function (w) { return el("div", {}, [el("b", { text: w.watcher }), " is watching ", el("b", { text: w.player })]); })
           : [el("span", { class: "dim", text: "Nobody is watching anyone." })]);
 
-        var su = [el("tr", {}, ["Name", "Joined", "From", "How they came", "Network", "Last seen", "Friends", "Best", "Ban"].map(function (h) { return el("th", { text: h }); }))];
+        var su = [head(["Name", "Joined", "From", "How they came", "Network", "Last seen", "Friends", "Best", "Ban"])];
         d.signups.forEach(function (a) {
           var arr = a.arrival || {};
           var how = !a.arrival ? "not yet seen" : arr.kind === "room" ? "room link" + (arr.room ? " " + arr.room : "") + (arr.with && arr.with.length ? " with " + arr.with.join(", ") : "")
             : arr.kind === "watch" ? "watch link" : arr.kind === "before" ? "played before tracking" : "direct";
           if (arr.from) how += " · via " + arr.from;
           su.push(el("tr", { class: a.ban ? "banned" : "" }, [
-            el("td", {}, [el("b", { text: a.name })]),
-            el("td", { title: a.created, text: ago(a.created) }),
-            el("td", { text: flag(a.country) + (a.seenCountry && a.seenCountry !== a.country ? " → " + flag(a.seenCountry) : "") }),
-            el("td", { text: how }),
-            el("td", {}, [netCell(a.net), a.seenNet && a.seenNet !== a.net ? el("div", {}, ["now ", netCell(a.seenNet)]) : null]),
-            el("td", { title: a.seen || "", text: ago(a.seen) }),
-            el("td", { text: String(a.friends) }),
-            el("td", { text: a.best == null ? "–" : String(a.best) }),
-            el("td", {}, [banSelect(a.ban, function (l) { banName(a.name, l); }),
-              a.net ? el("button", { text: "Network…", title: "Ban everyone on " + a.net, onclick: function () { banNet(a.net, netBanLevel(a.net) ? 0 : 1); } }) : null]),
+            el("td", { "data-label": "Name" }, [el("b", { text: a.name })]),
+            el("td", { "data-label": "Joined", title: a.created, text: ago(a.created) }),
+            el("td", { "data-label": "From", text: flag(a.country) + (a.seenCountry && a.seenCountry !== a.country ? " → " + flag(a.seenCountry) : "") }),
+            el("td", { "data-label": "How they came", text: how }),
+            el("td", { "data-label": "Network" }, [netCell(a.net), a.seenNet && a.seenNet !== a.net ? el("div", {}, ["now ", netCell(a.seenNet)]) : null]),
+            el("td", { "data-label": "Last seen", title: a.seen || "", text: ago(a.seen) }),
+            el("td", { "data-label": "Friends", text: String(a.friends) }),
+            el("td", { "data-label": "Best", text: a.best == null ? "–" : String(a.best) }),
+            el("td", { "data-label": "Ban" }, [el("div", { class: "row" }, [banSelect(a.ban, function (l) { banName(a.name, l); }),
+              a.net ? el("button", { text: "Network…", title: "Ban everyone on " + a.net, onclick: function () { banNet(a.net, netBanLevel(a.net) ? 0 : 1); } }) : null,
+              el("button", { class: "danger", text: "Delete…", onclick: function () { del(a.name); } })])]),
           ]));
         });
         fill("signups", su);
 
-        var rq = [el("tr", {}, ["From", "To", "", "When"].map(function (h) { return el("th", { text: h }); }))];
+        var rq = [head(["From", "To", "", "When"])];
         d.requests.forEach(function (f) {
-          rq.push(el("tr", {}, [el("td", { text: f.from }), el("td", { text: f.to }), el("td", { class: "dim", text: f.accepted ? "friends" : "pending" }), el("td", { title: f.at, text: ago(f.at) })]));
+          rq.push(el("tr", {}, [el("td", { "data-label": "From", text: f.from }), el("td", { "data-label": "To", text: f.to }),
+            el("td", { "data-label": "Status", class: "dim", text: f.accepted ? "friends" : "pending" }), el("td", { "data-label": "When", title: f.at, text: ago(f.at) })]));
         });
+        if (!d.requests.length) rq.push(el("tr", {}, [el("td", { class: "dim", colspan: "4", text: "No friend requests yet." })]));
         fill("requests", rq);
 
         var bans = [];
@@ -192,7 +216,7 @@
 
       function refresh() {
         if (busy) return;
-        rpc("adminOverview").then(function (v) { data = v; say(""); render(); }, function () {
+        rpc("adminOverview").then(function (v) { data = v; render(); }, function () {
           document.getElementById("stamp").textContent = "";
           say("This page is only for Jump!'s admin. Sign in with your name on the home page, then come back.");
         });
