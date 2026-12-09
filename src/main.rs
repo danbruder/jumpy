@@ -382,7 +382,7 @@ mod tests {
         // Guests' runs don't make the board; claimed names do.
         let (s, _) = send(&app, rpc_req("submitScore", json!({"score": 31}))).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
-        let (s, v) = send(&app, rpc_req("claim", json!({"name": "Pip", "password": "hopper123", "coins": 12, "owned": ["frog", "unicorn"], "skin": "frog"}))).await;
+        let (s, v) = send(&app, rpc_req("claim", json!({"name": "Pip", "password": "hopper123", "coins": 12, "owned": ["frog", "yeti"], "skin": "frog"}))).await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["account"]["coins"], 12);
         assert_eq!(v["account"]["owned"], json!(["frog"]));
