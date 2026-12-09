@@ -636,6 +636,12 @@ water t r =
                     rect [ A.x (f x), A.y (f (y + 0.3 + toFloat (modBy 3 (i + r.look)) * 0.18)), A.width "0.55", A.height "0.05", A.rx "0.025", A.fill (palette (r.zone)).streak, A.opacity "0.8" ] []
                 )
                 (List.range 0 7)
+                ++ (if r.zone == 4 then
+                        List.map (lavaBubble t r y) (List.range 0 3)
+
+                    else
+                        []
+                   )
                 ++ (if r.zone == 6 then
                         List.map (koi t r y) (List.range 0 2)
 
@@ -1008,7 +1014,11 @@ tree zone x y h =
             cactus x y h
 
         4 ->
-            rock x y h
+            if modBy 3 (h // 7) == 0 then
+                volcanoProp x y h
+
+            else
+                rock x y h
 
         5 ->
             whimsy x y h
@@ -1637,6 +1647,124 @@ waterTaxi right x y m =
         ]
 
 
+{-| A little stegosaurus plodding across a volcano road.
+-}
+dinoCar : Bool -> Float -> Float -> Float -> Float -> List (Svg msg)
+dinoCar right t x y len =
+    let
+        dir =
+            if right then
+                1
+
+            else
+                -1
+
+        cx =
+            x + len / 2
+
+        step =
+            sin (t * 10 + x * 3) * 0.05
+
+        plate i =
+            let
+                px =
+                    cx - dir * 0.3 + dir * toFloat i * 0.2
+            in
+            Svg.polygon [ A.points (f (px - 0.09) ++ "," ++ f (y + 0.24) ++ " " ++ f (px + 0.09) ++ "," ++ f (y + 0.24) ++ " " ++ f px ++ "," ++ f (y + 0.0 - (if i == 1 || i == 2 then 0.06 else 0))), A.fill "#f28c38" ] []
+
+        leg lx d =
+            rect [ A.x (f (lx - 0.06)), A.y (f (y + 0.5 + d)), A.width "0.12", A.height "0.26", A.rx "0.05", A.fill "#4f9a48" ] []
+
+        headX =
+            cx + dir * 0.52
+    in
+    List.map plate [ 0, 1, 2, 3 ]
+        ++ [ leg (cx - 0.25) step
+           , leg (cx + 0.2) -step
+           , Svg.path [ A.d ("M" ++ f (cx - dir * 0.4) ++ " " ++ f (y + 0.4) ++ " q" ++ f (-dir * 0.3) ++ " 0.05 " ++ f (-dir * 0.42) ++ " 0.24"), A.stroke "#5fb356", A.strokeWidth "0.14", A.fill "none", A.strokeLinecap "round" ] []
+           , ellipse [ A.cx (f cx), A.cy (f (y + 0.42)), A.rx "0.46", A.ry "0.26", A.fill "#4f9a48" ] []
+           , ellipse [ A.cx (f cx), A.cy (f (y + 0.38)), A.rx "0.44", A.ry "0.22", A.fill "#6cc35f" ] []
+           , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.3", A.ry "0.08", A.fill "#c9eab0" ] []
+           , leg (cx - 0.12) -step
+           , leg (cx + 0.32) step
+           , ellipse [ A.cx (f headX), A.cy (f (y + 0.34)), A.rx "0.18", A.ry "0.14", A.fill "#6cc35f" ] []
+           , circle [ A.cx (f (headX + dir * 0.06)), A.cy (f (y + 0.3)), A.r "0.035", A.fill "#2b2433" ] []
+           , Svg.path [ A.d ("M" ++ f (headX + dir * 0.02) ++ " " ++ f (y + 0.4) ++ " q" ++ f (dir * 0.06) ++ " 0.04 " ++ f (dir * 0.12) ++ " 0"), A.stroke "#2b2433", A.strokeWidth "0.02", A.fill "none", A.strokeLinecap "round" ] []
+           ]
+
+
+{-| More of the volcano's ground: obsidian shards and bubbling lava vents.
+-}
+volcanoProp : Float -> Float -> Int -> Svg msg
+volcanoProp x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+    in
+    if modBy 2 (h // 5) == 0 then
+        -- A cluster of glossy obsidian shards.
+        g []
+            [ ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.8)), A.rx "0.38", A.ry "0.12", A.fill "rgba(20,10,10,0.3)" ] []
+            , Svg.polygon [ A.points (f (cx - 0.3) ++ "," ++ f base ++ " " ++ f (cx - 0.18) ++ "," ++ f (base - 0.5) ++ " " ++ f (cx - 0.06) ++ "," ++ f base), A.fill "#2a2235" ] []
+            , Svg.polygon [ A.points (f (cx - 0.12) ++ "," ++ f base ++ " " ++ f (cx + 0.02) ++ "," ++ f (base - 0.78) ++ " " ++ f (cx + 0.16) ++ "," ++ f base), A.fill "#3b2f4f" ] []
+            , Svg.polygon [ A.points (f (cx + 0.08) ++ "," ++ f base ++ " " ++ f (cx + 0.22) ++ "," ++ f (base - 0.42) ++ " " ++ f (cx + 0.32) ++ "," ++ f base), A.fill "#2a2235" ] []
+            , Svg.polygon [ A.points (f (cx - 0.02) ++ "," ++ f (base - 0.6) ++ " " ++ f (cx + 0.02) ++ "," ++ f (base - 0.78) ++ " " ++ f (cx + 0.05) ++ "," ++ f (base - 0.5)), A.fill "rgba(200,170,255,0.45)" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (base - 0.02)), A.rx "0.36", A.ry "0.06", A.fill "rgba(255,120,40,0.35)" ] []
+            ]
+
+    else
+        -- A vent of bubbling lava, ringed with dark rock.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (base - 0.16)), A.rx "0.46", A.ry "0.26", A.fill "rgba(255,140,50,0.22)" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (base - 0.16)), A.rx "0.38", A.ry "0.2", A.fill "#2d2424" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (base - 0.18)), A.rx "0.28", A.ry "0.13", A.fill "#ff6b2c" ] []
+            , ellipse [ A.cx (f (cx - 0.04)), A.cy (f (base - 0.2)), A.rx "0.16", A.ry "0.07", A.fill "#ffc94d" ] []
+            , circle [ A.cx (f (cx + 0.12)), A.cy (f (base - 0.24)), A.r "0.04", A.fill "#ffe08a" ] []
+            , circle [ A.cx (f (cx - 0.02)), A.cy (f (base - 0.5)), A.r "0.08", A.fill "rgba(140,120,120,0.45)" ] []
+            , circle [ A.cx (f (cx + 0.08)), A.cy (f (base - 0.68)), A.r "0.06", A.fill "rgba(140,120,120,0.3)" ] []
+            ]
+
+
+{-| A bubble swelling and popping on a lava river.
+-}
+lavaBubble : Float -> Row -> Float -> Int -> Svg msg
+lavaBubble t r y i =
+    let
+        h =
+            World.hash (r.look + 77) i
+
+        period =
+            1.6 + toFloat (modBy 10 h) / 10
+
+        phase =
+            (t + toFloat (modBy 100 h) / 37) / period
+
+        k =
+            phase - toFloat (floor phase)
+
+        slot =
+            floor phase
+
+        x =
+            toFloat (modBy 13 (World.hash h slot)) - 1 + 0.5
+
+        by =
+            y + 0.3 + toFloat (modBy 5 (World.hash (h + 1) slot)) * 0.1
+    in
+    if k < 0.8 then
+        circle [ A.cx (f x), A.cy (f by), A.r (f (0.04 + k * 0.12)), A.fill "#ffc94d", A.stroke "#ff8a2b", A.strokeWidth "0.025" ] []
+
+    else
+        g [ A.opacity (f ((1 - k) * 5)) ]
+            [ circle [ A.cx (f x), A.cy (f by), A.r "0.2", A.fill "none", A.stroke "#ffe08a", A.strokeWidth "0.03" ] []
+            , circle [ A.cx (f (x - 0.12)), A.cy (f (by - 0.14)), A.r "0.03", A.fill "#ffc94d" ] []
+            , circle [ A.cx (f (x + 0.14)), A.cy (f (by - 0.1)), A.r "0.025", A.fill "#ffc94d" ] []
+            ]
+
+
 {-| The North Pole's scenery: decorated fir trees, candy canes, stacks of
 presents and the odd snowman.
 -}
@@ -2147,7 +2275,7 @@ zoneCarColors zone city =
 -}
 wheelless : Int -> Bool
 wheelless look =
-    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab ]
+    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino ]
 
 
 {-| Specials without headlights.
@@ -2827,6 +2955,9 @@ vehicle r x y m =
 
                     else if m.look == World.tanker then
                         tanker right x y len
+
+                    else if m.look == World.dino then
+                        dinoCar right (x * 0.3) x y len
 
                     else if m.look == World.schoolBus then
                         schoolBus right x y len

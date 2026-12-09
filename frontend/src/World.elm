@@ -51,6 +51,7 @@ module World exposing
     , schoolBus
     , scooter
     , waterTaxi
+    , dino
     , submerged
     , sinkingSoon
     )
@@ -215,6 +216,11 @@ tanker =
 schoolBus : Int
 schoolBus =
     33
+
+
+dino : Int
+dino =
+    35
 
 
 scooter : Int
@@ -616,7 +622,7 @@ build seed y kind g prev =
                                 Just buggy
 
                             4 ->
-                                Just boulder
+                                Just (if r (85 + i) < 0.5 then dino else boulder)
 
                             8 ->
                                 Just pumpkin
@@ -718,7 +724,7 @@ build seed y kind g prev =
                         , movers =
                             spread (r 17) 3 len 20 (always (if city y && r 22 < 0.35 then waterTaxi else 0)) (\i -> r (40 + i))
                                 -- Deeper in, some logs bob under now and then.
-                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < 0.2 })
+                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < (if zone seed y == 4 then 0.4 else 0.2) })
                     }
 
         Rail ->
@@ -741,9 +747,10 @@ withCoins chance where_ r =
 
 
 {-| Which part of the world row y is in. Each zone is its own place for 30
-rows, in this order: meadow (0), beach (9), city (10), desert (2), snow
-(1), night (3), sakura (6), North Pole (7), then round again. The seed is
-kept for the signature; every run shares the same layout of zones.
+rows, in this order: meadow (0), beach (9), city (10), desert (2), volcano
+(4), snow (1), night (3), sakura (6), North Pole (7), Rainbow Realm (5),
+then round again. The seed is kept for the signature; every run shares the
+same layout of zones.
 -}
 zone : Int -> Int -> Int
 zone _ y =
@@ -751,7 +758,7 @@ zone _ y =
         0
 
     else
-        zoneOrder (modBy 8 (y // zoneLength))
+        zoneOrder (modBy 10 (y // zoneLength))
 
 
 {-| Rows in a zone.
@@ -797,16 +804,22 @@ zoneOrder k =
             2
 
         4 ->
-            1
+            4
 
         5 ->
-            3
+            1
 
         6 ->
+            3
+
+        7 ->
             6
 
-        _ ->
+        8 ->
             7
+
+        _ ->
+            5
 
 
 {-| Whether row y is in the city zone.
