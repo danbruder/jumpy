@@ -20,7 +20,7 @@ Backend (`src/`):
   `CLIENT_IP_HEADER=cf-connecting-ip`.
 - `moderation.rs`: shadow/hard bans (names and networks), salted IP
   tags and countries (DB-IP file baked into the image; never raw IPs),
-  how players arrived. `/admin` (static/admin.html) uses the admin RPCs;
+  how players arrived. `/admin` (frontend `Admin.elm`) uses the admin RPCs;
   admins are `ADMIN_NAMES` (default "cargo shorts").
 - `scores.rs`: the leaderboard (SQLite). `db.rs` + `src/migrations/`.
 
@@ -28,7 +28,8 @@ Frontend (`frontend/src/`):
 - `World.elm`: seeded rows, mover/train positions at time t, collisions.
   Must stay deterministic: every page builds the same world from a seed.
 - `Draw.elm`: all the SVG (rows, trees, cars, logs, trains, hoppers, fog).
-- `Main.elm`: routes (home, `/play`, `/r/{id}`), the run (hops, logs, fog,
+- `Admin.elm`: the admin page (`/admin`), its own model/update/view.
+- `Main.elm`: routes (home, `/play`, `/r/{id}`, `/admin`), the run (hops, logs, fog,
   death), party snapshots and clock offset, HUD and cards.
 - `static/index.html`: ports (socket, swipes, sounds, score queue, version
   polling); `static/sw.js` keeps the app offline; `static/app.css` is the

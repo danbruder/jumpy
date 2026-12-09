@@ -568,7 +568,6 @@ mod files {
     pub fn get(name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
         let bytes: &'static [u8] = match name {
             "index.html" => include_bytes!("../static/index.html"),
-            "admin.html" => include_bytes!("../static/admin.html"),
             "app.css" => include_bytes!("../static/app.css"),
             "icon.svg" => include_bytes!("../static/icon.svg"),
             "icon-180.png" => include_bytes!("../static/icon-180.png"),
@@ -601,7 +600,7 @@ mod files {
         let root = env!("CARGO_MANIFEST_DIR");
         let path = match name {
             "main.js" => format!("{root}/frontend/dist/main.js"),
-            "index.html" | "admin.html" | "app.css" | "icon.svg" | "icon-180.png" | "icon-192.png" | "icon-512.png" | "icon-maskable-512.png"
+            "index.html" | "app.css" | "icon.svg" | "icon-180.png" | "icon-192.png" | "icon-512.png" | "icon-maskable-512.png"
             | "manifest.webmanifest" | "sw.js" => format!("{root}/static/{name}"),
             _ => return None,
         };
@@ -694,21 +693,15 @@ async fn index() -> Response {
     page("Jump! · hop across everything", TAGLINE)
 }
 
-/// The admin page. It's only a shell: everything on it comes from admin
-/// RPCs, which check the signed-in name.
+/// The admin page: the Elm app's `/admin` route. Everything on it comes
+/// from admin RPCs, which check the signed-in name.
 async fn admin_page() -> Response {
-    let Some(html) = files::get("admin.html") else { return StatusCode::NOT_FOUND.into_response() };
-    let mut res = html.into_owned().into_response();
+    let mut res = page("Admin · Jump!", "Jump! admin");
     let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     h.insert("x-robots-tag", HeaderValue::from_static("noindex"));
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'"),
-    );
     res
 }
 
@@ -957,7 +950,7 @@ mod tests {
         let res = router(app()).oneshot(Request::get("/admin").body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(res.headers()[header::X_FRAME_OPTIONS], "DENY");
-        assert!(res.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("frame-ancestors 'none'"));
+        assert_eq!(res.headers()["x-robots-tag"], "noindex");
     }
 
     #[tokio::test]

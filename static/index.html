@@ -155,7 +155,7 @@
       });
       document.addEventListener("pointercancel", function () { start = null; });
       document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
-      document.addEventListener("touchmove", function (e) { if (!(e.target.closest && e.target.closest(".card"))) e.preventDefault(); }, { passive: false });
+      document.addEventListener("touchmove", function (e) { if (!(e.target.closest && e.target.closest(".card, .admin"))) e.preventDefault(); }, { passive: false });
       document.addEventListener("keydown", function (e) {
         if (/^Arrow/.test(e.key) && !(e.target && e.target.tagName === "INPUT")) e.preventDefault();
       });

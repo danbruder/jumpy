@@ -5,6 +5,7 @@ can. Solo runs play entirely on this page (offline too); party rooms share
 one seeded world with up to three friends over a websocket.
 -}
 
+import Admin
 import Browser
 import Browser.Events
 import Browser.Navigation as Nav
@@ -124,6 +125,7 @@ type Page
     | Solo
     | Daily
     | Party String
+    | AdminPage
 
 
 type alias Flags =
@@ -294,6 +296,7 @@ type alias Model =
     , token : String
     , account : Maybe String
     , admin : Bool
+    , adminView : Admin.Model
     , panel : Maybe Panel
     , form : Form
     , friends : List Friend
@@ -450,6 +453,7 @@ init flags url key =
             , live = Nothing
             , token = flags.token
             , admin = False
+            , adminView = Tuple.first (Admin.init "")
             , account =
                 if flags.token /= "" && flags.account /= "" then
                     Just flags.account
@@ -515,6 +519,13 @@ route url model =
 
         [ "daily" ] ->
             ( startSolo { left | page = Daily }, leaving )
+
+        [ "admin" ] ->
+            let
+                ( av, cmd ) =
+                    Admin.init model.token
+            in
+            ( { left | page = AdminPage, adminView = av, shop = False }, Cmd.batch [ leaving, Cmd.map AdminMsg cmd ] )
 
         [ "watch", who ] ->
             let
@@ -675,6 +686,7 @@ type Msg
     | LinkClicked Browser.UrlRequest
     | UrlChanged Url
     | Go String
+    | AdminMsg Admin.Msg
     | Draft String
     | SaveName
     | NameChecked String (Result Http.Error ( String, Bool ))
@@ -754,6 +766,13 @@ update msg model =
 
         Resized w h ->
             ( { model | w = toFloat w, h = toFloat h }, Cmd.none )
+
+        AdminMsg m ->
+            let
+                ( av, cmd ) =
+                    Admin.update model.token m model.adminView
+            in
+            ( { model | adminView = av }, Cmd.map AdminMsg cmd )
 
         LinkClicked (Browser.Internal url) ->
             ( model, Nav.pushUrl model.key (Url.toString url) )
@@ -970,6 +989,9 @@ update msg model =
                     update StartRound model
 
                 Home ->
+                    ( model, Cmd.none )
+
+                AdminPage ->
                     ( model, Cmd.none )
 
         Copy ->
@@ -2251,12 +2273,15 @@ view model =
 
                 else
                     partyHud id model
+
+            AdminPage ->
+                Html.map AdminMsg (Admin.view model.now (Maybe.withDefault "" model.account) model.adminView)
         , if model.page == Solo || model.page == Daily then
             cheersView model
 
           else
             text ""
-        , if model.page /= Home then
+        , if model.page /= Home && model.page /= AdminPage then
             zoneBanner model
 
           else
@@ -3100,8 +3125,7 @@ home model =
             [ muteButton model
             , div [ class "top-right" ]
                 [ if model.admin then
-                    -- A target keeps Elm from routing it: /admin is its own page.
-                    a [ class "chip-btn admin-link", A.href "/admin", A.target "_self" ] [ text "🛠 Admin" ]
+                    a [ class "chip-btn admin-link", A.href "/admin" ] [ text "🛠 Admin" ]
 
                   else
                     text ""
@@ -3979,6 +4003,11 @@ subscriptions model =
         , topScores PushedScores
         , live Live
         , installReady InstallReady
+        , if model.page == AdminPage then
+            Sub.map AdminMsg Admin.subscriptions
+
+          else
+            Sub.none
         ]
 
 
