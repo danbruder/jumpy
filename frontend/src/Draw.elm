@@ -4254,12 +4254,12 @@ pip p =
                             [ rect [ A.x (f (cx - 0.1)), A.y (f (by - 0.02)), A.width "0.2", A.height "0.12", A.rx "0.03", A.fill shade ] [] ]
 
                         else
-                            [ circle [ A.cx (f cx), A.cy (f (by + 0.12)), A.r "0.06", A.fill (if List.member p.skin [ "cat", "dragon", "lion", "giraffe", "pig", "dog", "parrot", "ninja" ] then shade else "#fff7e8") ] [] ]
+                            [ circle [ A.cx (f cx), A.cy (f (by + 0.12)), A.r "0.06", A.fill (if List.member p.skin [ "cat", "dragon", "lion", "giraffe", "pig", "dog", "parrot", "ninja", "hotsauce" ] then shade else "#fff7e8") ] [] ]
 
                     else
                         underEyes
                             ++ [ eye -0.12, eye 0.12 ]
-                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint" ] then
+                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce" ] then
                                     cheeks
 
                                 else
@@ -4321,6 +4321,15 @@ pip p =
                     -- A red headband with its tails flying out the side.
                     [ rect [ A.x (f (cx - rx * 0.97)), A.y (f (by - ry * 0.62)), A.width (f (rx * 1.94)), A.height (f (0.07 * squash)), A.rx "0.02", A.fill "#e8413a" ] []
                     , Svg.path [ A.d ("M" ++ f (cx + rx * 0.9) ++ " " ++ f (by - ry * 0.58) ++ " q0.12 -0.02 0.2 -0.1 m-0.2 0.1 q0.14 0.03 0.2 0.04"), A.stroke "#e8413a", A.strokeWidth "0.05", A.fill "none", A.strokeLinecap "round" ] []
+                    ]
+
+                "hotsauce" ->
+                    -- A cream label for the face, and a little chili under it.
+                    [ rect [ A.x (f (cx - rx * 0.86)), A.y (f (by - 0.17 * squash)), A.width (f (rx * 1.72)), A.height (f (0.34 * squash)), A.fill "#fff1d6" ] []
+                    , rect [ A.x (f (cx - rx * 0.86)), A.y (f (by - 0.17 * squash)), A.width (f (rx * 1.72)), A.height "0.025", A.fill "#ffb63b" ] []
+                    , rect [ A.x (f (cx - rx * 0.86)), A.y (f (by + 0.17 * squash - 0.025)), A.width (f (rx * 1.72)), A.height "0.025", A.fill "#ffb63b" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.08) ++ " " ++ f (by + ry * 0.72) ++ " q0.08 0.1 0.17 -0.04 q-0.08 0.02 -0.17 0.04 z"), A.fill "#ffd23f" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.085) ++ " " ++ f (by + ry * 0.68) ++ " q0.01 -0.04 0.04 -0.05"), A.stroke "#4fc277", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] []
                     ]
 
                 "peppermint" ->
@@ -4453,6 +4462,13 @@ pip p =
                     , Svg.path [ A.d ("M" ++ f (cx + 0.03) ++ " " ++ f (top + 0.06) ++ " q0.02 -0.16 0.1 -0.22 q-0.01 0.12 -0.04 0.22 z"), A.fill "#ff9a3c" ] []
                     ]
 
+                "hotsauce" ->
+                    -- The neck and a green screw cap.
+                    [ rect [ A.x (f (cx - 0.1)), A.y (f (top - 0.1)), A.width "0.2", A.height "0.18", A.rx "0.04", A.fill body ] []
+                    , rect [ A.x (f (cx - 0.13)), A.y (f (top - 0.21)), A.width "0.26", A.height "0.13", A.rx "0.04", A.fill "#2f9e57" ] []
+                    , rect [ A.x (f (cx - 0.13)), A.y (f (top - 0.21)), A.width "0.26", A.height "0.045", A.rx "0.03", A.fill "#4fc277" ] []
+                    ]
+
                 "robot" ->
                     [ rect [ A.x (f (cx - 0.012)), A.y (f (top - 0.12)), A.width "0.024", A.height "0.16", A.fill "#7b8799" ] []
                     , circle [ A.cx (f cx), A.cy (f (top - 0.13)), A.r "0.045", A.fill "#ff5c5c" ] []
@@ -4482,7 +4498,14 @@ pip p =
                     shade
 
         torso =
-            if p.skin == "robot" then
+            if p.skin == "hotsauce" then
+                -- A chunky bottle: rounded body, a shine down one side.
+                [ rect [ A.x (f (cx - rx * 0.86)), A.y (f (by - ry * 1.02 + 0.03)), A.width (f (rx * 1.72)), A.height (f (ry * 2.02)), A.rx "0.13", A.fill shade ] []
+                , rect [ A.x (f (cx - rx * 0.86)), A.y (f (by - ry * 1.02)), A.width (f (rx * 1.72)), A.height (f (ry * 1.98)), A.rx "0.13", A.fill body ] []
+                , rect [ A.x (f (cx - rx * 0.7)), A.y (f (by - ry * 0.85)), A.width "0.05", A.height (f (ry * 1.5)), A.rx "0.025", A.fill "rgba(255,255,255,0.35)" ] []
+                ]
+
+            else if p.skin == "robot" then
                 [ rect [ A.x (f (cx - rx)), A.y (f (by - ry + 0.03)), A.width (f (rx * 2)), A.height (f (ry * 2)), A.rx "0.1", A.fill shade ] []
                 , rect [ A.x (f (cx - rx)), A.y (f (by - ry)), A.width (f (rx * 2)), A.height (f (ry * 1.9)), A.rx "0.1", A.fill body ] []
                 , rect [ A.x (f (cx - rx + 0.06)), A.y (f (by - ry + 0.04)), A.width "0.14", A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.5)" ] []
@@ -4599,6 +4622,9 @@ skinColors p =
 
         "peppermint" ->
             ( "#fffafa", "#e6dcdc" )
+
+        "hotsauce" ->
+            ( "#e23b2e", "#b52a20" )
 
         _ ->
             colorOf p.color

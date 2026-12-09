@@ -327,6 +327,7 @@ skins =
     , ( "lion", "Lion", 35 )
     , ( "frog", "Frog", 40 )
     , ( "ninja", "Ninja", 45 )
+    , ( "hotsauce", "Hot Sauce", 50 )
     , ( "unicorn", "Unicorn", 60 )
     , ( "duck", "Duck", 80 )
     , ( "cat", "Cat", 120 )
