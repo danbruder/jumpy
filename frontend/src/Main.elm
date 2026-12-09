@@ -2258,7 +2258,12 @@ view : Model -> Browser.Document Msg
 view model =
     { title = "Jump!"
     , body =
-        [ div [ class "stage", A.style "transform" (shake model) ] [ stage model ]
+        [ if model.page == AdminPage then
+            -- The admin page sits on a plain background, no moving world.
+            text ""
+
+          else
+            div [ class "stage", A.style "transform" (shake model) ] [ stage model ]
         , case model.page of
             Home ->
                 home model

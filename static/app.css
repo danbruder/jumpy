@@ -706,7 +706,7 @@ input {
 
 .overlay.admin {
   justify-content: flex-start; gap: 14px;
-  background: linear-gradient(180deg, rgba(43, 36, 51, 0.08), rgba(43, 36, 51, 0.28));
+  background: linear-gradient(180deg, #a6dd85 0%, #7fc75b 100%);
   -webkit-user-select: text; user-select: text;
 }
 .overlay.admin > :first-child, .overlay.admin > :last-child { margin-top: 0; margin-bottom: 0; }
