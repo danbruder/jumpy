@@ -3141,7 +3141,15 @@ partyHud id model =
                             else
                                 case run.me.dead of
                                     Just ( how, _ ) ->
-                                        div [ class "tip out" ] [ text (deathLine how ++ " Watching the others…") ]
+                                        div [ class "tip out" ]
+                                            [ text
+                                                (if run.race then
+                                                    deathLine how ++ " Back in a sec…"
+
+                                                 else
+                                                    deathLine how ++ " Watching the others…"
+                                                )
+                                            ]
 
                                     Nothing ->
                                         if t < 1.2 then
