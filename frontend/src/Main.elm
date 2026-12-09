@@ -108,6 +108,12 @@ how many are playing, who's online, your friends, the scores' version.
 port live : (D.Value -> msg) -> Sub msg
 
 
+{-| The page's local date, sent when it changes (midnight, or waking up a
+tab left open overnight).
+-}
+port newDay : (String -> msg) -> Sub msg
+
+
 port copyText : String -> Cmd msg
 
 
@@ -572,7 +578,7 @@ startSolo model =
             Just
                 { world =
                     if model.page == Daily then
-                        World.initWith World.dailyZones (dailySeed model.today)
+                        World.initWith (World.dailyZones (dailySeed model.today)) (dailySeed model.today)
 
                     else
                         World.initWith model.biomes (modBy 2147483647 (round model.now))
@@ -734,6 +740,7 @@ type Msg
     | ShowBoard String
     | GotDaily (Result Http.Error (List Score))
     | SendEmote Int
+    | NewDay String
     | InstallReady Bool
     | Install
     | DismissInstall
@@ -1268,6 +1275,18 @@ update msg model =
 
         GotDaily (Err _) ->
             ( model, Cmd.none )
+
+        NewDay day ->
+            let
+                midRun =
+                    model.page == Daily && (model.run |> Maybe.map (\r -> r.me.dead == Nothing) |> Maybe.withDefault False)
+            in
+            if day == model.today || midRun then
+                -- A daily run in progress finishes on its own day.
+                ( model, Cmd.none )
+
+            else
+                ( { model | today = day, dailyBest = 0 }, fetchDaily day )
 
         SendEmote i ->
             ( model, wsSend (JE.object [ ( "type", JE.string "emote" ), ( "e", JE.int i ) ]) )
@@ -3191,11 +3210,14 @@ home model =
                         [ b [] [ text "Daily challenge" ]
                         , span []
                             [ text
-                                (if model.dailyBest > 0 then
-                                    "Same road for everyone today · your best " ++ String.fromInt model.dailyBest
+                                ("Today: "
+                                    ++ (World.dailyZones (dailySeed model.today) |> List.map (zoneName >> String.words >> List.head >> Maybe.withDefault "") |> String.concat)
+                                    ++ (if model.dailyBest > 0 then
+                                            " · your best " ++ String.fromInt model.dailyBest
 
-                                 else
-                                    "Same road for everyone today"
+                                        else
+                                            " · same road for everyone"
+                                       )
                                 )
                             ]
                         ]
@@ -3337,7 +3359,7 @@ shop model =
                     skins
                 )
             , h2 [ class "worlds-head" ] [ text "Worlds" ]
-            , p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. The daily challenge always keeps to the basics." ]
+            , p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. The daily challenge picks its own four worlds each day." ]
             , div [ class "biomes" ]
                 (List.map
                     (\z ->
@@ -4009,6 +4031,7 @@ subscriptions model =
         , netStatus NetStatus
         , topScores PushedScores
         , live Live
+        , newDay NewDay
         , installReady InstallReady
         , if model.page == AdminPage then
             Sub.map AdminMsg Admin.subscriptions

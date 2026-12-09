@@ -136,6 +136,12 @@
       addEventListener("pagehide", liveDrop);
       addEventListener("pageshow", function (e) { if (e.persisted && !liveSock) liveConnect(); });
       addEventListener("offline", function () { app.ports.netStatus.send(false); });
+      // Roll the daily over at local midnight, and when a tab left open
+      // overnight comes back.
+      function dayNow() { var n = new Date(); return n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0"); }
+      function checkDay() { app.ports.newDay.send(dayNow()); }
+      setInterval(checkDay, 30000);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) checkDay(); });
       flush();
 
       // ---- Touch: a tap hops forward, a swipe hops that way.

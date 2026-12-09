@@ -432,11 +432,18 @@ defaultZones =
     List.filter (\z -> z /= 11 && z /= 12) allZones
 
 
-{-| The daily challenge keeps to the basics, so it's the same for everyone.
+{-| The daily challenge's four worlds, picked from every world by the
+day's seed (so the same for everyone that day), in world order.
 -}
-dailyZones : List Int
-dailyZones =
-    [ 0, 10, 2, 3 ]
+dailyZones : Int -> List Int
+dailyZones seed =
+    let
+        picked =
+            allZones
+                |> List.sortBy (\z -> hash seed (z + 4099))
+                |> List.take 4
+    in
+    List.filter (\z -> List.member z picked) allZones
 
 
 {-| Make sure rows up to `y` exist.
