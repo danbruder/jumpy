@@ -107,6 +107,7 @@
         };
       }
       liveConnect();
+      app.ports.soloSend.subscribe(function (m) { if (liveSock && liveSock.readyState === 1) liveSock.send(JSON.stringify(m)); });
       document.addEventListener("visibilitychange", function () { if (!document.hidden && !liveSock) liveConnect(); });
       addEventListener("offline", function () { app.ports.netStatus.send(false); });
       flush();
@@ -138,7 +139,7 @@
       function connect() {
         if (!wanted) return;
         var id = wanted;
-        var s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/" + encodeURIComponent(id));
+        var s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/" + id.split("/").map(encodeURIComponent).join("/"));
         socket = s;
         s.onopen = function () { retry = 0; app.ports.wsStatus.send(true); };
         // recvAt: when it arrived, for the clock offset (Elm's frame time can lag).

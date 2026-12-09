@@ -507,6 +507,9 @@ mod tests {
         assert_eq!(v["phase"], "over");
         assert_eq!(v["seats"][0]["wins"], 1);
         assert_eq!(v["seats"][1]["wins"], 0);
+        hub.leave(&room, "b");
+        let kept: i64 = hub.db.read().query_row("SELECT count(*) FROM scores", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 0, "races never count toward the leaderboard");
     }
 
     #[test]

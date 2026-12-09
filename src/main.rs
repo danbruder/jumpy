@@ -11,6 +11,7 @@ mod names;
 mod presence;
 mod rooms;
 mod scores;
+mod solo;
 mod util;
 
 use axum::{
@@ -71,6 +72,7 @@ fn router(app: App) -> Router {
         .route("/rpc/{method}", post(rpc))
         .route("/ws/{id}", get(ws))
         .route("/live", get(live))
+        .route("/ws/watch/{name}", get(watch))
         .route("/assets/{*file}", get(asset))
         .route("/favicon.ico", get(|h: HeaderMap| async move { serve("icon.svg", &h) }))
         .route("/apple-touch-icon.png", get(|h: HeaderMap| async move { serve("icon-180.png", &h) }))
@@ -169,9 +171,40 @@ async fn live_loop(app: App, socket: WebSocket) {
             msg = rx.next() => {
                 let Some(Ok(msg)) = msg else { break };
                 let Message::Text(text) = msg else { continue };
-                let token = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["token"].as_str().map(String::from)).unwrap_or_default();
-                me = accounts::by_token(&app.db.read(), &token).ok().flatten();
-                app.presence.sign_in(tab, me.as_ref().map(|a| a.key.clone()));
+                let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+                match (v["type"].as_str(), &me) {
+                    // A signed-in player's solo run, for friends to watch.
+                    (Some("soloPos"), Some(a)) => {
+                        let hop = solo::Hop {
+                            seed: v["seed"].as_i64().unwrap_or(0),
+                            t: v["t"].as_f64().unwrap_or(0.0),
+                            x: v["x"].as_f64().unwrap_or(5.0),
+                            y: v["y"].as_i64().unwrap_or(0),
+                            best: v["best"].as_i64().unwrap_or(0),
+                            skin: v["skin"].as_str().unwrap_or("pip"),
+                        };
+                        if app.solos.hop(&a.key, &a.name, hop) {
+                            app.presence.pulse.bump();
+                        }
+                    }
+                    (Some("soloOut"), Some(a)) => app.solos.out(&a.key, v["how"].as_str().unwrap_or(""), v["best"].as_i64().unwrap_or(0)),
+                    (Some("soloEnd"), Some(a)) => {
+                        if app.solos.end(&a.key) {
+                            app.presence.pulse.bump();
+                        }
+                    }
+                    (None, _) => {
+                        // Who's signed in on this tab.
+                        let token = v["token"].as_str().unwrap_or("");
+                        let now = accounts::by_token(&app.db.read(), token).ok().flatten();
+                        if let Some(old) = me.as_ref().filter(|o| now.as_ref().map(|n| &n.key) != Some(&o.key)) {
+                            app.solos.end(&old.key);
+                        }
+                        me = now;
+                        app.presence.sign_in(tab, me.as_ref().map(|a| a.key.clone()));
+                    }
+                    _ => {}
+                }
             }
             changed = pulse.changed() => {
                 if changed.is_err() {
@@ -188,7 +221,73 @@ async fn live_loop(app: App, socket: WebSocket) {
             }
         }
     }
+    if let Some(a) = me {
+        app.solos.end(&a.key);
+    }
     app.presence.leave(tab);
+}
+
+/// Watching a friend's solo run. The page talks to it like a room socket:
+/// it sends `join` (with its token), then gets one-hopper `room` snapshots
+/// and `pos` updates for as long as it watches.
+async fn watch(State(app): State<App>, Path(name): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
+    if !same_origin(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    upgrade.on_upgrade(move |socket| watch_loop(app, accounts::key_of(&name), socket))
+}
+
+async fn watch_loop(app: App, them: String, socket: WebSocket) {
+    let (mut tx, mut rx) = socket.split();
+    let mut events = app.solos.tx.subscribe();
+    let id = format!("watch/{them}");
+    let mut allowed = false;
+    let every = std::time::Duration::from_secs(20);
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    loop {
+        let out = tokio::select! {
+            msg = rx.next() => {
+                let Some(Ok(msg)) = msg else { break };
+                let Message::Text(text) = msg else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+                if v["type"] != "join" || allowed {
+                    continue;
+                }
+                let me = accounts::by_token(&app.db.read(), v["token"].as_str().unwrap_or("")).ok().flatten();
+                allowed = match &me {
+                    Some(a) => a.key == them || accounts::are_friends(&app.db.read(), &a.key, &them).unwrap_or(false),
+                    None => false,
+                };
+                if allowed {
+                    app.solos.view(&them, &id).to_string()
+                } else {
+                    json!({"type": "error", "message": "You can only watch your friends. Claim a name and add them first."}).to_string()
+                }
+            }
+            event = events.recv() => {
+                match event {
+                    Ok((key, _)) if key != them || !allowed => continue,
+                    Ok((_, Event::Pos(m))) => m.to_string(),
+                    Ok((_, Event::Changed)) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        if !allowed {
+                            continue;
+                        }
+                        app.solos.view(&them, &id).to_string()
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            _ = ping.tick() => {
+                if tx.send(Message::Ping(Bytes::new())).await.is_err() {
+                    break;
+                }
+                continue;
+            }
+        };
+        if tx.send(Message::Text(out.into())).await.is_err() {
+            break;
+        }
+    }
 }
 
 async fn ws(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {

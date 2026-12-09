@@ -35,6 +35,11 @@ port wsClose : () -> Cmd msg
 port wsSend : JE.Value -> Cmd msg
 
 
+{-| A signed-in player's solo run, over the live socket, for friends to watch.
+-}
+port soloSend : JE.Value -> Cmd msg
+
+
 port wsMessage : (D.Value -> msg) -> Sub msg
 
 
@@ -231,7 +236,7 @@ emptyForm =
 
 
 type alias Friend =
-    { name : String, status : String, online : Bool, inRoom : Bool, roomFull : Bool, roomMode : String }
+    { name : String, status : String, online : Bool, inRoom : Bool, roomFull : Bool, roomMode : String, solo : Bool }
 
 
 type alias Account =
@@ -429,6 +434,12 @@ route url model =
                 Party _ ->
                     wsClose ()
 
+                Solo ->
+                    soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
+
+                Daily ->
+                    soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
+
                 _ ->
                     Cmd.none
     in
@@ -438,6 +449,19 @@ route url model =
 
         [ "daily" ] ->
             ( startSolo { left | page = Daily }, leaving )
+
+        [ "watch", who ] ->
+            let
+                id =
+                    "watch/" ++ (Url.percentDecode who |> Maybe.withDefault who)
+            in
+            if model.page == Party id then
+                ( model, Cmd.none )
+
+            else
+                ( { left | page = Party id, backdrop = World.init 7, backStart = model.now }
+                , Cmd.batch [ leaving, wsOpen id ]
+                )
 
         [ "r", id ] ->
             if model.page == Party id then
@@ -1356,7 +1380,7 @@ hop d model =
                 in
                 ( { model | run = Just { run | me = me, moved = run.moved || moved } }
                 , if moved then
-                    Cmd.batch [ sound "hop", sendPos model.page me ]
+                    Cmd.batch [ sound "hop", sendPos model run me ]
 
                   else
                     sound "bump"
@@ -1411,14 +1435,28 @@ startHop world d me =
         ( { turned | x = tx, y = ty, fromX = me.x, fromY = me.y, hop = 0, best = max me.best ty }, True )
 
 
-sendPos : Page -> Hopper -> Cmd Msg
-sendPos page me =
-    case page of
+sendPos : Model -> Run -> Hopper -> Cmd Msg
+sendPos model run me =
+    case model.page of
         Party _ ->
             wsSend (JE.object [ ( "type", JE.string "pos" ), ( "x", JE.float me.x ), ( "y", JE.int me.y ), ( "best", JE.int me.best ) ])
 
         _ ->
-            Cmd.none
+            if model.account /= Nothing then
+                soloSend
+                    (JE.object
+                        [ ( "type", JE.string "soloPos" )
+                        , ( "seed", JE.int run.world.seed )
+                        , ( "t", JE.float (clock model run) )
+                        , ( "x", JE.float me.x )
+                        , ( "y", JE.int me.y )
+                        , ( "best", JE.int me.best )
+                        , ( "skin", JE.string model.skin )
+                        ]
+                    )
+
+            else
+                Cmd.none
 
 
 frame : Float -> Model -> ( Model, Cmd Msg )
@@ -1624,13 +1662,14 @@ fetchFriends model =
 
 friendDecoder : D.Decoder Friend
 friendDecoder =
-    D.map6 Friend
+    D.map7 Friend
         (D.field "name" D.string)
         (D.field "status" D.string)
         (D.field "online" D.bool)
         (D.field "inRoom" D.bool)
         (D.oneOf [ D.field "roomFull" D.bool, D.succeed False ])
         (D.oneOf [ D.field "roomMode" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "solo" D.bool, D.succeed False ])
 
 
 accountDecoder : D.Decoder Account
@@ -1894,7 +1933,7 @@ step model t run =
                   else
                     Cmd.none
                 , if resend then
-                    sendPos model.page me3
+                    sendPos model run me3
 
                   else
                     Cmd.none
@@ -1911,7 +1950,12 @@ step model t run =
 
                             _ ->
                                 Cmd.batch
-                                    [ if me3.best > 0 && model.account /= Nothing then
+                                    [ if model.account /= Nothing then
+                                        soloSend (JE.object [ ( "type", JE.string "soloOut" ), ( "how", JE.string (Maybe.withDefault "" how) ), ( "best", JE.int me3.best ) ])
+
+                                      else
+                                        Cmd.none
+                                    , if me3.best > 0 && model.account /= Nothing then
                                         submitScore
                                             { name = nameOr model
                                             , score = me3.best
@@ -2053,7 +2097,11 @@ view model =
                 soloHud model
 
             Party id ->
-                partyHud id model
+                if String.startsWith "watch/" id then
+                    watchHud model
+
+                else
+                    partyHud id model
         , if model.page /= Home then
             zoneBanner model
 
@@ -2242,7 +2290,7 @@ panelView panel model =
                 row f extra =
                     li [ class "friend" ]
                         (i
-                            [ classList [ ( "status-dot", True ), ( "on", f.online || f.inRoom ) ] ]
+                            [ classList [ ( "status-dot", True ), ( "on", f.online || f.inRoom || f.solo ) ] ]
                             []
                             :: span [ class "friend-name" ]
                                 [ text f.name
@@ -2256,6 +2304,9 @@ panelView panel model =
 
                                          else if f.inRoom then
                                             roomStatus f
+
+                                         else if f.solo then
+                                            "playing solo"
 
                                          else if f.online then
                                             "online"
@@ -2316,7 +2367,7 @@ panelView panel model =
                             ++ List.map
                                 (\f ->
                                     row f
-                                        [ if f.inRoom then
+                                        [ if f.inRoom || f.solo then
                                             joinButton f
 
                                           else
@@ -2376,7 +2427,10 @@ roomStatus f =
 -}
 joinButton : Friend -> Html Msg
 joinButton f =
-    if f.roomFull then
+    if not f.inRoom then
+        a [ class "btn small", A.href ("/watch/" ++ Url.percentEncode f.name) ] [ text "👀 Watch" ]
+
+    else if f.roomFull then
         span [ class "suggest-note" ] [ text "Full" ]
 
     else
@@ -2472,13 +2526,16 @@ friendsCard model =
                         (List.map
                             (\f ->
                                 li [ class "friend" ]
-                                    [ i [ classList [ ( "status-dot", True ), ( "on", f.online || f.inRoom ) ] ] []
+                                    [ i [ classList [ ( "status-dot", True ), ( "on", f.online || f.inRoom || f.solo ) ] ] []
                                     , span [ class "friend-name" ]
                                         [ text f.name
                                         , span [ class "friend-status" ]
                                             [ text
                                                 (if f.inRoom then
                                                     roomStatus f
+
+                                                 else if f.solo then
+                                                    "playing solo"
 
                                                  else if f.online then
                                                     "online"
@@ -2488,7 +2545,7 @@ friendsCard model =
                                                 )
                                             ]
                                         ]
-                                    , if f.inRoom then
+                                    , if f.inRoom || f.solo then
                                         joinButton f
 
                                       else
@@ -3179,6 +3236,65 @@ deathLine how =
 
         _ ->
             "Out!"
+
+
+{-| Watching a friend's solo run: their name and score up top, and a note
+between runs.
+-}
+watchHud : Model -> Html Msg
+watchHud model =
+    let
+        seat =
+            model.room |> Maybe.andThen (.seats >> List.head)
+
+        phase =
+            model.room |> Maybe.map .phase |> Maybe.withDefault "lobby"
+
+        who =
+            seat |> Maybe.map .name |> Maybe.withDefault "Your friend"
+
+        card title body =
+            div [ class "overlay" ]
+                [ div [ class "card watch-card" ]
+                    [ h2 [] [ text title ]
+                    , p [ class "muted" ] [ text body ]
+                    , a [ class "btn", A.href "/" ] [ text "Back home" ]
+                    ]
+                ]
+    in
+    div [ class "hud" ]
+        [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
+        , case seat of
+            Just s ->
+                div [ class "watch-pill" ]
+                    [ span [ class "live-dot" ] []
+                    , text ("Watching " ++ s.name)
+                    , b [] [ text (String.fromInt (liveBest model s)) ]
+                    ]
+
+            Nothing ->
+                text ""
+        , if not model.connected then
+            div [ class "tip" ] [ text "Connecting…" ]
+
+          else
+            case ( model.notice, phase ) of
+                ( Just n, _ ) ->
+                    card "Can't watch" n
+
+                ( Nothing, "over" ) ->
+                    card (who ++ " got " ++ String.fromInt (seat |> Maybe.map .best |> Maybe.withDefault 0)) "Stay here and you'll see their next run as soon as they hop."
+
+                ( Nothing, "lobby" ) ->
+                    if model.room == Nothing then
+                        text ""
+
+                    else
+                        card "Not playing right now" (who ++ " isn't on a solo run. This picks up as soon as they start one.")
+
+                _ ->
+                    text ""
+        ]
 
 
 partyHud : String -> Model -> Html Msg

@@ -88,6 +88,7 @@ fn friends_json(app: &App, me: &str) -> Result<Vec<Value>> {
                 "online": friend && app.presence.online(&f.key),
                 "inRoom": room.is_some(),
                 "roomFull": room.as_ref().is_some_and(|r| app.hub.is_full(r)),
+                "solo": friend && room.is_none() && app.solos.playing(&f.key),
                 "roomMode": room.as_ref().map(|r| if app.hub.is_race(r) { "race" } else { "classic" }),
             })
         })

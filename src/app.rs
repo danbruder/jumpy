@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::db::Db;
 use crate::presence::Presence;
 use crate::rooms::Hub;
+use crate::solo::Solos;
 
 #[derive(Clone)]
 pub struct App {
@@ -12,11 +13,13 @@ pub struct App {
     pub presence: Presence,
     /// Goes up with every new score, so home screens know to refetch.
     pub scores: Arc<AtomicU64>,
+    /// Solo runs friends can watch.
+    pub solos: Solos,
 }
 
 impl App {
     pub fn new(db: Db) -> App {
         let presence = Presence::default();
-        App { hub: Hub::new(db.clone(), presence.pulse.clone()), db, presence, scores: Arc::default() }
+        App { hub: Hub::new(db.clone(), presence.pulse.clone()), db, presence, scores: Arc::default(), solos: Solos::default() }
     }
 }

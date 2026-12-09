@@ -612,3 +612,13 @@ input {
 .mode-badge { display: flex; align-items: center; gap: 12px; text-align: left; margin: 12px 0 4px; padding: 10px 14px; border-radius: 16px; background: #fff4cf; }
 .mode-badge .mode-icon { font-size: 26px; }
 .mode-badge .mode-text b { font-size: 17px; }
+
+/* ------------------------------------------------------- watching a friend */
+.watch-pill {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 3;
+  display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 999px;
+  background: rgba(255, 253, 247, 0.94); box-shadow: 0 4px 0 rgba(43, 36, 51, 0.12); font-weight: 800;
+}
+.watch-pill b { font-family: var(--display); font-size: 22px; }
+.watch-card { text-align: center; max-width: 360px; }
+.watch-card h2 { margin: 0 0 6px; }
