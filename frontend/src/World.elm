@@ -40,6 +40,8 @@ module World exposing
     , pizzaVan
     , taxi
     , ladybug
+    , crab
+    , surfVan
     , cruise
     , raceLane
     , zone
@@ -188,6 +190,16 @@ taxi =
 ladybug : Int
 ladybug =
     29
+
+
+crab : Int
+crab =
+    30
+
+
+surfVan : Int
+surfVan =
+    31
 
 
 {-| A cruise ship on a city river (the look of a floater).
@@ -486,6 +498,9 @@ build seed y kind g prev =
                             8 ->
                                 ghost
 
+                            9 ->
+                                surfVan
+
                             5 ->
                                 rainbowTruck
 
@@ -518,6 +533,9 @@ build seed y kind g prev =
 
                             8 ->
                                 Just pumpkin
+
+                            9 ->
+                                Just crab
 
                             5 ->
                                 Just cottonCandy
@@ -636,7 +654,7 @@ withCoins chance where_ r =
 
 
 {-| Which part of the world row y is in, for a world's seed. The look
-moves on in a fixed order: meadow (0), snow (1), North Pole (7), desert
+moves on in a fixed order: meadow (0), beach (9), snow (1), North Pole (7), desert
 (2), volcano (4), Halloween (8), rainbow (5), sakura (6), night (3), then
 round again. Each zone lasts 20 to 40 rows, picked from the seed, so
 everyone on the same seed sees the same changes.
@@ -657,7 +675,7 @@ zoneFrom seed y start i =
             zoneLength seed i
     in
     if y < start + len then
-        zoneOrder (modBy 9 i)
+        zoneOrder (modBy 10 i)
 
     else
         zoneFrom seed y (start + len) (i + 1)
@@ -677,24 +695,27 @@ zoneOrder k =
             0
 
         1 ->
-            1
+            9
 
         2 ->
-            7
+            1
 
         3 ->
-            2
+            7
 
         4 ->
-            4
+            2
 
         5 ->
-            8
+            4
 
         6 ->
-            5
+            8
 
         7 ->
+            5
+
+        8 ->
             6
 
         _ ->

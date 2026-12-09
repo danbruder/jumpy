@@ -158,6 +158,9 @@ palette z =
         6 ->
             { grassA = "#bfe39a", grassB = "#b5da8e", road = "#5b5866", roadEdge = "#4c4957", dash = "#f4efe6", water = "#5fc3cf", waterEdge = "#4aaebb", streak = "#c9f1f4", rail = "#cdbca6" }
 
+        9 ->
+            { grassA = "#f7e2a8", grassB = "#f2da98", road = "#6b6f7a", roadEdge = "#5c606b", dash = "#fff3cf", water = "#2fc7d6", waterEdge = "#7fe3e8", streak = "#e6fbfb", rail = "#e2cfa4" }
+
         5 ->
             { grassA = "#cdbdfb", grassB = "#c3b1f7", road = "#6b5b93", roadEdge = "#5a4b80", dash = "#ffd1f0", water = "#9fe6ff", waterEdge = "#86d6f5", streak = "#ffffff", rail = "#bba8dc" }
 
@@ -286,6 +289,9 @@ pavement r y =
                 8 ->
                     ( "#4a4458", "#3f3a4c", "#36313f" )
 
+                9 ->
+                    ( "#d9b98a", "#c29f6e", "#a9875a" )
+
                 _ ->
                     ( "#dfe2e8", "#cdd1da", "#bcc1cc" )
 
@@ -401,6 +407,21 @@ tuft r c =
                 Nothing
 
 
+    else if zone == 9 then
+        -- Beach: shells, starfish and footprints.
+        case modBy 8 h of
+            0 ->
+                Just (Svg.path [ A.d ("M" ++ f x ++ " " ++ f (y - 0.09) ++ " l0.03 0.06 l0.07 0 l-0.05 0.04 l0.02 0.07 l-0.07 -0.04 l-0.07 0.04 l0.02 -0.07 l-0.05 -0.04 l0.07 0 z"), A.fill "#ff8a5b", A.strokeLinejoin "round" ] [])
+
+            1 ->
+                Just (g [] [ ellipse [ A.cx (f x), A.cy (f y), A.rx "0.07", A.ry "0.055", A.fill "#fff1e6" ] [], Svg.path [ A.d ("M" ++ f x ++ " " ++ f (y + 0.05) ++ " l-0.04 -0.08 m0.04 0.08 l0 -0.09 m0 0.09 l0.04 -0.08"), A.stroke "#e8c8b0", A.strokeWidth "0.015" ] [] ])
+
+            2 ->
+                Just (g [] [ ellipse [ A.cx (f x), A.cy (f y), A.rx "0.035", A.ry "0.05", A.fill "#e6c98a" ] [], ellipse [ A.cx (f (x + 0.09)), A.cy (f (y - 0.08)), A.rx "0.035", A.ry "0.05", A.fill "#e6c98a" ] [] ])
+
+            _ ->
+                Nothing
+
     else if zone == 6 then
         -- Sakura: fallen petals and the odd pebble.
         case modBy 5 h of
@@ -497,6 +518,15 @@ pad zone y c =
             , rect [ A.x (f (cx - 0.04)), A.y (f (y + 0.16)), A.width "0.08", A.height "0.12", A.rx "0.02", A.fill "#5a7a2e" ] []
             ]
 
+
+    else if zone == 9 then
+        -- A big floating swim ring to stand on.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.58)), A.rx "0.42", A.ry "0.33", A.fill "rgba(0,0,0,0.14)" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.42", A.ry "0.33", A.fill "#ff8fc8" ] []
+            , Svg.path [ A.d ("M" ++ f (cx - 0.36) ++ " " ++ f (y + 0.42) ++ " q0.15 -0.22 0.36 -0.24 M" ++ f (cx + 0.36) ++ " " ++ f (y + 0.58) ++ " q-0.15 0.22 -0.36 0.24"), A.stroke "#ffffff", A.strokeWidth "0.1", A.fill "none", A.strokeLinecap "round" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.18", A.ry "0.12", A.fill "#2fb5c9" ] []
+            ]
 
     else if zone == 6 then
         -- A lotus pad with a pink bloom.
@@ -943,11 +973,216 @@ tree zone x y h =
         8 ->
             spooky x y h
 
+        9 ->
+            beach x y h
+
         3 ->
             leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
 
         _ ->
             leafy [ ( "#4fae5a", "#3c8f47" ), ( "#5dbb63", "#46994d" ), ( "#3f9e6a", "#2f7f53" ) ] x y h
+
+
+{-| The beach's scenery: striped umbrellas, palms, sandcastles and the odd
+beach ball on a towel.
+-}
+beach : Float -> Float -> Int -> Svg msg
+beach x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.06)), A.cy (f (y + 0.8)), A.rx "0.42", A.ry "0.14", A.fill "rgba(150,110,40,0.2)" ] []
+
+        ( stripeA, stripeB ) =
+            case modBy 3 (h // 7) of
+                0 ->
+                    ( "#ff6b6b", "#fff8ee" )
+
+                1 ->
+                    ( "#3fb5e8", "#fff8ee" )
+
+                _ ->
+                    ( "#ffcf3f", "#ff8a5b" )
+    in
+    case modBy 6 h of
+        0 ->
+            -- A palm tree.
+            let
+                frond a c =
+                    Svg.path [ A.d ("M" ++ f (cx + 0.06) ++ " " ++ f (base - 1.02) ++ " q" ++ f (cos a * 0.3) ++ " " ++ f (sin a * 0.3 - 0.2) ++ " " ++ f (cos a * 0.52) ++ " " ++ f (sin a * 0.4 + 0.12)), A.stroke c, A.strokeWidth "0.13", A.fill "none", A.strokeLinecap "round" ] []
+            in
+            g []
+                [ shadow
+                , Svg.path [ A.d ("M" ++ f (cx - 0.06) ++ " " ++ f base ++ " Q" ++ f (cx - 0.12) ++ " " ++ f (base - 0.5) ++ " " ++ f (cx + 0.06) ++ " " ++ f (base - 1.0)), A.stroke "#b98a55", A.strokeWidth "0.12", A.fill "none", A.strokeLinecap "round" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.13) ++ " " ++ f (base - 0.25) ++ " l0.12 0 M" ++ f (cx - 0.12) ++ " " ++ f (base - 0.5) ++ " l0.12 0 M" ++ f (cx - 0.07) ++ " " ++ f (base - 0.75) ++ " l0.12 0"), A.stroke "#96693c", A.strokeWidth "0.03" ] []
+                , frond 3.4 "#3f9e5a"
+                , frond 5.9 "#3f9e5a"
+                , frond 0.4 "#4fb86a"
+                , frond 2.6 "#4fb86a"
+                , circle [ A.cx (f (cx + 0.02)), A.cy (f (base - 0.94)), A.r "0.06", A.fill "#7a4f2a" ] []
+                , circle [ A.cx (f (cx + 0.12)), A.cy (f (base - 0.92)), A.r "0.06", A.fill "#8a5a30" ] []
+                ]
+
+        1 ->
+            -- A sandcastle with a little flag.
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.32)), A.y (f (base - 0.34)), A.width "0.64", A.height "0.34", A.rx "0.04", A.fill "#e3bf72" ] []
+                , rect [ A.x (f (cx - 0.32)), A.y (f (base - 0.34)), A.width "0.64", A.height "0.08", A.fill "#efd08e" ] []
+                , rect [ A.x (f (cx - 0.14)), A.y (f (base - 0.62)), A.width "0.28", A.height "0.3", A.fill "#e3bf72" ] []
+                , rect [ A.x (f (cx - 0.14)), A.y (f (base - 0.62)), A.width "0.28", A.height "0.07", A.fill "#efd08e" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.32) ++ " " ++ f (base - 0.34) ++ " l0 -0.08 l0.08 0 l0 0.08 m0.16 0 l0 -0.08 l0.08 0 l0 0.08 m0.16 0 l0 -0.08 l0.08 0 l0 0.08"), A.fill "#e3bf72" ] []
+                , rect [ A.x (f (cx - 0.05)), A.y (f (base - 0.2)), A.width "0.1", A.height "0.2", A.rx "0.05", A.fill "#b88f4a" ] []
+                , rect [ A.x (f (cx - 0.01)), A.y (f (base - 0.86)), A.width "0.02", A.height "0.26", A.fill "#8a6a3a" ] []
+                , Svg.polygon [ A.points (f (cx + 0.01) ++ "," ++ f (base - 0.86) ++ " " ++ f (cx + 0.18) ++ "," ++ f (base - 0.8) ++ " " ++ f (cx + 0.01) ++ "," ++ f (base - 0.74)), A.fill stripeA ] []
+                ]
+
+        2 ->
+            -- A towel with a beach ball.
+            g []
+                [ rect [ A.x (f (cx - 0.36)), A.y (f (base - 0.42)), A.width "0.72", A.height "0.4", A.rx "0.05", A.fill stripeA ] []
+                , rect [ A.x (f (cx - 0.36)), A.y (f (base - 0.3)), A.width "0.72", A.height "0.08", A.fill stripeB ] []
+                , ellipse [ A.cx (f (cx + 0.24)), A.cy (f (base - 0.02)), A.rx "0.16", A.ry "0.05", A.fill "rgba(150,110,40,0.2)" ] []
+                , circle [ A.cx (f (cx + 0.22)), A.cy (f (base - 0.16)), A.r "0.15", A.fill "#ffffff" ] []
+                , Svg.path [ A.d ("M" ++ f (cx + 0.22) ++ " " ++ f (base - 0.31) ++ " a0.15 0.15 0 0 0 -0.15 0.15 l0.15 0 z"), A.fill "#ff5c5c" ] []
+                , Svg.path [ A.d ("M" ++ f (cx + 0.22) ++ " " ++ f (base - 0.01) ++ " a0.15 0.15 0 0 0 0.15 -0.15 l-0.15 0 z"), A.fill "#3fb5e8" ] []
+                , Svg.path [ A.d ("M" ++ f (cx + 0.37) ++ " " ++ f (base - 0.16) ++ " a0.15 0.15 0 0 0 -0.15 -0.15 l0 0.15 z"), A.fill "#ffcf3f" ] []
+                ]
+
+        _ ->
+            -- A striped beach umbrella.
+            let
+                top =
+                    base - 0.95
+
+                segment i =
+                    let
+                        a0 =
+                            pi + toFloat i * pi / 5
+
+                        a1 =
+                            a0 + pi / 5
+
+                        px a =
+                            f (cx + cos a * 0.48)
+
+                        py a =
+                            f (top + 0.32 + sin a * 0.3)
+                    in
+                    Svg.path [ A.d ("M" ++ f cx ++ " " ++ f top ++ " L" ++ px a0 ++ " " ++ py a0 ++ " L" ++ px a1 ++ " " ++ py a1 ++ " Z"), A.fill (if modBy 2 i == 0 then stripeA else stripeB) ] []
+            in
+            g []
+                ([ shadow
+                 , rect [ A.x (f (cx - 0.025)), A.y (f (top + 0.05)), A.width "0.05", A.height (f (base - top - 0.05)), A.fill "#e8e2d6" ] []
+                 ]
+                    ++ List.map segment (List.range 0 4)
+                    ++ [ circle [ A.cx (f cx), A.cy (f (top - 0.02)), A.r "0.04", A.fill stripeA ] [] ]
+                )
+
+
+{-| A crab scuttling across the road, claws up.
+-}
+crab : Float -> Float -> Float -> Float -> List (Svg msg)
+crab t x y len =
+    let
+        cx =
+            x + len / 2
+
+        wiggle =
+            sin (t * 18 + x) * 0.04
+
+        leg side i =
+            let
+                lx =
+                    cx + side * (0.22 + toFloat i * 0.09)
+            in
+            Svg.path [ A.d ("M" ++ f lx ++ " " ++ f (y + 0.5) ++ " l" ++ f (side * 0.1) ++ " " ++ f (0.14 + (if modBy 2 i == 0 then wiggle else -wiggle)) ++ " l" ++ f (side * 0.04) ++ " 0.12"), A.stroke "#c9302c", A.strokeWidth "0.05", A.fill "none", A.strokeLinecap "round", A.strokeLinejoin "round" ] []
+
+        claw side =
+            g []
+                [ Svg.path [ A.d ("M" ++ f (cx + side * 0.3) ++ " " ++ f (y + 0.36) ++ " q" ++ f (side * 0.16) ++ " -0.1 " ++ f (side * 0.2) ++ " -0.26"), A.stroke "#c9302c", A.strokeWidth "0.07", A.fill "none", A.strokeLinecap "round" ] []
+                , circle [ A.cx (f (cx + side * 0.52)), A.cy (f (y + 0.02 + wiggle)), A.r "0.12", A.fill "#ef4b3c" ] []
+                , Svg.path [ A.d ("M" ++ f (cx + side * 0.52) ++ " " ++ f (y + 0.02 + wiggle) ++ " l" ++ f (side * 0.1) ++ " -0.12"), A.stroke "#f6e8d8", A.strokeWidth "0.05", A.strokeLinecap "round" ] []
+                ]
+    in
+    List.concatMap (\i -> [ leg -1 i, leg 1 i ]) [ 0, 1, 2 ]
+        ++ [ claw -1
+           , claw 1
+           , ellipse [ A.cx (f cx), A.cy (f (y + 0.44)), A.rx "0.36", A.ry "0.24", A.fill "#c9302c" ] []
+           , ellipse [ A.cx (f cx), A.cy (f (y + 0.4)), A.rx "0.36", A.ry "0.21", A.fill "#ef4b3c" ] []
+           , rect [ A.x (f (cx - 0.12)), A.y (f (y + 0.08)), A.width "0.03", A.height "0.18", A.fill "#c9302c" ] []
+           , rect [ A.x (f (cx + 0.09)), A.y (f (y + 0.08)), A.width "0.03", A.height "0.18", A.fill "#c9302c" ] []
+           , circle [ A.cx (f (cx - 0.105)), A.cy (f (y + 0.08)), A.r "0.06", A.fill "#ffffff" ] []
+           , circle [ A.cx (f (cx + 0.105)), A.cy (f (y + 0.08)), A.r "0.06", A.fill "#ffffff" ] []
+           , circle [ A.cx (f (cx - 0.1)), A.cy (f (y + 0.09)), A.r "0.03", A.fill "#2b2433" ] []
+           , circle [ A.cx (f (cx + 0.11)), A.cy (f (y + 0.09)), A.r "0.03", A.fill "#2b2433" ] []
+           , Svg.path [ A.d ("M" ++ f (cx - 0.08) ++ " " ++ f (y + 0.44) ++ " q0.08 0.07 0.16 0"), A.stroke "#7a1f1c", A.strokeWidth "0.03", A.fill "none", A.strokeLinecap "round" ] []
+           ]
+
+
+{-| A surf van: a two-tone camper with boards strapped on the roof.
+-}
+surfVan : Bool -> Float -> Float -> Float -> List (Svg msg)
+surfVan right x y len =
+    let
+        frontX =
+            if right then
+                x + len
+
+            else
+                x
+
+        win i =
+            rect [ A.x (f (x + 0.3 + toFloat i * 0.42)), A.y (f (y + 0.1)), A.width "0.32", A.height "0.24", A.rx "0.06", A.fill "#cfe8ff" ] []
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.0)), A.width (f len), A.height "0.82", A.rx "0.26", A.fill "#2f9c94" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.0)), A.width (f len), A.height "0.66", A.rx "0.26", A.fill "#45c4b8" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.0)), A.width (f len), A.height "0.38", A.rx "0.22", A.fill "#fff6e6" ] []
+    ]
+        ++ List.map win (List.range 0 (floor ((len - 0.7) / 0.42)))
+        ++ [ rect [ A.x (f (if right then frontX - 0.22 else frontX + 0.08)), A.y (f (y + 0.44)), A.width "0.14", A.height "0.14", A.rx "0.07", A.fill "#fff6e6" ] []
+           , ellipse [ A.cx (f (x + len / 2)), A.cy (f (y - 0.1)), A.rx (f (len * 0.46)), A.ry "0.08", A.fill "#ffcf3f" ] []
+           , ellipse [ A.cx (f (x + len / 2 + 0.1)), A.cy (f (y - 0.2)), A.rx (f (len * 0.4)), A.ry "0.07", A.fill "#ff6b6b" ] []
+           , rect [ A.x (f (x + len / 2 - 0.02)), A.y (f (y - 0.26)), A.width "0.04", A.height "0.24", A.fill "#2b2433" ] []
+           ]
+
+
+{-| A line of swim rings drifting on the sea, each one a different colour.
+-}
+swimRings : Float -> Float -> World.Mover -> Svg msg
+swimRings x y m =
+    let
+        n =
+            max 2 (round (m.len / 0.95))
+
+        w =
+            m.len / toFloat n
+
+        colors =
+            [ "#ff6b6b", "#ffcf3f", "#3fb5e8", "#ff8fc8", "#5cd6a0" ]
+
+        ring i =
+            let
+                rx =
+                    x + w * (toFloat i + 0.5)
+
+                c =
+                    List.drop (modBy 5 (i + round (m.at * 3))) colors |> List.head |> Maybe.withDefault "#ff6b6b"
+            in
+            g []
+                [ ellipse [ A.cx (f rx), A.cy (f (y + 0.56)), A.rx (f (w / 2)), A.ry "0.32", A.fill "rgba(0,0,0,0.14)" ] []
+                , ellipse [ A.cx (f rx), A.cy (f (y + 0.48)), A.rx (f (w / 2)), A.ry "0.32", A.fill c ] []
+                , Svg.path [ A.d ("M" ++ f (rx - w / 2 + 0.06) ++ " " ++ f (y + 0.4) ++ " q" ++ f (w / 4) ++ " -0.2 " ++ f (w / 2 - 0.06) ++ " -0.22"), A.stroke "#ffffff", A.strokeWidth "0.1", A.fill "none", A.strokeLinecap "round", A.opacity "0.9" ] []
+                , Svg.path [ A.d ("M" ++ f (rx + w / 2 - 0.06) ++ " " ++ f (y + 0.56) ++ " q" ++ f (-w / 4) ++ " 0.2 " ++ f (-w / 2 + 0.06) ++ " 0.22"), A.stroke "#ffffff", A.strokeWidth "0.1", A.fill "none", A.strokeLinecap "round", A.opacity "0.9" ] []
+                , ellipse [ A.cx (f rx), A.cy (f (y + 0.48)), A.rx (f (w / 2 - 0.22)), A.ry "0.12", A.fill "#2fb5c9" ] []
+                ]
+    in
+    g [] (List.map ring (List.range 0 (n - 1)))
 
 
 {-| The North Pole's scenery: decorated fir trees, candy canes, stacks of
@@ -1446,6 +1681,9 @@ zoneCarColors zone city =
             5 ->
                 [ ( "#ffb3c7", "#e891a8" ), ( "#ffe08a", "#e6c266" ), ( "#a8e6cf", "#86c9b1" ), ( "#c7b8ff", "#a796e6" ), ( "#9fd8ff", "#7bb8e6" ), ( "#ffcfa1", "#e6af80" ) ]
 
+            9 ->
+                [ ( "#ff7f6b", "#e0604d" ), ( "#3fc1d6", "#2aa0b4" ), ( "#ffd65c", "#e6b83a" ), ( "#7ed9b0", "#5cbb91" ), ( "#ffffff", "#dfe4ea" ), ( "#ff9fc4", "#e57ea4" ) ]
+
             6 ->
                 [ ( "#f7b6c8", "#dd93a8" ), ( "#fbf3ea", "#ddd3c6" ), ( "#d9534f", "#b53e3a" ), ( "#3d4a6b", "#2c3752" ), ( "#e8c9a0", "#c9a87d" ), ( "#9cc5a1", "#7aa680" ) ]
 
@@ -1457,7 +1695,7 @@ zoneCarColors zone city =
 -}
 wheelless : Int -> Bool
 wheelless look =
-    List.member look [ World.ghost, World.boulder, World.sleigh ]
+    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab ]
 
 
 {-| Specials without headlights.
@@ -2130,6 +2368,12 @@ vehicle r x y m =
                     else if m.look == World.ladybug then
                         ladybug right x y len
 
+                    else if m.look == World.crab then
+                        crab (x * 0.37) x y len
+
+                    else if m.look == World.surfVan then
+                        surfVan right x y len
+
                     else if len > 2 then
                         let
                             cabX =
@@ -2537,6 +2781,9 @@ floater zone city right t x y m =
 
             else if zone == 2 && not city then
                 g [ A.class "pool-float" ] [ poolFloat (x + dx) y m ]
+
+            else if zone == 9 && not city then
+                g [ A.class "swim-rings" ] [ swimRings (x + dx) y m ]
 
             else if zone == 6 && not city then
                 g [ A.class "bamboo-raft" ] [ bambooRaft (x + dx) y m ]

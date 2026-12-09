@@ -128,8 +128,8 @@ suite =
                     lengthsOk =
                         List.all (\( _, n ) -> n >= 20 && n <= 40) middle && List.length middle > 10
                 in
-                Expect.equal ( [ 0, 1, 7, 2, 4, 8, 5, 6, 3, 0 ], True, True )
-                    ( List.map Tuple.first runs |> List.take 10
+                Expect.equal ( [ 0, 9, 1, 7, 2, 4, 8, 5, 6, 3, 0 ], True, True )
+                    ( List.map Tuple.first runs |> List.take 11
                     , lengthsOk
                     , World.zone 1 300 /= World.zone 2 300 || World.zone 1 100 /= World.zone 2 100 || World.zone 1 500 /= World.zone 2 500
                     )

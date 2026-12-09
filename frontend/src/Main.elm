@@ -2631,6 +2631,9 @@ friendsCard model =
 zoneName : Int -> String
 zoneName z =
     case z of
+        9 ->
+            "🏖️ Sunny Beach"
+
         1 ->
             "❄️ Winter Land"
 
