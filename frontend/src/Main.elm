@@ -358,6 +358,7 @@ skins =
     , ( "pig", "Pig", 15 )
     , ( "dog", "Dog", 15 )
     , ( "panda", "Panda", 20 )
+    , ( "fish", "Fish", 20 )
     , ( "penguin", "Penguin", 20 )
     , ( "fox", "Fox", 25 )
     , ( "parrot", "Parrot", 25 )

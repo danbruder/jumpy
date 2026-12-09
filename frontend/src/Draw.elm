@@ -4401,6 +4401,13 @@ pip p =
                 "frog" ->
                     [ smile 0.14 ]
 
+                "fish" ->
+                    -- A little "o" mouth, blowing a bubble.
+                    [ ellipse [ A.cx (f (cx + ex * 1.3)), A.cy (f (by + 0.1 + ey)), A.rx "0.035", A.ry (f (0.04 * squash)), A.fill "#c2452a" ] []
+                    , circle [ A.cx (f (cx + 0.1 + ex)), A.cy (f (by - 0.48)), A.r "0.04", A.fill "none", A.stroke "rgba(255,255,255,0.85)", A.strokeWidth "0.015" ] []
+                    , circle [ A.cx (f (cx + 0.16 + ex)), A.cy (f (by - 0.58)), A.r "0.025", A.fill "none", A.stroke "rgba(255,255,255,0.85)", A.strokeWidth "0.012" ] []
+                    ]
+
                 "dolphin" ->
                     [ ellipse [ A.cx (f (cx + ex * 1.4)), A.cy (f (by + 0.1 + ey)), A.rx "0.12", A.ry (f (0.065 * squash)), A.fill "#9fd3ee" ] []
                     , Svg.path [ A.d ("M" ++ f (cx - 0.08 + ex * 1.4) ++ " " ++ f (by + 0.1 + ey) ++ " q0.08 0.05 0.16 0"), A.stroke "#2b2433", A.strokeWidth "0.022", A.fill "none", A.strokeLinecap "round" ] []
@@ -4510,7 +4517,7 @@ pip p =
                     else
                         underEyes
                             ++ [ eye -0.12, eye 0.12 ]
-                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "starship", "dolphin" ] then
+                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "starship", "dolphin", "fish" ] then
                                     cheeks
 
                                 else
@@ -4580,6 +4587,12 @@ pip p =
                     [ rect [ A.x (f (cx - rx * 0.97)), A.y (f (by - ry * 0.62)), A.width (f (rx * 1.94)), A.height (f (0.07 * squash)), A.rx "0.02", A.fill "#e8413a" ] []
                     , Svg.path [ A.d ("M" ++ f (cx + rx * 0.9) ++ " " ++ f (by - ry * 0.58) ++ " q0.12 -0.02 0.2 -0.1 m-0.2 0.1 q0.14 0.03 0.2 0.04"), A.stroke "#e8413a", A.strokeWidth "0.05", A.fill "none", A.strokeLinecap "round" ] []
                     ]
+
+                "fish" ->
+                    -- Shiny scales on the sides.
+                    List.map
+                        (\( dx, dy ) -> Svg.path [ A.d ("M" ++ f (cx + dx - 0.04) ++ " " ++ f (by + dy) ++ " q0.04 0.05 0.08 0"), A.stroke "#e8742a", A.strokeWidth "0.02", A.fill "none", A.strokeLinecap "round" ] [])
+                        [ ( -0.24, 0.12 ), ( -0.2, 0.2 ), ( 0.24, 0.12 ), ( 0.2, 0.2 ), ( -0.26, -0.02 ), ( 0.26, -0.02 ) ]
 
                 "dolphin" ->
                     -- A pale belly.
@@ -4751,6 +4764,15 @@ pip p =
                     , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by + ry * 0.2) ++ " l-0.14 0.06 l0 0.32 l0.14 0.02 z M" ++ f (cx + w) ++ " " ++ f (by + ry * 0.2) ++ " l0.14 0.06 l0 0.32 l-0.14 0.02 z"), A.fill flapC, A.strokeLinejoin "round" ] []
                     , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by - ry * 1.08 + 0.1) ++ " Q" ++ f (cx - w) ++ " " ++ f (top - 0.2) ++ " " ++ f cx ++ " " ++ f (top - 0.27) ++ " Q" ++ f (cx + w) ++ " " ++ f (top - 0.2) ++ " " ++ f (cx + w) ++ " " ++ f (by - ry * 1.08 + 0.1) ++ " Z"), A.fill body ] []
                     , ellipse [ A.cx (f (cx - 0.08)), A.cy (f (top - 0.1)), A.rx "0.05", A.ry "0.09", A.fill "rgba(255,255,255,0.55)", A.transform ("rotate(25 " ++ f (cx - 0.08) ++ " " ++ f (top - 0.1) ++ ")") ] []
+                    ]
+
+                "fish" ->
+                    -- A frilly fin on top, a tail fanning out behind and
+                    -- two little side fins.
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.16) ++ " " ++ f (top + 0.1) ++ " q0.04 -0.2 0.16 -0.18 q0.1 -0.04 0.16 0.18 z"), A.fill "#ffb347" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + rx * 0.6) ++ " " ++ f (by - 0.02) ++ " l0.26 -0.2 q-0.06 0.22 0 0.42 z"), A.fill "#ffb347" ] []
+                    , ellipse [ A.cx (f (cx - rx * 0.95)), A.cy (f (by + ry * 0.3)), A.rx "0.09", A.ry (f (0.05 * squash)), A.fill "#ffb347", A.transform ("rotate(25 " ++ f (cx - rx * 0.95) ++ " " ++ f (by + ry * 0.3) ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + rx * 0.95)), A.cy (f (by + ry * 0.3)), A.rx "0.09", A.ry (f (0.05 * squash)), A.fill "#ffb347", A.transform ("rotate(-25 " ++ f (cx + rx * 0.95) ++ " " ++ f (by + ry * 0.3) ++ ")") ] []
                     ]
 
                 "dolphin" ->
@@ -4947,6 +4969,9 @@ skinColors p =
 
         "dolphin" ->
             ( "#7cc3e8", "#5aa6d0" )
+
+        "fish" ->
+            ( "#ff8c3a", "#e06d22" )
 
         "astronaut" ->
             ( "#f6f7fb", "#cfd5df" )
