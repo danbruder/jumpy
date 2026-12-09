@@ -116,6 +116,15 @@ pub fn sweep_sessions(conn: &Connection) -> Result<usize> {
     Ok(conn.execute("DELETE FROM sessions WHERE created_at <= ?1", [session_cutoff()])?)
 }
 
+/// New names are one word (dan, 2026-12-09); names claimed before that
+/// keep their spaces.
+pub fn no_spaces(name: &str) -> Result<()> {
+    if name.trim().contains(char::is_whitespace) {
+        return Err(oops("Names can't have spaces. Try one word, like PipTheFrog."));
+    }
+    Ok(())
+}
+
 /// Whether someone has claimed this name.
 pub fn claimed(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn.query_row("SELECT count(*) FROM accounts WHERE key = ?1", [key_of(name)], |r| r.get::<_, i64>(0))? > 0)
@@ -137,6 +146,7 @@ pub fn claim(conn: &Connection, name: &str, password: &str, wallet: Wallet) -> R
 /// Whether this name and password could be claimed, before the (slow)
 /// hashing. Returns the name as it will show.
 pub fn check_claim(conn: &Connection, name: &str, password: &str) -> Result<String> {
+    no_spaces(name)?;
     let shown = clean_name(name);
     if shown.is_empty() || key_of(&shown) != key_of(name) {
         return Err(oops("Pick another name to claim."));
@@ -150,6 +160,7 @@ pub fn check_claim(conn: &Connection, name: &str, password: &str) -> Result<Stri
 
 /// Claim a name with an already hashed password.
 pub fn claim_hashed(conn: &Connection, name: &str, pass_hash: &str, wallet: Wallet) -> Result<(Account, String)> {
+    no_spaces(name)?;
     let shown = clean_name(name);
     if shown.is_empty() || key_of(&shown) != key_of(name) {
         return Err(oops("Pick another name to claim."));
@@ -354,6 +365,7 @@ mod tests {
         let db = crate::db::Db::temp();
         let w = db.write();
         assert!(claim(&w, "Dan", "short", wallet()).is_err(), "password too short");
+        assert!(claim(&w, "Dan The Man", "hopper123", wallet()).is_err(), "no spaces");
         let (acc, token) = claim(&w, "  Dan ", "hopper123", wallet()).unwrap();
         assert_eq!(acc.zones, None, "no worlds picked yet");
         save_zones(&w, &acc.key, &[0, 3]).unwrap();

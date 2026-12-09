@@ -192,6 +192,7 @@ pub fn delete_account(conn: &Connection, key: &str) -> Result<bool> {
 /// all move to the new name. Returns the new name as it shows.
 pub fn rename(conn: &Connection, old: &str, to: &str) -> Result<String> {
     use crate::accounts::key_of;
+    crate::accounts::no_spaces(to)?;
     let shown = crate::util::clean_name(to);
     if shown.is_empty() || key_of(&shown) != key_of(to) {
         return Err(oops("That name isn't allowed. Try another."));
@@ -200,6 +201,13 @@ pub fn rename(conn: &Connection, old: &str, to: &str) -> Result<String> {
     if new != old && crate::accounts::claimed(conn, &shown)? {
         return Err(oops(format!("“{shown}” is already taken.")));
     }
+    move_account(conn, old, &new, &shown)?;
+    Ok(shown)
+}
+
+/// Move an account to a new key and name, with everything that points at
+/// it. No checks: `rename` does those.
+pub(crate) fn move_account(conn: &Connection, old: &str, new: &str, shown: &str) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
     if tx.execute("UPDATE accounts SET key = ?2, name = ?3 WHERE key = ?1", params![old, new, shown])? == 0 {
@@ -212,7 +220,7 @@ pub fn rename(conn: &Connection, old: &str, to: &str) -> Result<String> {
     }
     tx.execute("UPDATE scores SET account = ?2, name = ?3 WHERE account = ?1", params![old, new, shown])?;
     tx.commit()?;
-    Ok(shown)
+    Ok(())
 }
 
 /// How someone first came, as their page remembers it: a room link or
