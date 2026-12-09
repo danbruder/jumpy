@@ -95,7 +95,7 @@
         else liveConnect();
       }
       function liveConnect() {
-        if (liveSock || navigator.onLine === false) return;
+        if (liveSock || navigator.onLine === false || document.hidden) return;
         clearTimeout(liveTimer);
         var s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/live");
         liveSock = s;
@@ -108,7 +108,17 @@
       }
       liveConnect();
       app.ports.soloSend.subscribe(function (m) { if (liveSock && liveSock.readyState === 1) liveSock.send(JSON.stringify(m)); });
-      document.addEventListener("visibilitychange", function () { if (!document.hidden && !liveSock) liveConnect(); });
+      // Away for a minute (tab hidden, laptop shut) or gone: drop the live
+      // socket so friends don't see you online. Back again: reconnect.
+      var awayTimer = null;
+      function liveDrop() { var s = liveSock; liveSock = null; clearTimeout(liveTimer); if (s) s.close(); }
+      document.addEventListener("visibilitychange", function () {
+        clearTimeout(awayTimer);
+        if (document.hidden) awayTimer = setTimeout(liveDrop, 60000);
+        else if (!liveSock) { liveRetry = 0; liveConnect(); }
+      });
+      addEventListener("pagehide", liveDrop);
+      addEventListener("pageshow", function (e) { if (e.persisted && !liveSock) liveConnect(); });
       addEventListener("offline", function () { app.ports.netStatus.send(false); });
       flush();
 

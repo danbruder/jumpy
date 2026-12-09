@@ -145,14 +145,49 @@ async fn live(State(app): State<App>, headers: HeaderMap, upgrade: WebSocketUpgr
     upgrade.on_upgrade(move |socket| live_loop(app, socket))
 }
 
+/// Keeps a socket honest: a ping every 10 seconds, and the socket counts as
+/// gone once nothing (not even a pong) has come back for 30. A laptop that
+/// goes to sleep never closes its sockets, so without this its player would
+/// look online for a long time.
+struct Heartbeat {
+    ping: tokio::time::Interval,
+    seen: tokio::time::Instant,
+}
+
+impl Heartbeat {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+    const SILENCE: std::time::Duration = std::time::Duration::from_secs(30);
+
+    fn new() -> Self {
+        let now = tokio::time::Instant::now();
+        Heartbeat { ping: tokio::time::interval_at(now + Self::EVERY, Self::EVERY), seen: now }
+    }
+
+    fn saw(&mut self) {
+        self.seen = tokio::time::Instant::now();
+    }
+
+    async fn tick(&mut self) {
+        self.ping.tick().await;
+    }
+
+    fn alive(&self) -> bool {
+        self.seen.elapsed() < Self::SILENCE
+    }
+}
+
+/// Send a ping, giving up if the socket can't take it within a few seconds.
+async fn send_ping(tx: &mut futures_util::stream::SplitSink<WebSocket, Message>) -> bool {
+    matches!(tokio::time::timeout(std::time::Duration::from_secs(5), tx.send(Message::Ping(Bytes::new()))).await, Ok(Ok(())))
+}
+
 async fn live_loop(app: App, socket: WebSocket) {
     let (mut tx, mut rx) = socket.split();
     let mut pulse = app.presence.pulse.subscribe();
     let tab = app.presence.arrive();
     let mut me: Option<accounts::Account> = None;
     let mut last = String::new();
-    let every = std::time::Duration::from_secs(20);
-    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    let mut beat = Heartbeat::new();
     loop {
         // Send the view if it changed since the last one.
         match api::live_view(&app, me.as_ref()) {
@@ -170,6 +205,7 @@ async fn live_loop(app: App, socket: WebSocket) {
         tokio::select! {
             msg = rx.next() => {
                 let Some(Ok(msg)) = msg else { break };
+                beat.saw();
                 let Message::Text(text) = msg else { continue };
                 let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
                 match (v["type"].as_str(), &me) {
@@ -214,8 +250,8 @@ async fn live_loop(app: App, socket: WebSocket) {
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                 pulse.borrow_and_update();
             }
-            _ = ping.tick() => {
-                if tx.send(Message::Ping(Bytes::new())).await.is_err() {
+            _ = beat.tick() => {
+                if !beat.alive() || !send_ping(&mut tx).await {
                     break;
                 }
             }
@@ -242,12 +278,12 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
     let mut events = app.solos.tx.subscribe();
     let id = format!("watch/{them}");
     let mut allowed = false;
-    let every = std::time::Duration::from_secs(20);
-    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    let mut beat = Heartbeat::new();
     loop {
         let out = tokio::select! {
             msg = rx.next() => {
                 let Some(Ok(msg)) = msg else { break };
+                beat.saw();
                 let Message::Text(text) = msg else { continue };
                 let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
                 if v["type"] != "join" || allowed {
@@ -279,8 +315,8 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
-            _ = ping.tick() => {
-                if tx.send(Message::Ping(Bytes::new())).await.is_err() {
+            _ = beat.tick() => {
+                if !beat.alive() || !send_ping(&mut tx).await {
                     break;
                 }
                 continue;
@@ -309,14 +345,14 @@ async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
     let mut events = room.tx.subscribe();
     // Who this socket is, once it has said (`join`).
     let mut pid: Option<String> = None;
-    let every = std::time::Duration::from_secs(20);
-    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    let mut beat = Heartbeat::new();
     let snapshot = |pid: &Option<String>| app.hub.view(&room, pid.as_deref()).to_string();
     if tx.send(Message::Text(snapshot(&pid).into())).await.is_ok() {
         loop {
             tokio::select! {
                 msg = rx.next() => {
                     let Some(Ok(msg)) = msg else { break };
+                    beat.saw();
                     let Message::Text(text) = msg else { continue };
                     let action = match serde_json::from_str::<Action>(&text) {
                         Ok(a) => a,
@@ -357,8 +393,8 @@ async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
                         break;
                     }
                 }
-                _ = ping.tick() => {
-                    if tx.send(Message::Ping(Bytes::new())).await.is_err() {
+                _ = beat.tick() => {
+                    if !beat.alive() || !send_ping(&mut tx).await {
                         break;
                     }
                 }
