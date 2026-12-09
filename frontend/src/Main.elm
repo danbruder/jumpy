@@ -390,6 +390,10 @@ init flags url key =
         , if flags.token /= "" && flags.online then
             rpc "me" [ ( "token", JE.string flags.token ) ] GotMe (D.field "account" accountDecoder)
 
+          else if flags.name /= "" && flags.online then
+            -- A guest name someone has claimed since can't be used any more.
+            rpc "cleanName" [ ( "name", JE.string flags.name ) ] GuestChecked (D.field "claimed" D.bool)
+
           else
             Cmd.none
         ]
@@ -596,6 +600,7 @@ type Msg
     | KnockTick Time.Posix
     | KnockStatus (Result String String)
     | CancelKnock
+    | GuestChecked (Result String Bool)
     | Admit String Bool
     | CloseShop
     | Wear String
@@ -813,7 +818,16 @@ update msg model =
                             ( model, Cmd.none )
 
                 Ok "error" ->
-                    ( { model | notice = D.decodeValue (D.field "message" D.string) v |> Result.toMaybe }, Cmd.none )
+                    let
+                        message =
+                            D.decodeValue (D.field "message" D.string) v |> Result.withDefault ""
+                    in
+                    if String.contains "is claimed" message then
+                        -- A guest under someone's claimed name: ask for another.
+                        ( { model | notice = Just message, name = "", draft = "", joined = False }, saveName "" )
+
+                    else
+                        ( { model | notice = Just message }, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
@@ -935,7 +949,7 @@ update msg model =
                         , notice = Nothing
                     }
             in
-            ( m, Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m ] )
+            join m |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m ])
 
         GotAuth _ (Err e) ->
             let
@@ -1027,6 +1041,16 @@ update msg model =
                     ( model, Cmd.none )
 
         KnockStatus (Err _) ->
+            ( model, Cmd.none )
+
+        GuestChecked (Ok True) ->
+            if model.account == Nothing && model.name /= "" then
+                ( { model | notice = Just ("“" ++ model.name ++ "” has been claimed by someone. Pick another name, or log in if it's yours."), name = "", draft = "" }, saveName "" )
+
+            else
+                ( model, Cmd.none )
+
+        GuestChecked _ ->
             ( model, Cmd.none )
 
         CancelKnock ->
@@ -2923,6 +2947,8 @@ partyHud id model =
                     [ logo
                     , p [ class "tagline" ] [ text "You've been invited to hop! What should we call you?" ]
                     , nameForm model "Join"
+                    , notice model
+                    , p [ class "account-links" ] [ text "Claimed a name? ", button [ class "link", E.onClick (OpenPanel LoginP) ] [ text "Log in" ] ]
                     ]
                 ]
 

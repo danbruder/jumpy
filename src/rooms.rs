@@ -276,10 +276,9 @@ impl Hub {
                     None => {
                         let n = clean_name(&name);
                         if crate::accounts::claimed(&self.db.read(), &n)? {
-                            clean_name(&format!("Guest {n}"))
-                        } else {
-                            n
+                            return Err(oops(claimed_msg(&n)));
                         }
+                        n
                     }
                 };
                 let account = account.map(|a| a.key);
@@ -408,6 +407,12 @@ impl Hub {
     }
 }
 
+/// What a guest hears when their name belongs to someone. The page looks
+/// for "is claimed" to ask for another name.
+pub fn claimed_msg(name: &str) -> String {
+    format!("“{name}” is claimed. Pick another name, or log in if it's yours.")
+}
+
 fn end_if_done(s: &mut State) {
     if s.phase == Phase::Playing && !s.seats.iter().any(|x| x.playing && x.alive) {
         s.phase = Phase::Over;
@@ -500,10 +505,12 @@ mod tests {
         let (_, token) = crate::accounts::claim(&hub.db.write(), "Ann", "hopper123", w).unwrap();
         let room = hub.room("knock1").unwrap();
         hub.act(&room, "a", Action::Join { pid: "a".into(), name: "whatever".into(), skin: None, token: Some(token) }).unwrap();
-        hub.act(&room, "g", Action::Join { pid: "g".into(), name: "ann".into(), skin: None, token: None }).unwrap();
+        let e = hub.act(&room, "g", Action::Join { pid: "g".into(), name: "ann".into(), skin: None, token: None }).unwrap_err();
+        assert!(e.to_string().contains("is claimed"), "guests can't play as a claimed name");
+        hub.act(&room, "g", Action::Join { pid: "g".into(), name: "Gus".into(), skin: None, token: None }).unwrap();
         let v = hub.view(&room, Some("a"));
         assert_eq!(v["seats"][0]["name"], "Ann");
-        assert_eq!(v["seats"][1]["name"], "Guest ann");
+        assert_eq!(v["seats"][1]["name"], "Gus");
         assert_eq!(hub.where_is("ann").as_deref(), Some("knock1"));
         hub.knock("knock1", "bo", "Bo").unwrap();
         assert_eq!(hub.knock_status("knock1", "bo"), "waiting");

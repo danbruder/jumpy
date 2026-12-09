@@ -166,8 +166,9 @@ async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
                             tracing::error!(error = %format!("{e:#}"), "room action failed");
                             "Something went wrong on our end.".to_string()
                         };
-                        if message.contains("full") {
-                            // A watcher: not in the room, so nothing to leave.
+                        if message.contains("full") || message.contains("is claimed") {
+                            // Not seated (a watcher, or a guest picking another
+                            // name), so nothing to leave and free to join again.
                             pid = None;
                         }
                         let err = json!({"type": "error", "message": message}).to_string();
