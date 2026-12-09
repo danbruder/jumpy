@@ -4592,7 +4592,7 @@ pip p =
                     -- Shiny scales on the sides.
                     List.map
                         (\( dx, dy ) -> Svg.path [ A.d ("M" ++ f (cx + dx - 0.04) ++ " " ++ f (by + dy) ++ " q0.04 0.05 0.08 0"), A.stroke "#e8742a", A.strokeWidth "0.02", A.fill "none", A.strokeLinecap "round" ] [])
-                        [ ( -0.24, 0.12 ), ( -0.2, 0.2 ), ( 0.24, 0.12 ), ( 0.2, 0.2 ), ( -0.26, -0.02 ), ( 0.26, -0.02 ) ]
+                        [ ( -0.24, 0.12 ), ( -0.2, 0.2 ), ( 0.24, 0.12 ), ( 0.2, 0.2 ) ]
 
                 "dolphin" ->
                     -- A pale belly.
