@@ -368,6 +368,7 @@ skins =
     , ( "frog", "Frog", 40 )
     , ( "ninja", "Ninja", 45 )
     , ( "hotsauce", "Hot Sauce", 50 )
+    , ( "dolphin", "Dolphin", 55 )
     , ( "astronaut", "Astronaut", 70 )
     , ( "unicorn", "Unicorn", 60 )
     , ( "duck", "Duck", 80 )

@@ -4401,6 +4401,12 @@ pip p =
                 "frog" ->
                     [ smile 0.14 ]
 
+                "dolphin" ->
+                    [ ellipse [ A.cx (f (cx + ex * 1.4)), A.cy (f (by + 0.1 + ey)), A.rx "0.12", A.ry (f (0.065 * squash)), A.fill "#9fd3ee" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.08 + ex * 1.4) ++ " " ++ f (by + 0.1 + ey) ++ " q0.08 0.05 0.16 0"), A.stroke "#2b2433", A.strokeWidth "0.022", A.fill "none", A.strokeLinecap "round" ] []
+                    , circle [ A.cx (f (cx + 0.02)), A.cy (f (top + 0.05)), A.r "0.025", A.fill "#4f8fb8" ] []
+                    ]
+
                 "astronaut" ->
                     [ Svg.path [ A.d ("M" ++ f (cx - 0.045 + ex) ++ " " ++ f (by + 0.075 + ey) ++ " q0.045 0.04 0.09 0"), A.stroke "#ffffff", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] [] ]
 
@@ -4504,7 +4510,7 @@ pip p =
                     else
                         underEyes
                             ++ [ eye -0.12, eye 0.12 ]
-                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "starship" ] then
+                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "starship", "dolphin" ] then
                                     cheeks
 
                                 else
@@ -4574,6 +4580,10 @@ pip p =
                     [ rect [ A.x (f (cx - rx * 0.97)), A.y (f (by - ry * 0.62)), A.width (f (rx * 1.94)), A.height (f (0.07 * squash)), A.rx "0.02", A.fill "#e8413a" ] []
                     , Svg.path [ A.d ("M" ++ f (cx + rx * 0.9) ++ " " ++ f (by - ry * 0.58) ++ " q0.12 -0.02 0.2 -0.1 m-0.2 0.1 q0.14 0.03 0.2 0.04"), A.stroke "#e8413a", A.strokeWidth "0.05", A.fill "none", A.strokeLinecap "round" ] []
                     ]
+
+                "dolphin" ->
+                    -- A pale belly.
+                    [ ellipse [ A.cx (f cx), A.cy (f (by + ry * 0.5)), A.rx (f (rx * 0.66)), A.ry (f (ry * 0.45)), A.fill "#e6f4fb" ] [] ]
 
                 "astronaut" ->
                     -- A chest panel with three buttons, and a mission patch.
@@ -4741,6 +4751,13 @@ pip p =
                     , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by + ry * 0.2) ++ " l-0.14 0.06 l0 0.32 l0.14 0.02 z M" ++ f (cx + w) ++ " " ++ f (by + ry * 0.2) ++ " l0.14 0.06 l0 0.32 l-0.14 0.02 z"), A.fill flapC, A.strokeLinejoin "round" ] []
                     , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by - ry * 1.08 + 0.1) ++ " Q" ++ f (cx - w) ++ " " ++ f (top - 0.2) ++ " " ++ f cx ++ " " ++ f (top - 0.27) ++ " Q" ++ f (cx + w) ++ " " ++ f (top - 0.2) ++ " " ++ f (cx + w) ++ " " ++ f (by - ry * 1.08 + 0.1) ++ " Z"), A.fill body ] []
                     , ellipse [ A.cx (f (cx - 0.08)), A.cy (f (top - 0.1)), A.rx "0.05", A.ry "0.09", A.fill "rgba(255,255,255,0.55)", A.transform ("rotate(25 " ++ f (cx - 0.08) ++ " " ++ f (top - 0.1) ++ ")") ] []
+                    ]
+
+                "dolphin" ->
+                    -- A curved dorsal fin on top and two little flippers.
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.12) ++ " " ++ f (top + 0.08) ++ " Q" ++ f (cx - 0.02) ++ " " ++ f (top - 0.08) ++ " " ++ f (cx + 0.12) ++ " " ++ f (top - 0.2) ++ " Q" ++ f (cx + 0.08) ++ " " ++ f (top - 0.02) ++ " " ++ f (cx + 0.14) ++ " " ++ f (top + 0.08) ++ " Z"), A.fill shade ] []
+                    , ellipse [ A.cx (f (cx - rx * 0.95)), A.cy (f (by + ry * 0.35)), A.rx "0.1", A.ry (f (0.05 * squash)), A.fill shade, A.transform ("rotate(30 " ++ f (cx - rx * 0.95) ++ " " ++ f (by + ry * 0.35) ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + rx * 0.95)), A.cy (f (by + ry * 0.35)), A.rx "0.1", A.ry (f (0.05 * squash)), A.fill shade, A.transform ("rotate(-30 " ++ f (cx + rx * 0.95) ++ " " ++ f (by + ry * 0.35) ++ ")") ] []
                     ]
 
                 "astronaut" ->
@@ -4927,6 +4944,9 @@ skinColors p =
 
         "starship" ->
             ( "#dfe3ea", "#a9b0bc" )
+
+        "dolphin" ->
+            ( "#7cc3e8", "#5aa6d0" )
 
         "astronaut" ->
             ( "#f6f7fb", "#cfd5df" )
