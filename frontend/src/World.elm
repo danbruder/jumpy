@@ -358,22 +358,22 @@ build seed y kind g prev =
                     else if truck && k < 0.2 then
                         doubleDecker
 
-                    else if truck && k < 0.29 then
+                    else if truck && k < 0.245 then
                         iceCream
 
-                    else if truck && k < 0.36 then
+                    else if truck && k < 0.26 then
                         bacon
 
                     else if not truck && k < 0.12 then
                         burger
 
-                    else if not truck && k < 0.2 then
+                    else if not truck && k < 0.14 then
                         egg
 
                     else
                         pick (r (30 + i)) 0 5
             in
-            if y >= 8 && r 19 < 0.07 then
+            if y >= 8 && r 19 < 0.045 then
                 -- A race lane: empty, until a race car screams through.
                 { base | speed = 13 + d * 3, movers = [ { at = r 17 * f1Cycle, len = 1.9, look = f1, sinks = False } ] }
 
@@ -417,7 +417,7 @@ build seed y kind g prev =
                         else
                             dir
                 in
-                if city y && r 21 < 0.3 then
+                if city y && r 21 < 0.08 then
                     -- A cruise ship: one long, slow, steady ride.
                     { base
                         | dir = riverDir
@@ -432,7 +432,7 @@ build seed y kind g prev =
                         , movers =
                             spread (r 17) 3 len 20 (always 0) (\i -> r (40 + i))
                                 -- Deeper in, some logs bob under now and then.
-                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < 0.35 })
+                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < 0.2 })
                     }
 
         Rail ->
@@ -455,8 +455,8 @@ withCoins chance where_ r =
 
 
 {-| Which part of the world row y is in. Every 50 rows the look moves
-on: meadow (0), snow (1), desert (2), volcano (4), rainbow (5), sakura
-(6), night (3), then round again.
+on: meadow (0), snow (1), North Pole (7), desert (2), volcano (4),
+Halloween (8), rainbow (5), sakura (6), night (3), then round again.
 -}
 zone : Int -> Int
 zone y =
@@ -464,21 +464,33 @@ zone y =
         0
 
     else
-        case modBy 7 (y // 50) of
+        case modBy 9 (y // 50) of
+            0 ->
+                0
+
+            1 ->
+                1
+
+            2 ->
+                7
+
             3 ->
-                4
+                2
 
             4 ->
-                5
+                4
 
             5 ->
-                6
+                8
 
             6 ->
-                3
+                5
 
-            n ->
-                n
+            7 ->
+                6
+
+            _ ->
+                3
 
 
 {-| Whether row y is in a city stretch. The road alternates between
@@ -491,21 +503,21 @@ city y =
 
 sinkPhase : Float -> Mover -> Float
 sinkPhase t m =
-    loop (t + m.at * 0.37) 6
+    loop (t + m.at * 0.37) 10
 
 
 {-| A sinking log is under water.
 -}
 submerged : Float -> Mover -> Bool
 submerged t m =
-    m.sinks && sinkPhase t m > 4.4 && sinkPhase t m < 5.6
+    m.sinks && sinkPhase t m > 8.4 && sinkPhase t m < 9.6
 
 
 {-| A sinking log is about to go under (it shudders).
 -}
 sinkingSoon : Float -> Mover -> Bool
 sinkingSoon t m =
-    m.sinks && sinkPhase t m > 3.4 && sinkPhase t m <= 4.4
+    m.sinks && sinkPhase t m > 7.4 && sinkPhase t m <= 8.4
 
 
 {-| A race car laps a long way off screen, so it only shows up now and then.

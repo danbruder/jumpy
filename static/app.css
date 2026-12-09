@@ -659,3 +659,5 @@ input {
 }
 .online-now .live-dot { display: inline-block; flex: none; width: 7px; height: 7px; }
 .board-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zone-banner.z7 { background: repeating-linear-gradient(135deg, #fff 0 14px, #ffe3e0 14px 28px); } .zone-banner.z7 .zone-big { color: #d9372b; }
+.zone-banner.z8 { background: #2b2236; } .zone-banner.z8 .zone-big { color: #ff9b3d; } .zone-banner.z8 .zone-small { color: #c9b8e0; }

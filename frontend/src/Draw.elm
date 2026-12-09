@@ -149,6 +149,12 @@ palette z =
         2 ->
             { grassA = "#f2d690", grassB = "#ebcd80", road = "#7a6a5c", roadEdge = "#6a5b4e", dash = "#d9c49a", water = "#3fc1c0", waterEdge = "#33a9a8", streak = "#a6ece8", rail = "#d8c3a0" }
 
+        7 ->
+            { grassA = "#f8fbff", grassB = "#eef4fb", road = "#6b6f82", roadEdge = "#5b5f72", dash = "#ff6b6b", water = "#a9e2f7", waterEdge = "#8fd0ea", streak = "#ffffff", rail = "#d6d9e2" }
+
+        8 ->
+            { grassA = "#5d4c72", grassB = "#56466b", road = "#2f2a38", roadEdge = "#26222e", dash = "#ff9b3d", water = "#7bd65a", waterEdge = "#5fbd44", streak = "#c8f59d", rail = "#4a4152" }
+
         6 ->
             { grassA = "#bfe39a", grassB = "#b5da8e", road = "#5b5866", roadEdge = "#4c4957", dash = "#f4efe6", water = "#5fc3cf", waterEdge = "#4aaebb", streak = "#c9f1f4", rail = "#cdbca6" }
 
@@ -274,6 +280,12 @@ pavement r y =
                 6 ->
                     ( "#ece5d8", "#d8cebd", "#c4b8a3" )
 
+                7 ->
+                    ( "#f1f4f9", "#dde4ee", "#cfd8e5" )
+
+                8 ->
+                    ( "#4a4458", "#3f3a4c", "#36313f" )
+
                 _ ->
                     ( "#dfe2e8", "#cdd1da", "#bcc1cc" )
 
@@ -345,6 +357,49 @@ tuft r c =
 
             _ ->
                 Nothing
+
+    else if zone == 7 then
+        -- North Pole: snow sparkles and the odd dropped present.
+        case modBy 8 h of
+            0 ->
+                Just (circle [ A.cx (f x), A.cy (f y), A.r "0.035", A.fill "#ffffff" ] [])
+
+            1 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.16", A.ry "0.06", A.fill "#dfe8f4" ] [])
+
+            2 ->
+                Just
+                    (g []
+                        [ rect [ A.x (f (x - 0.08)), A.y (f (y - 0.08)), A.width "0.16", A.height "0.14", A.rx "0.02", A.fill (if modBy 2 (h // 8) == 0 then "#e8413a" else "#3fa65e") ] []
+                        , rect [ A.x (f (x - 0.015)), A.y (f (y - 0.08)), A.width "0.03", A.height "0.14", A.fill "#ffd23f" ] []
+                        , rect [ A.x (f (x - 0.08)), A.y (f (y - 0.025)), A.width "0.16", A.height "0.03", A.fill "#ffd23f" ] []
+                        ]
+                    )
+
+            _ ->
+                Nothing
+
+    else if zone == 8 then
+        -- Halloween: candy corn, little bones and wisps of mist.
+        case modBy 8 h of
+            0 ->
+                Just
+                    (g []
+                        [ Svg.polygon [ A.points (f (x - 0.06) ++ "," ++ f (y + 0.06) ++ " " ++ f (x + 0.06) ++ "," ++ f (y + 0.06) ++ " " ++ f x ++ "," ++ f (y - 0.1)), A.fill "#ff9b3d" ] []
+                        , Svg.polygon [ A.points (f (x - 0.06) ++ "," ++ f (y + 0.06) ++ " " ++ f (x + 0.06) ++ "," ++ f (y + 0.06) ++ " " ++ f (x + 0.04) ++ "," ++ f (y + 0.01) ++ " " ++ f (x - 0.04) ++ "," ++ f (y + 0.01)), A.fill "#ffd23f" ] []
+                        , Svg.polygon [ A.points (f (x - 0.02) ++ "," ++ f (y - 0.05) ++ " " ++ f (x + 0.02) ++ "," ++ f (y - 0.05) ++ " " ++ f x ++ "," ++ f (y - 0.1)), A.fill "#ffffff" ] []
+                        ]
+                    )
+
+            1 ->
+                Just (Svg.path [ A.d ("M" ++ f (x - 0.1) ++ " " ++ f y ++ " l0.2 0"), A.stroke "#e9e3d6", A.strokeWidth "0.04", A.strokeLinecap "round" ] [])
+
+            2 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.22", A.ry "0.05", A.fill "rgba(220,210,240,0.25)" ] [])
+
+            _ ->
+                Nothing
+
 
     else if zone == 6 then
         -- Sakura: fallen petals and the odd pebble.
@@ -425,7 +480,25 @@ pad zone y c =
         cx =
             toFloat c + 0.5
     in
-    if zone == 6 then
+    if zone == 7 then
+        -- A round slab of ice.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.56)), A.rx "0.42", A.ry "0.34", A.fill "#a9d4ec" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.42", A.ry "0.34", A.fill "#eef8ff" ] []
+            , ellipse [ A.cx (f (cx - 0.12)), A.cy (f (y + 0.42)), A.rx "0.14", A.ry "0.06", A.fill "#ffffff" ] []
+            ]
+
+    else if zone == 8 then
+        -- A floating pumpkin to hop on.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.6)), A.rx "0.4", A.ry "0.3", A.fill "#c45f1c" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.52)), A.rx "0.4", A.ry "0.3", A.fill "#ff8a2b" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.52)), A.rx "0.14", A.ry "0.3", A.fill "none", A.stroke "#d96a1e", A.strokeWidth "0.04" ] []
+            , rect [ A.x (f (cx - 0.04)), A.y (f (y + 0.16)), A.width "0.08", A.height "0.12", A.rx "0.02", A.fill "#5a7a2e" ] []
+            ]
+
+
+    else if zone == 6 then
         -- A lotus pad with a pink bloom.
         g []
             [ ellipse [ A.cx (f cx), A.cy (f (y + 0.56)), A.rx "0.42", A.ry "0.34", A.fill "#3f9a5c" ] []
@@ -555,7 +628,7 @@ layer t taken r pips fx =
             case r.kind of
                 Road ->
                     List.map (\m -> vehicle r (World.moverX r t m) y m) r.movers
-                        ++ (if zone == 3 then
+                        ++ (if zone == 3 || zone == 8 then
                                 List.map (\m -> headlight r (World.moverX r t m) y m) r.movers
 
                             else
@@ -749,6 +822,12 @@ building zone tall x y h =
                 5 ->
                     [ ( "#ffb8d9", "#f08fbd" ), ( "#b8e6ff", "#8fcff2" ), ( "#fff1a8", "#f2d675" ), ( "#c9f2c7", "#9ed99b" ) ]
 
+                7 ->
+                    [ ( "#e8584a", "#c4402f" ), ( "#3fa65e", "#2e8048" ), ( "#c98a55", "#a86c3c" ), ( "#f4ede2", "#d9cfbf" ) ]
+
+                8 ->
+                    [ ( "#5b4a72", "#463858" ), ( "#3f3a4c", "#2f2b3a" ), ( "#6b4f3f", "#523c30" ), ( "#4f5b4a", "#3c4638" ) ]
+
                 4 ->
                     [ ( "#5c4f52", "#463b3e" ), ( "#7a4b3e", "#5e392f" ), ( "#4f4a4f", "#3c373c" ), ( "#8a5a45", "#6b4535" ) ]
 
@@ -781,7 +860,7 @@ building zone tall x y h =
             base - hgt
 
         night =
-            zone == 3 || zone == 4
+            zone == 3 || zone == 4 || zone == 8
 
         window fl col =
             let
@@ -821,7 +900,7 @@ building zone tall x y h =
                 []
 
         snowCap =
-            if zone == 1 then
+            if zone == 1 || zone == 7 then
                 [ rect [ A.x (f (left - 0.02)), A.y (f (roofY - 0.06)), A.width "0.88", A.height "0.12", A.rx "0.06", A.fill "#ffffff" ] [] ]
 
             else
@@ -858,11 +937,184 @@ tree zone x y h =
         6 ->
             sakura x y h
 
+        7 ->
+            northPole x y h
+
+        8 ->
+            spooky x y h
+
         3 ->
             leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
 
         _ ->
             leafy [ ( "#4fae5a", "#3c8f47" ), ( "#5dbb63", "#46994d" ), ( "#3f9e6a", "#2f7f53" ) ] x y h
+
+
+{-| The North Pole's scenery: decorated fir trees, candy canes, stacks of
+presents and the odd snowman.
+-}
+northPole : Float -> Float -> Int -> Svg msg
+northPole x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.8)), A.rx "0.4", A.ry "0.14", A.fill "rgba(60,80,120,0.18)" ] []
+
+        tri w top bottom color =
+            Svg.polygon [ A.points (f (cx - w) ++ "," ++ f bottom ++ " " ++ f (cx + w) ++ "," ++ f bottom ++ " " ++ f cx ++ "," ++ f top), A.fill color ] []
+    in
+    case modBy 6 h of
+        0 ->
+            -- A candy cane.
+            g []
+                [ shadow
+                , Svg.path [ A.d ("M" ++ f (cx + 0.05) ++ " " ++ f base ++ " L" ++ f (cx + 0.05) ++ " " ++ f (base - 0.75) ++ " Q" ++ f (cx + 0.05) ++ " " ++ f (base - 1.0) ++ " " ++ f (cx - 0.15) ++ " " ++ f (base - 0.95) ++ " Q" ++ f (cx - 0.3) ++ " " ++ f (base - 0.9) ++ " " ++ f (cx - 0.28) ++ " " ++ f (base - 0.75)), A.stroke "#ffffff", A.strokeWidth "0.14", A.fill "none", A.strokeLinecap "round" ] []
+                , Svg.path [ A.d ("M" ++ f (cx + 0.05) ++ " " ++ f base ++ " L" ++ f (cx + 0.05) ++ " " ++ f (base - 0.75) ++ " Q" ++ f (cx + 0.05) ++ " " ++ f (base - 1.0) ++ " " ++ f (cx - 0.15) ++ " " ++ f (base - 0.95) ++ " Q" ++ f (cx - 0.3) ++ " " ++ f (base - 0.9) ++ " " ++ f (cx - 0.28) ++ " " ++ f (base - 0.75)), A.stroke "#e8413a", A.strokeWidth "0.14", A.strokeDasharray "0.1 0.1", A.fill "none" ] []
+                ]
+
+        1 ->
+            -- A stack of presents.
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.34)), A.y (f (base - 0.4)), A.width "0.44", A.height "0.4", A.rx "0.04", A.fill "#3fa65e" ] []
+                , rect [ A.x (f (cx - 0.15)), A.y (f (base - 0.4)), A.width "0.06", A.height "0.4", A.fill "#ffd23f" ] []
+                , rect [ A.x (f (cx + 0.06)), A.y (f (base - 0.3)), A.width "0.3", A.height "0.3", A.rx "0.04", A.fill "#e8413a" ] []
+                , rect [ A.x (f (cx + 0.18)), A.y (f (base - 0.3)), A.width "0.05", A.height "0.3", A.fill "#ffffff" ] []
+                , rect [ A.x (f (cx - 0.24)), A.y (f (base - 0.68)), A.width "0.3", A.height "0.28", A.rx "0.04", A.fill "#6fa8ff" ] []
+                , rect [ A.x (f (cx - 0.12)), A.y (f (base - 0.68)), A.width "0.05", A.height "0.28", A.fill "#ffffff" ] []
+                , circle [ A.cx (f (cx - 0.12)), A.cy (f (base - 0.7)), A.r "0.06", A.fill "#ffffff" ] []
+                ]
+
+        2 ->
+            -- A snowman with a carrot nose and a scarf.
+            g []
+                [ shadow
+                , circle [ A.cx (f cx), A.cy (f (base - 0.2)), A.r "0.24", A.fill "#ffffff" ] []
+                , circle [ A.cx (f cx), A.cy (f (base - 0.56)), A.r "0.17", A.fill "#ffffff" ] []
+                , rect [ A.x (f (cx - 0.16)), A.y (f (base - 0.44)), A.width "0.32", A.height "0.06", A.rx "0.03", A.fill "#e8413a" ] []
+                , circle [ A.cx (f (cx - 0.06)), A.cy (f (base - 0.6)), A.r "0.022", A.fill "#2b2433" ] []
+                , circle [ A.cx (f (cx + 0.06)), A.cy (f (base - 0.6)), A.r "0.022", A.fill "#2b2433" ] []
+                , Svg.polygon [ A.points (f cx ++ "," ++ f (base - 0.56) ++ " " ++ f (cx + 0.16) ++ "," ++ f (base - 0.53) ++ " " ++ f cx ++ "," ++ f (base - 0.52)), A.fill "#ff8a3d" ] []
+                , rect [ A.x (f (cx - 0.12)), A.y (f (base - 0.8)), A.width "0.24", A.height "0.06", A.fill "#2b2433" ] []
+                , rect [ A.x (f (cx - 0.08)), A.y (f (base - 0.96)), A.width "0.16", A.height "0.18", A.fill "#2b2433" ] []
+                ]
+
+        _ ->
+            -- A fir tree hung with baubles, a star on top.
+            let
+                bauble dx dy c =
+                    circle [ A.cx (f (cx + dx)), A.cy (f (base + dy)), A.r "0.045", A.fill c ] []
+            in
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.06)), A.y (f (base - 0.16)), A.width "0.12", A.height "0.16", A.fill "#7a5236" ] []
+                , tri 0.42 (base - 0.62) (base - 0.12) "#2e8048"
+                , tri 0.34 (base - 0.9) (base - 0.42) "#38955a"
+                , tri 0.25 (base - 1.12) (base - 0.7) "#43a866"
+                , Svg.path [ A.d ("M" ++ f (cx - 0.3) ++ " " ++ f (base - 0.3) ++ " Q" ++ f cx ++ " " ++ f (base - 0.18) ++ " " ++ f (cx + 0.3) ++ " " ++ f (base - 0.36)), A.stroke "#ffd23f", A.strokeWidth "0.03", A.fill "none" ] []
+                , bauble -0.2 -0.24 "#e8413a"
+                , bauble 0.16 -0.3 "#6fa8ff"
+                , bauble -0.06 -0.56 "#ffd23f"
+                , bauble 0.14 -0.62 "#e8413a"
+                , bauble -0.08 -0.84 "#ff7eb6"
+                , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (base - 1.24) ++ " l0.04 0.08 l0.09 0.01 l-0.07 0.06 l0.02 0.09 l-0.08 -0.05 l-0.08 0.05 l0.02 -0.09 l-0.07 -0.06 l0.09 -0.01 Z"), A.fill "#ffd23f" ] []
+                ]
+
+
+{-| Spooky Hollow's scenery: jack-o'-lanterns, crooked bare trees and
+tombstones.
+-}
+spooky : Float -> Float -> Int -> Svg msg
+spooky x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.04)), A.cy (f (y + 0.8)), A.rx "0.4", A.ry "0.14", A.fill "rgba(10,0,20,0.3)" ] []
+    in
+    case modBy 5 h of
+        0 ->
+            -- A crooked bare tree.
+            g []
+                [ shadow
+                , Svg.path [ A.d ("M" ++ f (cx - 0.08) ++ " " ++ f base ++ " L" ++ f (cx - 0.04) ++ " " ++ f (base - 0.7) ++ " L" ++ f (cx - 0.3) ++ " " ++ f (base - 1.0) ++ " M" ++ f (cx - 0.04) ++ " " ++ f (base - 0.55) ++ " L" ++ f (cx + 0.28) ++ " " ++ f (base - 0.9) ++ " L" ++ f (cx + 0.36) ++ " " ++ f (base - 1.05) ++ " M" ++ f (cx + 0.14) ++ " " ++ f (base - 0.72) ++ " L" ++ f (cx + 0.06) ++ " " ++ f (base - 1.1)), A.stroke "#2e2433", A.strokeWidth "0.1", A.fill "none", A.strokeLinecap "round", A.strokeLinejoin "round" ] []
+                , rect [ A.x (f (cx - 0.12)), A.y (f (base - 0.4)), A.width "0.16", A.height "0.4", A.rx "0.04", A.fill "#2e2433" ] []
+                ]
+
+        1 ->
+            -- A tombstone.
+            g []
+                [ shadow
+                , Svg.path [ A.d ("M" ++ f (cx - 0.24) ++ " " ++ f base ++ " L" ++ f (cx - 0.24) ++ " " ++ f (base - 0.5) ++ " Q" ++ f (cx - 0.24) ++ " " ++ f (base - 0.78) ++ " " ++ f cx ++ " " ++ f (base - 0.78) ++ " Q" ++ f (cx + 0.24) ++ " " ++ f (base - 0.78) ++ " " ++ f (cx + 0.24) ++ " " ++ f (base - 0.5) ++ " L" ++ f (cx + 0.24) ++ " " ++ f base ++ " Z"), A.fill "#8d8a9c" ] []
+                , rect [ A.x (f (cx - 0.02)), A.y (f (base - 0.62)), A.width "0.04", A.height "0.24", A.fill "#6c6979" ] []
+                , rect [ A.x (f (cx - 0.1)), A.y (f (base - 0.54)), A.width "0.2", A.height "0.04", A.fill "#6c6979" ] []
+                , ellipse [ A.cx (f cx), A.cy (f base), A.rx "0.3", A.ry "0.06", A.fill "#3f5a35" ] []
+                ]
+
+        _ ->
+            -- A jack-o'-lantern with a glowing face.
+            g []
+                [ shadow
+                , circle [ A.cx (f cx), A.cy (f (base - 0.3)), A.r "0.5", A.fill "rgba(255,170,60,0.12)" ] []
+                , ellipse [ A.cx (f cx), A.cy (f (base - 0.26)), A.rx "0.36", A.ry "0.28", A.fill "#d96a1e" ] []
+                , ellipse [ A.cx (f cx), A.cy (f (base - 0.3)), A.rx "0.36", A.ry "0.28", A.fill "#ff8a2b" ] []
+                , ellipse [ A.cx (f cx), A.cy (f (base - 0.3)), A.rx "0.13", A.ry "0.28", A.fill "none", A.stroke "#e2741f", A.strokeWidth "0.035" ] []
+                , rect [ A.x (f (cx - 0.04)), A.y (f (base - 0.66)), A.width "0.08", A.height "0.12", A.rx "0.02", A.fill "#5a7a2e" ] []
+                , Svg.polygon [ A.points (f (cx - 0.2) ++ "," ++ f (base - 0.34) ++ " " ++ f (cx - 0.08) ++ "," ++ f (base - 0.34) ++ " " ++ f (cx - 0.14) ++ "," ++ f (base - 0.44)), A.fill "#ffe066" ] []
+                , Svg.polygon [ A.points (f (cx + 0.08) ++ "," ++ f (base - 0.34) ++ " " ++ f (cx + 0.2) ++ "," ++ f (base - 0.34) ++ " " ++ f (cx + 0.14) ++ "," ++ f (base - 0.44)), A.fill "#ffe066" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.2) ++ " " ++ f (base - 0.24) ++ " Q" ++ f cx ++ " " ++ f (base - 0.08) ++ " " ++ f (cx + 0.2) ++ " " ++ f (base - 0.24) ++ " l-0.06 0.03 l-0.04 -0.04 l-0.05 0.05 l-0.05 -0.05 l-0.05 0.05 l-0.05 -0.05 l-0.04 0.04 Z"), A.fill "#ffe066" ] []
+                ]
+
+
+{-| A coffin drifting on Spooky Hollow's slime.
+-}
+coffin : Bool -> Float -> Float -> World.Mover -> Svg msg
+coffin right x y m =
+    let
+        len =
+            m.len
+
+        ( head, foot ) =
+            if right then
+                ( x + len, x )
+
+            else
+                ( x, x + len )
+
+        shape dy fill =
+            Svg.polygon
+                [ A.points
+                    (String.join " "
+                        [ f foot ++ "," ++ f (y + 0.38 + dy)
+                        , f (head + (foot - head) * 0.25) ++ "," ++ f (y + 0.18 + dy)
+                        , f head ++ "," ++ f (y + 0.3 + dy)
+                        , f head ++ "," ++ f (y + 0.62 + dy)
+                        , f (head + (foot - head) * 0.25) ++ "," ++ f (y + 0.74 + dy)
+                        , f foot ++ "," ++ f (y + 0.56 + dy)
+                        ]
+                    )
+                , A.fill fill
+                ]
+                []
+
+        crossX =
+            head + (foot - head) * 0.3
+    in
+    g []
+        [ shape 0.08 "#2b1f22"
+        , shape 0 "#6b4a3a"
+        , rect [ A.x (f (crossX - 0.03)), A.y (f (y + 0.3)), A.width "0.06", A.height "0.34", A.fill "#d9c9a3" ] []
+        , rect [ A.x (f (crossX - 0.12)), A.y (f (y + 0.4)), A.width "0.24", A.height "0.06", A.fill "#d9c9a3" ] []
+        ]
 
 
 {-| The sakura zone's scenery: mostly cherry trees in bloom, with bamboo,
@@ -1625,8 +1877,11 @@ floater zone city right t x y m =
                 0
 
         body =
-            if zone == 1 then
+            if zone == 1 || zone == 7 then
                 floe (x + dx) y m
+
+            else if zone == 8 && not city then
+                coffin right (x + dx) y m
 
             else if zone == 4 then
                 raft (x + dx) y m

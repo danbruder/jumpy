@@ -2638,6 +2638,12 @@ zoneName z =
         6 ->
             "🌸 Sakura Valley"
 
+        7 ->
+            "🎅 The North Pole"
+
+        8 ->
+            "🎃 Spooky Hollow"
+
         _ ->
             "🌼 Sunny Meadows"
 

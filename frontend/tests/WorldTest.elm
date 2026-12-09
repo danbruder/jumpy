@@ -76,7 +76,7 @@ suite =
                 Expect.equal [ False, False, True, True, False, True ] (List.map World.city [ -3, 10, 25, 49, 50, 75 ])
         , test "zones change every fifty rows" <|
             \_ ->
-                Expect.equal [ 0, 1, 2, 4, 5, 6, 3, 0 ] (List.map World.zone [ 5, 75, 125, 199, 225, 275, 325, 350 ])
+                Expect.equal [ 0, 1, 7, 2, 4, 8, 5, 6, 3, 0 ] (List.map World.zone [ 5, 75, 125, 199, 225, 275, 325, 375, 425, 450 ])
         , test "some logs sink deeper in, and you can't stand on one under water" <|
             \_ ->
                 let
@@ -86,7 +86,7 @@ suite =
                     sinkers =
                         List.range 0 400 |> List.concatMap (\y -> (World.row y world).movers) |> List.filter .sinks
                 in
-                Expect.equal True (List.length sinkers > 0 && List.all (\m -> List.any (\t -> World.submerged (toFloat t / 10) m) (List.range 0 60)) sinkers)
+                Expect.equal True (List.length sinkers > 0 && List.all (\m -> List.any (\t -> World.submerged (toFloat t / 10) m) (List.range 0 100)) sinkers)
         , test "coins turn up, never in a tree" <|
             \_ ->
                 let
