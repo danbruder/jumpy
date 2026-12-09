@@ -99,7 +99,7 @@ suite =
         , test "city and nature take turns in stretches" <|
             \_ ->
                 Expect.equal [ False, False, True, True, False, True ] (List.map World.city [ -3, 10, 25, 49, 50, 75 ])
-        , test "zones come in a fixed order and last 20 to 40 rows" <|
+        , test "zones come in a fixed order and last 30 rows" <|
             \_ ->
                 let
                     zones =
@@ -126,12 +126,12 @@ suite =
                         runs |> List.drop 1 |> List.reverse |> List.drop 1
 
                     lengthsOk =
-                        List.all (\( _, n ) -> n >= 20 && n <= 40) middle && List.length middle > 10
+                        List.all (\( _, n ) -> n == 30) middle && List.length middle > 10
                 in
                 Expect.equal ( [ 0, 9, 1, 7, 2, 4, 8, 5, 6, 3, 0 ], True, True )
                     ( List.map Tuple.first runs |> List.take 11
                     , lengthsOk
-                    , World.zone 1 300 /= World.zone 2 300 || World.zone 1 100 /= World.zone 2 100 || World.zone 1 500 /= World.zone 2 500
+                    , World.zone 1 29 == 0 && World.zone 1 30 == 9
                     )
         , test "some logs sink deeper in, and you can't stand on one under water" <|
             \_ ->

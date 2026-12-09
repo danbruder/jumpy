@@ -656,8 +656,7 @@ withCoins chance where_ r =
 {-| Which part of the world row y is in, for a world's seed. The look
 moves on in a fixed order: meadow (0), beach (9), snow (1), North Pole (7), desert
 (2), volcano (4), Halloween (8), rainbow (5), sakura (6), night (3), then
-round again. Each zone lasts 20 to 40 rows, picked from the seed, so
-everyone on the same seed sees the same changes.
+round again. Each zone lasts 30 rows.
 -}
 zone : Int -> Int -> Int
 zone seed y =
@@ -681,11 +680,12 @@ zoneFrom seed y start i =
         zoneFrom seed y (start + len) (i + 1)
 
 
-{-| How many rows the i-th zone of a run lasts: 20 to 40.
+{-| How many rows the i-th zone of a run lasts: 30 (dan tried 20 to 40 at
+random and preferred an even 30).
 -}
 zoneLength : Int -> Int -> Int
-zoneLength seed i =
-    20 + modBy 21 (hash (hash seed 4241) i)
+zoneLength _ _ =
+    30
 
 
 zoneOrder : Int -> Int

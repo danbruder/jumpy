@@ -1058,30 +1058,25 @@ beach x y h =
             -- A striped beach umbrella.
             let
                 top =
-                    base - 0.95
+                    base - 1.0
 
-                segment i =
-                    let
-                        a0 =
-                            pi + toFloat i * pi / 5
+                rim =
+                    top + 0.34
 
-                        a1 =
-                            a0 + pi / 5
+                wedge i =
+                    Svg.polygon [ A.points (f cx ++ "," ++ f top ++ " " ++ f (cx - 0.5 + toFloat i * 0.2) ++ "," ++ f rim ++ " " ++ f (cx - 0.3 + toFloat i * 0.2) ++ "," ++ f rim), A.fill stripeA ] []
 
-                        px a =
-                            f (cx + cos a * 0.48)
-
-                        py a =
-                            f (top + 0.32 + sin a * 0.3)
-                    in
-                    Svg.path [ A.d ("M" ++ f cx ++ " " ++ f top ++ " L" ++ px a0 ++ " " ++ py a0 ++ " L" ++ px a1 ++ " " ++ py a1 ++ " Z"), A.fill (if modBy 2 i == 0 then stripeA else stripeB) ] []
+                scallop i =
+                    ellipse [ A.cx (f (cx - 0.4 + toFloat i * 0.2)), A.cy (f rim), A.rx "0.1", A.ry "0.05", A.fill (if modBy 2 i == 0 then stripeA else stripeB) ] []
             in
             g []
                 ([ shadow
                  , rect [ A.x (f (cx - 0.025)), A.y (f (top + 0.05)), A.width "0.05", A.height (f (base - top - 0.05)), A.fill "#e8e2d6" ] []
+                 , Svg.path [ A.d ("M" ++ f (cx - 0.5) ++ " " ++ f rim ++ " Q" ++ f (cx - 0.42) ++ " " ++ f top ++ " " ++ f cx ++ " " ++ f top ++ " Q" ++ f (cx + 0.42) ++ " " ++ f top ++ " " ++ f (cx + 0.5) ++ " " ++ f rim ++ " Z"), A.fill stripeB ] []
                  ]
-                    ++ List.map segment (List.range 0 4)
-                    ++ [ circle [ A.cx (f cx), A.cy (f (top - 0.02)), A.r "0.04", A.fill stripeA ] [] ]
+                    ++ List.map wedge [ 0, 2, 4 ]
+                    ++ List.map scallop (List.range 0 4)
+                    ++ [ circle [ A.cx (f cx), A.cy (f (top - 0.02)), A.r "0.045", A.fill "#e8e2d6" ] [] ]
                 )
 
 
