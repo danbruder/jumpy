@@ -8,6 +8,13 @@ RUN curl -fsSL https://github.com/elm/compiler/releases/download/0.19.1/binary-f
  && chmod +x /usr/local/bin/elm
 WORKDIR /app
 
+# Country lookups for the admin page: DB-IP's free country file (CC BY
+# 4.0), this month's or last month's. Without it, countries show as "?".
+RUN mkdir -p /geo && for m in $(date -u +%Y-%m) $(date -u -d "$(date -u +%Y-%m-15) -1 month" +%Y-%m); do \
+      curl -fsSL -o /tmp/geo.gz "https://download.db-ip.com/free/dbip-country-lite-$m.mmdb.gz" \
+      && gunzip -c /tmp/geo.gz > /geo/geo.mmdb && break; \
+    done; rm -f /tmp/geo.gz; ls -la /geo
+
 # Elm packages in their own layer.
 COPY frontend/elm.json frontend/elm.json
 RUN cd frontend && mkdir -p src \
@@ -34,6 +41,7 @@ RUN touch build.rs src/main.rs && cargo build --release --locked \
 FROM debian:bookworm-slim
 RUN useradd --system --uid 10001 --create-home jumpy && mkdir -p /data && chown jumpy /data
 COPY --from=build /usr/local/bin/jumpy /usr/local/bin/jumpy
+COPY --from=build /geo/ /usr/share/jumpy/
 USER jumpy
 ENV PORT=8080 DATABASE_PATH=/data/app.db RUST_LOG=info
 EXPOSE 8080

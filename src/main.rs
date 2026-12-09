@@ -8,6 +8,7 @@ mod api;
 mod app;
 mod db;
 mod limits;
+mod moderation;
 mod names;
 mod presence;
 mod rooms;
@@ -86,6 +87,7 @@ fn router(app: App) -> Router {
         .route("/favicon.ico", get(|h: HeaderMap| async move { serve("icon.svg", &h) }))
         .route("/apple-touch-icon.png", get(|h: HeaderMap| async move { serve("icon-180.png", &h) }))
         .route("/r/{id}", get(room_page))
+        .route("/admin", get(admin_page))
         // At the root so it can keep every page offline.
         .route("/sw.js", get(|h: HeaderMap| async move { serve("sw.js", &h) }))
         .fallback(get(index))
@@ -112,6 +114,9 @@ async fn rpc(State(app): State<App>, Path(method): Path<String>, headers: Header
     let ip = limits::client_ip(&headers);
     if !app.limits.take("rpc", &ip, limits::RPC) {
         return (StatusCode::TOO_MANY_REQUESTS, Json(json!({"error": "Slow down a little and try again in a minute."}))).into_response();
+    }
+    if app.moderation.net_ban(&app.moderation.net(&ip)) == moderation::HARD {
+        return (StatusCode::FORBIDDEN, Json(json!({"error": "Online play is turned off for this connection."}))).into_response();
     }
     if !is_json(&headers) {
         return (StatusCode::UNSUPPORTED_MEDIA_TYPE, Json(json!({"error": "expected application/json"}))).into_response();
@@ -150,14 +155,18 @@ fn same_origin(headers: &HeaderMap) -> bool {
 /// Checks every websocket before it opens: from one of our pages, and not
 /// too many from one IP. Gives the upgrade (with a size cap on messages)
 /// and a guard that counts the socket while it's open.
-fn open_socket(app: &App, headers: &HeaderMap, upgrade: WebSocketUpgrade) -> Result<(WebSocketUpgrade, limits::SocketGuard), Response> {
+fn open_socket(app: &App, headers: &HeaderMap, upgrade: WebSocketUpgrade) -> Result<(WebSocketUpgrade, limits::SocketGuard, String), Response> {
     if !same_origin(headers) {
         return Err(StatusCode::FORBIDDEN.into_response());
     }
-    let Some(guard) = app.limits.open_socket(&limits::client_ip(headers)) else {
+    let ip = limits::client_ip(headers);
+    if app.moderation.net_ban(&app.moderation.net(&ip)) == moderation::HARD {
+        return Err(StatusCode::FORBIDDEN.into_response());
+    }
+    let Some(guard) = app.limits.open_socket(&ip) else {
         return Err(StatusCode::TOO_MANY_REQUESTS.into_response());
     };
-    Ok((upgrade.max_message_size(limits::MAX_MESSAGE).max_frame_size(limits::MAX_MESSAGE), guard))
+    Ok((upgrade.max_message_size(limits::MAX_MESSAGE).max_frame_size(limits::MAX_MESSAGE), guard, ip))
 }
 
 /// Every open page keeps one of these. It counts the tab as online and
@@ -165,12 +174,13 @@ fn open_socket(app: &App, headers: &HeaderMap, upgrade: WebSocketUpgrade) -> Res
 /// names) whenever something changes. The page may send `{"token": ...}`
 /// to say who's signed in, at the start and whenever that changes.
 async fn live(State(app): State<App>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-    let (upgrade, guard) = match open_socket(&app, &headers, upgrade) {
+    let (upgrade, guard, ip) = match open_socket(&app, &headers, upgrade) {
         Ok(ok) => ok,
         Err(res) => return res,
     };
+    let origin = app.moderation.origin(&ip);
     upgrade.on_upgrade(move |socket| async move {
-        live_loop(app, socket).await;
+        live_loop(app, socket, origin).await;
         drop(guard);
     })
 }
@@ -211,7 +221,7 @@ async fn send_ping(tx: &mut futures_util::stream::SplitSink<WebSocket, Message>)
     matches!(tokio::time::timeout(std::time::Duration::from_secs(5), tx.send(Message::Ping(Bytes::new()))).await, Ok(Ok(())))
 }
 
-async fn live_loop(app: App, socket: WebSocket) {
+async fn live_loop(app: App, socket: WebSocket, origin: moderation::Origin) {
     let (mut tx, mut rx) = socket.split();
     let mut pulse = app.presence.pulse.subscribe();
     let mut cheers = app.solos.cheers.subscribe();
@@ -272,6 +282,12 @@ async fn live_loop(app: App, socket: WebSocket) {
                         if let Some(old) = me.as_ref().filter(|o| now.as_ref().map(|n| &n.key) != Some(&o.key)) {
                             app.solos.end(&old.key);
                         }
+                        if let Some(a) = &now {
+                            let arrival = moderation::clean_arrival(&v["arrival"]);
+                            if let Err(e) = moderation::seen(&app.db.write(), &a.key, &origin, arrival.as_deref()) {
+                                tracing::error!(error = %format!("{e:#}"), "noting a visit failed");
+                            }
+                        }
                         me = now;
                         app.presence.sign_in(tab, me.as_ref().map(|a| a.key.clone()));
                     }
@@ -314,7 +330,7 @@ async fn live_loop(app: App, socket: WebSocket) {
 /// it sends `join` (with its token), then gets one-hopper `room` snapshots
 /// and `pos` updates for as long as it watches.
 async fn watch(State(app): State<App>, Path(name): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-    let (upgrade, guard) = match open_socket(&app, &headers, upgrade) {
+    let (upgrade, guard, _) = match open_socket(&app, &headers, upgrade) {
         Ok(ok) => ok,
         Err(res) => return res,
     };
@@ -330,6 +346,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
     let id = format!("watch/{them}");
     let mut allowed = false;
     let mut who = String::new();
+    let mut note = None;
     let mut last_cheer = 0;
     let mut beat = Heartbeat::new();
     let mut budget = limits::SocketBudget::new();
@@ -362,6 +379,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                     None => false,
                 };
                 if allowed {
+                    note = Some(app.solos.note(&who, &them));
                     app.solos.watch(&them);
                     app.presence.pulse.bump();
                     app.solos.view(&them, &id).to_string()
@@ -393,6 +411,9 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
             break;
         }
     }
+    if let Some(id) = note {
+        app.solos.unnote(id);
+    }
     if allowed {
         app.solos.unwatch(&them);
         app.presence.pulse.bump();
@@ -400,52 +421,87 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
 }
 
 async fn ws(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-    let (upgrade, guard) = match open_socket(&app, &headers, upgrade) {
+    let (upgrade, guard, ip) = match open_socket(&app, &headers, upgrade) {
         Ok(ok) => ok,
         Err(res) => return res,
     };
     // A link to a room that isn't open (say, after a deploy) opens it
     // again, but that counts as making a room.
-    if rooms::valid_id(&id) && !app.hub.exists(&id) && !app.limits.take("newroom", &limits::client_ip(&headers), limits::NEW_ROOM) {
+    if rooms::valid_id(&id) && !app.hub.exists(&id) && !app.limits.take("newroom", &ip, limits::NEW_ROOM) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     let Some(room) = app.hub.room(&id) else { return StatusCode::NOT_FOUND.into_response() };
+    let origin = app.moderation.origin(&ip);
     upgrade.on_upgrade(move |socket| async move {
-        play(app, room, socket).await;
+        play(app, room, socket, origin).await;
         drop(guard);
     })
 }
 
-async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
+/// What a hidden (shadow-banned) player hears when they try to join.
+const ROOM_FULL: &str = "This room is full (four hoppers). You can watch.";
+
+async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket, origin: moderation::Origin) {
     let (mut tx, mut rx) = socket.split();
     let mut events = room.tx.subscribe();
+    let mut kicks = app.hub.kicks.subscribe();
     // Who this socket is, once it has said (`join`).
     let mut pid: Option<String> = None;
+    let mut account: Option<String> = None;
     let mut beat = Heartbeat::new();
     let mut budget = limits::SocketBudget::new();
     let snapshot = |pid: &Option<String>| app.hub.view(&room, pid.as_deref()).to_string();
-    if tx.send(Message::Text(snapshot(&pid).into())).await.is_ok() {
-        loop {
-            tokio::select! {
-                msg = rx.next() => {
-                    let Some(Ok(msg)) = msg else { break };
-                    beat.saw();
-                    let Message::Text(text) = msg else { continue };
-                    if !budget.take() {
+    // A hidden player sees nothing of the room: it's "full", and stays so.
+    let mut blind = app.moderation.hidden(None, &origin.net);
+    // The first snapshot waits a moment for the page's `join`, so a hidden
+    // player's page never gets one.
+    let mut greeted = false;
+    let greet_at = tokio::time::Instant::now() + std::time::Duration::from_millis(400);
+    if blind {
+        let err = json!({"type": "error", "message": ROOM_FULL}).to_string();
+        if tx.send(Message::Text(err.into())).await.is_err() {
+            return;
+        }
+    }
+    loop {
+        tokio::select! {
+            msg = rx.next() => {
+                let Some(Ok(msg)) = msg else { break };
+                beat.saw();
+                let Message::Text(text) = msg else { continue };
+                if blind || !budget.take() {
+                    continue;
+                }
+                let action = match serde_json::from_str::<Action>(&text) {
+                    Ok(a) => a,
+                    Err(_) => continue,
+                };
+                if let Action::Join { pid: p, token, .. } = &action {
+                    if pid.is_some() || p.is_empty() || p.len() > 64 {
                         continue;
                     }
-                    let action = match serde_json::from_str::<Action>(&text) {
-                        Ok(a) => a,
-                        Err(_) => continue,
-                    };
-                    if let Action::Join { pid: p, .. } = &action {
-                        if pid.is_some() || p.is_empty() || p.len() > 64 {
-                            continue;
+                    let acc = accounts::by_token(&app.db.read(), token.as_deref().unwrap_or("")).ok().flatten();
+                    if app.moderation.hidden(acc.as_ref().map(|a| a.key.as_str()), &origin.net) {
+                        blind = true;
+                        greeted = true;
+                        let err = json!({"type": "error", "message": ROOM_FULL}).to_string();
+                        if tx.send(Message::Text(err.into())).await.is_err() {
+                            break;
                         }
-                        pid = Some(p.clone());
+                        continue;
                     }
-                    let Some(me) = pid.clone() else { continue };
-                    if let Err(e) = app.hub.act(&room, &me, action) {
+                    account = acc.map(|a| a.key);
+                    pid = Some(p.clone());
+                }
+                let Some(me) = pid.clone() else { continue };
+                let joining = matches!(action, Action::Join { .. });
+                match app.hub.act(&room, &me, action) {
+                    Ok(()) => {
+                        if joining {
+                            app.hub.set_origin(&room, &me, &origin);
+                        }
+                    }
+                    Err(e) => {
                         let message = if e.downcast_ref::<UserError>().is_some() {
                             e.to_string()
                         } else {
@@ -463,20 +519,39 @@ async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket) {
                         }
                     }
                 }
-                event = events.recv() => {
-                    let out = match event {
-                        Ok(Event::Changed) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => snapshot(&pid),
-                        Ok(Event::Pos(m)) => m.to_string(),
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                    };
-                    if tx.send(Message::Text(out.into())).await.is_err() {
+            }
+            event = events.recv() => {
+                if blind {
+                    continue;
+                }
+                greeted = true;
+                let out = match event {
+                    Ok(Event::Changed) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => snapshot(&pid),
+                    Ok(Event::Pos(m)) => m.to_string(),
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
+                if tx.send(Message::Text(out.into())).await.is_err() {
+                    break;
+                }
+            }
+            _ = tokio::time::sleep_until(greet_at), if !greeted => {
+                greeted = true;
+                if tx.send(Message::Text(snapshot(&pid).into())).await.is_err() {
+                    break;
+                }
+            }
+            kicked = kicks.recv() => {
+                if let Ok(tag) = kicked {
+                    if account.as_deref() == Some(&*tag) || *tag == *origin.net {
+                        // Already out of the seats; don't leave twice.
+                        pid = None;
                         break;
                     }
                 }
-                _ = beat.tick() => {
-                    if !beat.alive() || !send_ping(&mut tx).await {
-                        break;
-                    }
+            }
+            _ = beat.tick() => {
+                if !beat.alive() || !send_ping(&mut tx).await {
+                    break;
                 }
             }
         }
@@ -493,6 +568,7 @@ mod files {
     pub fn get(name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
         let bytes: &'static [u8] = match name {
             "index.html" => include_bytes!("../static/index.html"),
+            "admin.html" => include_bytes!("../static/admin.html"),
             "app.css" => include_bytes!("../static/app.css"),
             "icon.svg" => include_bytes!("../static/icon.svg"),
             "icon-180.png" => include_bytes!("../static/icon-180.png"),
@@ -525,7 +601,7 @@ mod files {
         let root = env!("CARGO_MANIFEST_DIR");
         let path = match name {
             "main.js" => format!("{root}/frontend/dist/main.js"),
-            "index.html" | "app.css" | "icon.svg" | "icon-180.png" | "icon-192.png" | "icon-512.png" | "icon-maskable-512.png"
+            "index.html" | "admin.html" | "app.css" | "icon.svg" | "icon-180.png" | "icon-192.png" | "icon-512.png" | "icon-maskable-512.png"
             | "manifest.webmanifest" | "sw.js" => format!("{root}/static/{name}"),
             _ => return None,
         };
@@ -616,6 +692,24 @@ const TAGLINE: &str = "Hop across roads, rivers and rails. Play alone, even offl
 
 async fn index() -> Response {
     page("Jump! · hop across everything", TAGLINE)
+}
+
+/// The admin page. It's only a shell: everything on it comes from admin
+/// RPCs, which check the signed-in name.
+async fn admin_page() -> Response {
+    let Some(html) = files::get("admin.html") else { return StatusCode::NOT_FOUND.into_response() };
+    let mut res = html.into_owned().into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert("x-robots-tag", HeaderValue::from_static("noindex"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'"),
+    );
+    res
 }
 
 async fn room_page(Path(_id): Path<String>) -> Response {
@@ -749,6 +843,99 @@ mod tests {
         send(&app, rpc_req("claim", json!({"name": "Bo", "password": "hopper123"}))).await;
         let (s, _) = send(&app, rpc_req("login", json!({"name": "bo", "password": "hopper123"}))).await;
         assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn admins_only_and_shadow_bans_hide_people() {
+        let app = app();
+        let claim = |name: &str| rpc_req("claim", json!({"name": name, "password": "hopper123"}));
+        let (_, v) = send(&app, claim("Cargo Shorts")).await;
+        let admin = v["token"].as_str().unwrap().to_string();
+        let (_, v) = send(&app, claim("Ann")).await;
+        let ann = v["token"].as_str().unwrap().to_string();
+        let (_, v) = send(&app, claim("Troll")).await;
+        let troll = v["token"].as_str().unwrap().to_string();
+
+        // Only the admin gets the overview.
+        let (s, _) = send(&app, rpc_req("adminOverview", json!({"token": ann}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, v) = send(&app, rpc_req("adminOverview", json!({"token": admin}))).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["signups"].as_array().unwrap().len(), 3);
+        let (s, _) = send(&app, rpc_req("adminBan", json!({"token": ann, "name": "troll", "ban": 1}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "not for players");
+
+        // Troll scores, then gets shadow-banned.
+        send(&app, rpc_req("submitScore", json!({"token": troll, "score": 99}))).await;
+        let (s, _) = send(&app, rpc_req("adminBan", json!({"token": admin, "name": "Troll", "ban": 1}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
+        assert!(v["top"].as_array().unwrap().is_empty(), "off the leaderboard");
+
+        // Their request "goes through" for them, but Ann never sees it.
+        let (s, _) = send(&app, rpc_req("addFriend", json!({"token": troll, "name": "ann"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, v) = send(&app, rpc_req("friends", json!({"token": troll}))).await;
+        assert_eq!(v["friends"][0]["status"], "outgoing");
+        let (_, v) = send(&app, rpc_req("friends", json!({"token": ann}))).await;
+        assert!(v["friends"].as_array().unwrap().is_empty());
+        let (_, v) = send(&app, rpc_req("searchNames", json!({"token": ann, "name": "tro"}))).await;
+        assert!(v["names"].as_array().unwrap().is_empty());
+        // Even if Ann asks them, they can't be friends.
+        send(&app, rpc_req("addFriend", json!({"token": ann, "name": "troll"}))).await;
+        assert!(!accounts::are_friends(&app.db.read(), "ann", "troll").unwrap());
+
+        // Rooms are always full for them, and they see nobody in it.
+        use tokio_tungstenite::tungstenite::Message as M;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(std::future::IntoFuture::into_future(axum::serve(listener, router(app.clone()))));
+        let (_, v) = send(&app, rpc_req("createRoom", json!({}))).await;
+        let code = v["id"].as_str().unwrap().to_string();
+        let (mut a, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/{code}")).await.unwrap();
+        a.send(M::Text(json!({"type": "join", "pid": "ann1", "name": "Ann", "token": ann}).to_string().into())).await.unwrap();
+        let (mut t, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/{code}")).await.unwrap();
+        t.send(M::Text(json!({"type": "join", "pid": "troll1", "name": "Troll", "token": troll}).to_string().into())).await.unwrap();
+        let first = loop {
+            if let Some(Ok(M::Text(m))) = t.next().await {
+                break serde_json::from_str::<Value>(&m).unwrap();
+            }
+        };
+        assert_eq!(first["type"], "error");
+        assert!(first["message"].as_str().unwrap().contains("full"));
+        let more = tokio::time::timeout(std::time::Duration::from_millis(800), async {
+            loop {
+                if let Some(Ok(M::Text(m))) = t.next().await {
+                    return m.to_string();
+                }
+            }
+        })
+        .await;
+        assert!(more.is_err(), "no snapshot for them: {more:?}");
+        let (_, v) = send(&app, rpc_req("adminOverview", json!({"token": admin}))).await;
+        let seats = &v["rooms"][0]["seats"];
+        assert_eq!(seats.as_array().unwrap().len(), 1);
+        assert_eq!(seats[0]["name"], "Ann");
+
+        // A hard ban signs them out.
+        send(&app, rpc_req("adminBan", json!({"token": admin, "name": "troll", "ban": 2}))).await;
+        let (s, _) = send(&app, rpc_req("me", json!({"token": troll}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, v) = send(&app, rpc_req("login", json!({"name": "troll", "password": "hopper123"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert_eq!(v["error"], accounts::TURNED_OFF);
+        // And lifting it lets them back.
+        send(&app, rpc_req("adminBan", json!({"token": admin, "name": "troll", "ban": 0}))).await;
+        let (s, _) = send(&app, rpc_req("login", json!({"name": "troll", "password": "hopper123"}))).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn admin_page_is_locked_down() {
+        let res = router(app()).oneshot(Request::get("/admin").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()[header::X_FRAME_OPTIONS], "DENY");
+        assert!(res.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("frame-ancestors 'none'"));
     }
 
     #[tokio::test]

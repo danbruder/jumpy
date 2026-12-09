@@ -28,7 +28,7 @@ pub fn record(conn: &Connection, name: &str, score: i64, mode: &str, room: Optio
 pub fn top(conn: &Connection, limit: i64, mode: Option<&str>) -> Result<Vec<Value>> {
     let mut st = conn.prepare(
         "SELECT acc.name, max(s.score) AS best, s.mode FROM scores s JOIN accounts acc ON acc.key = s.account
-         WHERE ?2 IS NULL OR s.mode = ?2 GROUP BY s.account ORDER BY best DESC, min(s.id) LIMIT ?1",
+         WHERE (?2 IS NULL OR s.mode = ?2) AND acc.ban = 0 GROUP BY s.account ORDER BY best DESC, min(s.id) LIMIT ?1",
     )?;
     let rows = st.query_map(params![limit, mode], |r| Ok(json!({"name": r.get::<_, String>(0)?, "score": r.get::<_, i64>(1)?, "mode": r.get::<_, String>(2)?})))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

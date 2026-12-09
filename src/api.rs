@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use crate::accounts;
 use crate::app::App;
 use crate::limits;
+use crate::moderation;
 use crate::scores;
 use crate::util::{clean_name, oops};
 
@@ -99,7 +100,7 @@ fn friends_json(app: &App, me: &str) -> Result<Vec<Value>> {
 /// What a home screen shows live: how many are playing, which claimed
 /// names are online, your friends, and the scores' version.
 pub fn live_view(app: &App, me: Option<&accounts::Account>) -> Result<Value> {
-    let mut online: Vec<String> = app.presence.online_keys().into_iter().collect();
+    let mut online: Vec<String> = app.presence.online_keys().into_iter().filter(|k| app.moderation.account_ban(k) == moderation::NONE).collect();
     online.sort();
     Ok(json!({
         "type": "live",
@@ -162,6 +163,13 @@ fn limit(app: &App, what: &'static str, key: &str, rule: limits::Rule, msg: &str
     }
 }
 
+/// The signed-in admin, or the same answer as for a method that isn't there.
+fn admin(app: &App, body: &Value) -> Result<accounts::Account> {
+    accounts::by_token(&app.db.read(), body["token"].as_str().unwrap_or(""))?
+        .filter(|a| moderation::is_admin(&a.key))
+        .ok_or_else(|| oops("No such method."))
+}
+
 const SLOW_DOWN: &str = "That's a lot of tries. Wait a few minutes and try again.";
 
 pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result<Value> {
@@ -182,6 +190,7 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             limit(app, "claim", ip, limits::CLAIM, SLOW_DOWN)?;
             let pass_hash = accounts::hash_async(b.password.clone()).await?;
             let (acc, token) = accounts::claim_hashed(&app.db.write(), &b.name, &pass_hash, wallet(&b.wallet))?;
+            moderation::claimed_from(&app.db.write(), &acc.key, &app.moderation.origin(ip))?;
             Ok(json!({"token": token, "account": acc.json()}))
         }
         "login" => {
@@ -236,6 +245,10 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
         "addFriend" => {
             let b: FriendIn = parse(body)?;
             let me = signed_in(app, &b.token)?;
+            // From a shadow-banned connection, the request goes nowhere.
+            if app.moderation.net_ban(&app.moderation.net(ip)) != moderation::NONE {
+                return Ok(json!({"name": clean_name(&b.name)}));
+            }
             let name = accounts::befriend(&app.db.write(), &me.key, &b.name)?;
             app.presence.pulse.bump();
             Ok(json!({"name": name}))
@@ -278,7 +291,8 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
         "findRoom" => {
             let b: CodeIn = parse(body)?;
             limit(app, "findroom", ip, limits::FIND_ROOM, "That's a lot of codes. Wait a few minutes and try again.")?;
-            match app.hub.find(&b.code) {
+            let hidden = app.moderation.net_ban(&app.moderation.net(ip)) != moderation::NONE;
+            match app.hub.find(&b.code).filter(|_| !hidden) {
                 Some(id) => Ok(json!({"id": id})),
                 None => Err(oops("No room with that code. Check the numbers?")),
             }
@@ -305,10 +319,74 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let Some(acc) = accounts::by_token(&app.db.read(), &b.token)? else {
                 return Err(oops("Claim your name to get on the leaderboard."));
             };
-            scores::record(&app.db.write(), &acc.name, b.score, &mode, None, Some(&acc.key))?;
+            if !app.moderation.hidden(Some(&acc.key), &app.moderation.net(ip)) {
+                scores::record(&app.db.write(), &acc.name, b.score, &mode, None, Some(&acc.key))?;
+            }
             app.scores.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             app.presence.pulse.bump();
             Ok(json!({"top": with_online(app, scores::top(&app.db.read(), 10, None)?)}))
+        }
+        // ---- The admin page (admins' claimed names only).
+        "adminOverview" => {
+            admin(app, body)?;
+            let conn = app.db.read();
+            let names: std::collections::HashMap<String, String> = {
+                let mut st = conn.prepare("SELECT key, name FROM accounts")?;
+                let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            let name_of = |k: &str| names.get(k).cloned().unwrap_or_else(|| k.to_string());
+            let mut online: Vec<String> = app.presence.online_keys().iter().map(|k| name_of(k)).collect();
+            online.sort();
+            let banned: Vec<Value> = {
+                let mut st = conn.prepare("SELECT name, ban FROM accounts WHERE ban != 0 ORDER BY name")?;
+                let rows = st.query_map([], |r| Ok(json!({"name": r.get::<_, String>(0)?, "ban": r.get::<_, i64>(1)?})))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            Ok(json!({
+                "players": app.presence.count(),
+                "online": online,
+                "rooms": app.hub.admin_view(),
+                "watching": app.solos.pairs().into_iter().map(|(who, k)| json!({"watcher": who, "player": name_of(&k)})).collect::<Vec<_>>(),
+                "signups": moderation::signups(&conn, 200)?,
+                "requests": moderation::friend_requests(&conn, 100)?,
+                "banned": banned,
+                "netBans": moderation::net_bans(&conn)?,
+            }))
+        }
+        "adminBan" => {
+            let me = admin(app, body)?;
+            let key = accounts::key_of(body["name"].as_str().unwrap_or(""));
+            let level = body["ban"].as_i64().unwrap_or(0);
+            if key == me.key {
+                return Err(oops("That's you!"));
+            }
+            if !app.moderation.ban_account(&app.db.write(), &key, level)? {
+                return Err(oops("Nobody has that name."));
+            }
+            if level != moderation::NONE {
+                app.hub.kick(&key);
+                app.solos.end(&key);
+            }
+            app.presence.pulse.bump();
+            Ok(json!({}))
+        }
+        "adminBanNet" => {
+            admin(app, body)?;
+            let net = body["net"].as_str().unwrap_or("");
+            if net.len() != 8 || !net.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(oops("That's not a network tag."));
+            }
+            if net == app.moderation.net(ip) {
+                return Err(oops("That's your own connection!"));
+            }
+            let level = body["ban"].as_i64().unwrap_or(0);
+            app.moderation.ban_net(&app.db.write(), net, level, body["note"].as_str().unwrap_or(""))?;
+            if level != moderation::NONE {
+                app.hub.kick(net);
+            }
+            app.presence.pulse.bump();
+            Ok(json!({}))
         }
         _ => Err(oops(format!("No such method: {method}"))),
     }

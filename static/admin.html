@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Jump! admin</title>
+  <style>
+    :root { color-scheme: light dark; --line: #8884; --dim: #888; --warn: #e8a33a; --bad: #e0554f; --ok: #3aa86b; }
+    body { font: 14px/1.4 system-ui, sans-serif; margin: 0 auto; max-width: 1100px; padding: 16px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    h2 { font-size: 16px; margin: 28px 0 8px; }
+    .dim { color: var(--dim); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); margin: 2px 4px 2px 0; white-space: nowrap; }
+    .pill.warn { border-color: var(--warn); }
+    .pill.bad { border-color: var(--bad); color: var(--bad); }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-weight: 600; font-size: 12px; color: var(--dim); }
+    code { font-size: 12px; }
+    .shared { color: var(--warn); font-weight: 600; }
+    select, button { font: inherit; }
+    .banned { opacity: .55; }
+    #msg { padding: 10px 12px; border: 1px solid var(--warn); border-radius: 8px; display: none; margin: 12px 0; }
+    .scroll { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>Jump! admin</h1>
+  <div class="dim" id="stamp">Loading…</div>
+  <div id="msg"></div>
+
+  <h2>Right now</h2>
+  <div id="now"></div>
+
+  <h2>Rooms</h2>
+  <div class="scroll"><table id="rooms"></table></div>
+
+  <h2>Watching</h2>
+  <div id="watching"></div>
+
+  <h2>New players</h2>
+  <p class="dim">Newest first. "Network" is a scrambled tag for the connection, never the address itself: the same tag on several names means they came from the same place (a home, a school, or one person with several names).</p>
+  <div class="scroll"><table id="signups"></table></div>
+
+  <h2>Friend requests</h2>
+  <div class="scroll"><table id="requests"></table></div>
+
+  <h2>Bans</h2>
+  <p class="dim"><b>Shadow:</b> they can still play solo, but nobody else sees them: friend requests go nowhere, rooms are always full, no watching, off the leaderboards.
+    <b>Hard:</b> a name can't sign in; a network can't use anything online.</p>
+  <div id="bans"></div>
+
+  <p class="dim" style="margin-top:32px"><a href="https://db-ip.com">IP Geolocation by DB-IP</a> (country only, CC BY 4.0).</p>
+
+  <script>
+    (function () {
+      var token = "";
+      try { token = localStorage.getItem("jumpy-token") || ""; } catch (e) {}
+      var data = null, busy = false;
+      var LEVELS = ["none", "shadow", "hard"];
+
+      function el(tag, attrs, kids) {
+        var n = document.createElement(tag);
+        for (var k in attrs || {}) {
+          if (k === "text") n.textContent = attrs[k];
+          else if (k === "class") n.className = attrs[k];
+          else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attrs[k]);
+          else n.setAttribute(k, attrs[k]);
+        }
+        (kids || []).forEach(function (c) { if (c != null) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+        return n;
+      }
+      function fill(id, kids) { var n = document.getElementById(id); n.textContent = ""; kids.forEach(function (k) { n.appendChild(k); }); }
+      function flag(cc) {
+        if (!/^[A-Z]{2}$/.test(cc || "")) return "?";
+        return String.fromCodePoint(0x1F1E6 + cc.charCodeAt(0) - 65, 0x1F1E6 + cc.charCodeAt(1) - 65) + " " + cc;
+      }
+      function ago(iso) {
+        if (!iso) return "never";
+        var s = (Date.now() - Date.parse(iso)) / 1000;
+        if (s < 90) return "just now";
+        if (s < 5400) return Math.round(s / 60) + " min ago";
+        if (s < 129600) return Math.round(s / 3600) + " h ago";
+        return Math.round(s / 86400) + " days ago";
+      }
+      function say(text) { var m = document.getElementById("msg"); m.textContent = text; m.style.display = text ? "block" : "none"; }
+
+      function rpc(method, body) {
+        return fetch("/rpc/" + method, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ token: token }, body || {})) })
+          .then(function (r) { return r.json().then(function (v) { if (!r.ok) throw new Error(v.error || "failed"); return v; }); });
+      }
+
+      function banSelect(level, onPick) {
+        var s = el("select", { onchange: function () { busy = false; onPick(parseInt(s.value, 10)); }, onfocus: function () { busy = true; }, onblur: function () { busy = false; } },
+          LEVELS.map(function (l, i) { var o = el("option", { value: String(i), text: l }); if (i === level) o.selected = true; return o; }));
+        return s;
+      }
+      function banName(name, level) {
+        if (level && !confirm((level === 2 ? "Hard" : "Shadow") + " ban " + name + "?")) return refresh();
+        rpc("adminBan", { name: name, ban: level }).then(refresh, function (e) { say(e.message); });
+      }
+      function banNet(net, level) {
+        var note = "";
+        if (level) { note = prompt("Shadow/hard ban network " + net + "? Add a note (optional):", ""); if (note === null) return refresh(); }
+        rpc("adminBanNet", { net: net, ban: level, note: note }).then(refresh, function (e) { say(e.message); });
+      }
+      function netBanLevel(net) { var b = (data.netBans || []).filter(function (x) { return x.net === net; })[0]; return b ? b.ban : 0; }
+
+      function render() {
+        var d = data;
+        // How many names share each network.
+        var nets = {};
+        d.signups.forEach(function (a) { [a.net, a.seenNet].forEach(function (n) { if (n) (nets[n] = nets[n] || {})[a.name] = 1; }); });
+        function netCell(n) {
+          if (!n) return el("span", { class: "dim", text: "?" });
+          var names = Object.keys(nets[n] || {});
+          var lvl = netBanLevel(n);
+          return el("span", {}, [
+            el("code", { class: names.length > 1 ? "shared" : "", title: names.length > 1 ? "Also: " + names.join(", ") : "", text: n + (names.length > 1 ? " ×" + names.length : "") }),
+            lvl ? el("span", { class: "pill bad", text: LEVELS[lvl] }) : null,
+          ]);
+        }
+
+        document.getElementById("stamp").textContent = "Updated " + new Date().toLocaleTimeString() + " · refreshes every 10 s";
+        fill("now", [el("div", {}, [
+          el("span", { class: "pill", text: d.players + " tabs open" }),
+          el("span", { class: "pill", text: d.online.length + " signed in" }),
+          el("span", { class: "pill", text: d.rooms.length + " rooms" }),
+        ]), el("div", { class: "row", style: "margin-top:6px" }, d.online.map(function (n) { return el("span", { class: "pill", text: n }); }))]);
+
+        var rooms = [el("tr", {}, ["Room", "Mode", "Who's in it"].map(function (h) { return el("th", { text: h }); }))];
+        d.rooms.forEach(function (r) {
+          rooms.push(el("tr", {}, [
+            el("td", {}, [el("code", { text: r.id })]),
+            el("td", { text: r.mode + " · " + r.phase }),
+            el("td", {}, r.seats.map(function (s) {
+              return el("div", { class: "row" }, [
+                el("b", { text: s.name }),
+                el("span", { class: "dim", text: (s.claimed ? "claimed" : "guest") + (s.online ? "" : " · gone") }),
+                el("span", { text: flag(s.country) }),
+                netCell(s.net),
+                s.claimed ? el("button", { text: "Shadow ban", onclick: function () { banName(s.name, 1); } })
+                  : s.net ? el("button", { text: "Shadow ban network", onclick: function () { banNet(s.net, 1); } }) : null,
+              ]);
+            })),
+          ]));
+        });
+        if (!d.rooms.length) rooms.push(el("tr", {}, [el("td", { class: "dim", colspan: "3", text: "No rooms open." })]));
+        fill("rooms", rooms);
+
+        fill("watching", d.watching.length ? d.watching.map(function (w) { return el("div", {}, [el("b", { text: w.watcher }), " is watching ", el("b", { text: w.player })]); })
+          : [el("span", { class: "dim", text: "Nobody is watching anyone." })]);
+
+        var su = [el("tr", {}, ["Name", "Joined", "From", "How they came", "Network", "Last seen", "Friends", "Best", "Ban"].map(function (h) { return el("th", { text: h }); }))];
+        d.signups.forEach(function (a) {
+          var arr = a.arrival || {};
+          var how = !a.arrival ? "not yet seen" : arr.kind === "room" ? "room link" + (arr.room ? " " + arr.room : "") + (arr.with && arr.with.length ? " with " + arr.with.join(", ") : "")
+            : arr.kind === "watch" ? "watch link" : arr.kind === "before" ? "played before tracking" : "direct";
+          if (arr.from) how += " · via " + arr.from;
+          su.push(el("tr", { class: a.ban ? "banned" : "" }, [
+            el("td", {}, [el("b", { text: a.name })]),
+            el("td", { title: a.created, text: ago(a.created) }),
+            el("td", { text: flag(a.country) + (a.seenCountry && a.seenCountry !== a.country ? " → " + flag(a.seenCountry) : "") }),
+            el("td", { text: how }),
+            el("td", {}, [netCell(a.net), a.seenNet && a.seenNet !== a.net ? el("div", {}, ["now ", netCell(a.seenNet)]) : null]),
+            el("td", { title: a.seen || "", text: ago(a.seen) }),
+            el("td", { text: String(a.friends) }),
+            el("td", { text: a.best == null ? "–" : String(a.best) }),
+            el("td", {}, [banSelect(a.ban, function (l) { banName(a.name, l); }),
+              a.net ? el("button", { text: "Network…", title: "Ban everyone on " + a.net, onclick: function () { banNet(a.net, netBanLevel(a.net) ? 0 : 1); } }) : null]),
+          ]));
+        });
+        fill("signups", su);
+
+        var rq = [el("tr", {}, ["From", "To", "", "When"].map(function (h) { return el("th", { text: h }); }))];
+        d.requests.forEach(function (f) {
+          rq.push(el("tr", {}, [el("td", { text: f.from }), el("td", { text: f.to }), el("td", { class: "dim", text: f.accepted ? "friends" : "pending" }), el("td", { title: f.at, text: ago(f.at) })]));
+        });
+        fill("requests", rq);
+
+        var bans = [];
+        d.banned.forEach(function (b) {
+          bans.push(el("div", { class: "row" }, [el("b", { text: b.name }), el("span", { class: "pill bad", text: LEVELS[b.ban] }), el("button", { text: "Lift", onclick: function () { banName(b.name, 0); } })]));
+        });
+        d.netBans.forEach(function (b) {
+          bans.push(el("div", { class: "row" }, [el("code", { text: "network " + b.net }), el("span", { class: "pill bad", text: LEVELS[b.ban] }), el("span", { class: "dim", text: b.note }), el("button", { text: "Lift", onclick: function () { banNet(b.net, 0); } })]));
+        });
+        fill("bans", bans.length ? bans : [el("span", { class: "dim", text: "Nobody is banned." })]);
+      }
+
+      function refresh() {
+        if (busy) return;
+        rpc("adminOverview").then(function (v) { data = v; say(""); render(); }, function () {
+          document.getElementById("stamp").textContent = "";
+          say("This page is only for Jump!'s admin. Sign in with your name on the home page, then come back.");
+        });
+      }
+      refresh();
+      setInterval(function () { if (!document.hidden) refresh(); }, 10000);
+    })();
+  </script>
+</body>
+</html>

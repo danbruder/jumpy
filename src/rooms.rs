@@ -79,6 +79,9 @@ struct Seat {
     last_emote: i64,
     /// The claimed name's key, when they're signed in.
     account: Option<String>,
+    /// Where they're connecting from (see `moderation`), for the admin page.
+    net: String,
+    country: String,
 }
 
 /// Hoppers a page may play as; anything else shows as the default.
@@ -151,11 +154,13 @@ pub struct Hub {
     db: Db,
     /// Wakes the home screens when who's in which room changes.
     pulse: Pulse,
+    /// A banned player's account key or net: their room sockets close.
+    pub kicks: broadcast::Sender<Arc<str>>,
 }
 
 impl Hub {
     pub fn new(db: Db, pulse: Pulse) -> Hub {
-        Hub { rooms: Arc::default(), db, pulse }
+        Hub { rooms: Arc::default(), db, pulse, kicks: broadcast::channel(64).0 }
     }
 
     /// Tell the room's sockets, and the home screens, that it changed.
@@ -237,6 +242,63 @@ impl Hub {
         rooms.into_iter().find(|r| r.state.lock().unwrap().seats.iter().any(|s| s.conns > 0 && s.account.as_deref() == Some(key))).map(|r| r.id.clone())
     }
 
+    /// Note where a seated player connects from.
+    pub fn set_origin(&self, room: &Room, pid: &str, origin: &crate::moderation::Origin) {
+        let mut s = room.state.lock().unwrap();
+        if let Some(seat) = s.seats.iter_mut().find(|x| x.pid == pid) {
+            seat.net = origin.net.clone();
+            seat.country = origin.country.clone();
+        }
+    }
+
+    /// Take a banned player (an account key or a net) out of every room
+    /// and close their room sockets.
+    pub fn kick(&self, tag: &str) {
+        let rooms: Vec<Arc<Room>> = self.rooms.lock().unwrap().values().cloned().collect();
+        for room in rooms {
+            let mut s = room.state.lock().unwrap();
+            let before = s.seats.len();
+            s.seats.retain(|x| x.account.as_deref() != Some(tag) && x.net != tag);
+            let changed = s.seats.len() != before;
+            if changed {
+                end_if_done(&mut s);
+                if s.seats.is_empty() {
+                    s.empty_since = Some(now_ms());
+                }
+            }
+            drop(s);
+            if changed {
+                self.changed(&room);
+            }
+        }
+        let _ = self.kicks.send(tag.into());
+    }
+
+    /// Every open room with someone in it, for the admin page.
+    pub fn admin_view(&self) -> Vec<Value> {
+        let rooms: Vec<Arc<Room>> = self.rooms.lock().unwrap().values().cloned().collect();
+        let mut out: Vec<Value> = rooms
+            .iter()
+            .filter_map(|r| {
+                let s = r.state.lock().unwrap();
+                if s.seats.is_empty() {
+                    return None;
+                }
+                Some(json!({
+                    "id": r.id,
+                    "mode": if s.race { "race" } else { "classic" },
+                    "phase": s.phase.name(),
+                    "seats": s.seats.iter().map(|x| json!({
+                        "name": x.name, "claimed": x.account.is_some(), "key": x.account,
+                        "online": x.conns > 0, "net": x.net, "country": x.country,
+                    })).collect::<Vec<_>>(),
+                }))
+            })
+            .collect();
+        out.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        out
+    }
+
     /// Drop rooms nobody has been in for a while.
     pub fn sweep(&self) {
         let cutoff = now_ms() - IDLE_MS;
@@ -304,7 +366,7 @@ impl Hub {
                     return Err(oops("This room is full (four hoppers). You can watch."));
                 } else {
                     let slot = (0..MAX_PLAYERS as u8).find(|i| s.seats.iter().all(|x| x.slot != *i)).unwrap_or(0);
-                    s.seats.push(Seat { pid: pid.to_string(), slot, name, conns: 1, playing: false, alive: false, best: 0, how: None, skin, wins: 0, last_emote: 0, account });
+                    s.seats.push(Seat { pid: pid.to_string(), slot, name, conns: 1, playing: false, alive: false, best: 0, how: None, skin, wins: 0, last_emote: 0, account, net: String::new(), country: String::new() });
                 }
                 s.empty_since = None;
                 drop(s);

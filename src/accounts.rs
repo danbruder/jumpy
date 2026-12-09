@@ -32,6 +32,8 @@ pub struct Account {
     pub skin: String,
     /// The worlds they've picked, once they have.
     pub zones: Option<Vec<u8>>,
+    /// See `moderation`: 0 none, 1 shadow, 2 hard.
+    pub ban: i64,
 }
 
 impl Account {
@@ -169,6 +171,7 @@ pub fn claim_hashed(conn: &Connection, name: &str, pass_hash: &str, wallet: Wall
     Ok((account, token))
 }
 
+pub const TURNED_OFF: &str = "This name has been turned off.";
 pub const WRONG: &str = "That name and password don't match.";
 
 /// The stored password hash for a name, if it's claimed.
@@ -180,6 +183,9 @@ pub fn pass_hash(conn: &Connection, name: &str) -> Result<Option<String>> {
 pub fn start(conn: &Connection, name: &str) -> Result<(Account, String)> {
     let key = key_of(name);
     let account = by_key(conn, &key)?.ok_or_else(|| oops(WRONG))?;
+    if account.ban == crate::moderation::HARD {
+        return Err(oops(TURNED_OFF));
+    }
     Ok((account, start_session(conn, &key)?))
 }
 
@@ -203,7 +209,7 @@ pub fn logout(conn: &Connection, token: &str) -> Result<()> {
 
 fn by_key(conn: &Connection, key: &str) -> Result<Option<Account>> {
     Ok(conn
-        .query_row("SELECT key, name, coins, owned, skin, zones FROM accounts WHERE key = ?1", [key], |r| {
+        .query_row("SELECT key, name, coins, owned, skin, zones, ban FROM accounts WHERE key = ?1", [key], |r| {
             Ok(Account {
                 key: r.get(0)?,
                 name: r.get(1)?,
@@ -211,6 +217,7 @@ fn by_key(conn: &Connection, key: &str) -> Result<Option<Account>> {
                 owned: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
                 skin: r.get(4)?,
                 zones: serde_json::from_str(&r.get::<_, String>(5)?).ok(),
+                ban: r.get(6)?,
             })
         })
         .optional()?)
@@ -224,7 +231,7 @@ pub fn by_token(conn: &Connection, token: &str) -> Result<Option<Account>> {
     let key: Option<String> =
         conn.query_row("SELECT key FROM sessions WHERE token = ?1 AND created_at > ?2", params![token, session_cutoff()], |r| r.get(0)).optional()?;
     match key {
-        Some(k) => by_key(conn, &k),
+        Some(k) => Ok(by_key(conn, &k)?.filter(|a| a.ban != crate::moderation::HARD)),
         None => Ok(None),
     }
 }
@@ -288,7 +295,10 @@ pub fn friends(conn: &Connection, me: &str) -> Result<Vec<Friend>> {
     let mut st = conn.prepare(
         "SELECT f.a, f.b, f.accepted, acc.key, acc.name FROM friends f
          JOIN accounts acc ON acc.key = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
-         WHERE f.a = ?1 OR f.b = ?1 ORDER BY acc.key",
+         WHERE (f.a = ?1 OR f.b = ?1)
+           -- Shadow-banned players are invisible to everyone but themselves.
+           AND (acc.ban = 0 OR (SELECT ban FROM accounts WHERE key = ?1) != 0)
+         ORDER BY acc.key",
     )?;
     let rows = st.query_map([me], |r| {
         let a: String = r.get(0)?;
@@ -314,7 +324,7 @@ pub fn search(conn: &Connection, me: &str, typed: &str, limit: i64) -> Result<Ve
     }
     let esc = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
     let mut st = conn.prepare(
-        "SELECT name FROM accounts WHERE key != ?1 AND key LIKE ?2 ESCAPE '\\'
+        "SELECT name FROM accounts WHERE key != ?1 AND key LIKE ?2 ESCAPE '\\' AND ban = 0
          ORDER BY (key LIKE ?3 ESCAPE '\\') DESC, length(key), key LIMIT ?4",
     )?;
     let rows = st.query_map(params![me, format!("%{esc}%"), format!("{esc}%"), limit], |r| r.get(0))?;
@@ -324,7 +334,8 @@ pub fn search(conn: &Connection, me: &str, typed: &str, limit: i64) -> Result<Ve
 /// Whether two accounts are friends.
 pub fn are_friends(conn: &Connection, a: &str, b: &str) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT count(*) FROM friends WHERE accepted = 1 AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))",
+        "SELECT count(*) FROM friends WHERE accepted = 1 AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))
+         AND NOT EXISTS (SELECT 1 FROM accounts WHERE key IN (?1, ?2) AND ban != 0)",
         params![a, b],
         |r| r.get::<_, i64>(0),
     )? > 0)

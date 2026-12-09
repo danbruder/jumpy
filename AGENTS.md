@@ -18,6 +18,10 @@ Backend (`src/`):
 - `limits.rs`: rate limits per IP (login, claims, room codes, RPC),
   socket caps and per-socket message budgets. Behind Cloudflare, set env
   `CLIENT_IP_HEADER=cf-connecting-ip`.
+- `moderation.rs`: shadow/hard bans (names and networks), salted IP
+  tags and countries (DB-IP file baked into the image; never raw IPs),
+  how players arrived. `/admin` (static/admin.html) uses the admin RPCs;
+  admins are `ADMIN_NAMES` (default "cargo shorts").
 - `scores.rs`: the leaderboard (SQLite). `db.rs` + `src/migrations/`.
 
 Frontend (`frontend/src/`):

@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::db::Db;
 use crate::limits::Limits;
+use crate::moderation::Moderation;
 use crate::presence::Presence;
 use crate::rooms::Hub;
 use crate::solo::Solos;
@@ -18,11 +19,14 @@ pub struct App {
     pub solos: Solos,
     /// Rate limits and socket counts per IP.
     pub limits: Limits,
+    /// Bans, and where players come from.
+    pub moderation: Moderation,
 }
 
 impl App {
     pub fn new(db: Db) -> App {
         let presence = Presence::default();
-        App { hub: Hub::new(db.clone(), presence.pulse.clone()), db, presence, scores: Arc::default(), solos: Solos::default(), limits: Limits::default() }
+        let moderation = Moderation::load(&db.write()).expect("loading bans");
+        App { hub: Hub::new(db.clone(), presence.pulse.clone()), db, presence, scores: Arc::default(), solos: Solos::default(), limits: Limits::default(), moderation }
     }
 }

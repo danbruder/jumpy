@@ -30,6 +30,20 @@
     addEventListener("DOMContentLoaded", function () {
       function load(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
       function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+      // How this browser first came here (a room link, a watch link or
+      // not, and the site that sent it), told to the server once a name is
+      // claimed so the admin page can see where new players come from.
+      function json0(k) { try { return JSON.parse(load(k, "null")); } catch (e) { return null; } }
+      var arrival = json0("jumpy-arrival");
+      if (!arrival || typeof arrival !== "object") {
+        var path = location.pathname, from = "";
+        try { if (document.referrer) { var r = new URL(document.referrer); if (r.host !== location.host) from = r.hostname; } } catch (e) {}
+        arrival = load("jumpy-pid", "") ? { kind: "before" } :
+          { kind: /^\/r\//.test(path) ? "room" : /^\/watch\//.test(path) ? "watch" : "direct", from: from,
+            room: /^\/r\//.test(path) ? path.slice(3, 15) : "", with: [] };
+        save("jumpy-arrival", JSON.stringify(arrival));
+      }
+      function hello() { return JSON.stringify({ token: load("jumpy-token", ""), arrival: arrival }); }
       // This browser's id in party rooms (so a reload keeps your seat).
       var pid = load("jumpy-pid", "");
       if (!pid) { pid = Math.random().toString(36).slice(2) + Date.now().toString(36); save("jumpy-pid", pid); }
@@ -93,7 +107,7 @@
       // whenever that changes. No polling; it reconnects with backoff.
       var liveSock = null, liveRetry = 0, liveTimer = null;
       function here() {
-        if (liveSock && liveSock.readyState === 1) liveSock.send(JSON.stringify({ token: load("jumpy-token", "") }));
+        if (liveSock && liveSock.readyState === 1) liveSock.send(hello());
         else liveConnect();
       }
       function liveConnect() {
@@ -101,7 +115,7 @@
         clearTimeout(liveTimer);
         var s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/live");
         liveSock = s;
-        s.onopen = function () { liveRetry = 0; s.send(JSON.stringify({ token: load("jumpy-token", "") })); };
+        s.onopen = function () { liveRetry = 0; s.send(hello()); };
         s.onmessage = function (e) { try { app.ports.live.send(JSON.parse(e.data)); } catch (err) {} };
         s.onclose = function () {
           if (liveSock === s) liveSock = null;
@@ -155,7 +169,17 @@
         socket = s;
         s.onopen = function () { retry = 0; app.ports.wsStatus.send(true); };
         // recvAt: when it arrived, for the clock offset (Elm's frame time can lag).
-        s.onmessage = function (e) { try { var m = JSON.parse(e.data); m.recvAt = Date.now(); app.ports.wsMessage.send(m); } catch (err) {} };
+        s.onmessage = function (e) {
+          try {
+            var m = JSON.parse(e.data); m.recvAt = Date.now();
+            // Who was in the room that brought this browser here.
+            if (arrival.kind === "room" && arrival.with && !arrival.with.length && m.type === "room" && m.seats && m.seats.length) {
+              arrival.with = m.seats.map(function (x) { return String(x.name); }).slice(0, 4);
+              save("jumpy-arrival", JSON.stringify(arrival));
+            }
+            app.ports.wsMessage.send(m);
+          } catch (err) {}
+        };
         s.onclose = function () {
           if (socket !== s) return;
           socket = null;

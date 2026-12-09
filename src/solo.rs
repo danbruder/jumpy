@@ -32,6 +32,10 @@ pub struct Solos {
     runs: Arc<Mutex<HashMap<String, Run>>>,
     /// How many friends are watching each player.
     watchers: Arc<Mutex<HashMap<String, usize>>>,
+    /// Who is watching whom right now (watcher's name, player's key), by
+    /// socket, for the admin page.
+    pairs: Arc<Mutex<HashMap<u64, (String, String)>>>,
+    next_pair: Arc<std::sync::atomic::AtomicU64>,
     /// (whose run, what happened)
     pub tx: broadcast::Sender<(String, Event)>,
     /// Cheers for a player from their watchers: (whose run, message).
@@ -40,7 +44,7 @@ pub struct Solos {
 
 impl Default for Solos {
     fn default() -> Solos {
-        Solos { runs: Arc::default(), watchers: Arc::default(), tx: broadcast::channel(512).0, cheers: broadcast::channel(128).0 }
+        Solos { runs: Arc::default(), watchers: Arc::default(), pairs: Arc::default(), next_pair: Arc::default(), tx: broadcast::channel(512).0, cheers: broadcast::channel(128).0 }
     }
 }
 
@@ -123,6 +127,24 @@ impl Solos {
     /// Someone started watching this player.
     pub fn watch(&self, key: &str) {
         *self.watchers.lock().unwrap().entry(key.into()).or_default() += 1;
+    }
+
+    /// Note that `who` is watching `key`; returns the note's id for `unnote`.
+    pub fn note(&self, who: &str, key: &str) -> u64 {
+        let id = self.next_pair.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.pairs.lock().unwrap().insert(id, (who.to_string(), key.to_string()));
+        id
+    }
+
+    pub fn unnote(&self, id: u64) {
+        self.pairs.lock().unwrap().remove(&id);
+    }
+
+    /// (watcher's name, player's key) for every open watch page.
+    pub fn pairs(&self) -> Vec<(String, String)> {
+        let mut v: Vec<_> = self.pairs.lock().unwrap().values().cloned().collect();
+        v.sort();
+        v
     }
 
     /// Someone stopped watching.
