@@ -2047,7 +2047,7 @@ vehicle r x y m =
         raceCar right x y len
 
     else
-        g []
+        g [ A.class ("car look-" ++ String.fromInt m.look) ]
             ((if wheelless m.look then
                 [ ellipse [ A.cx (f (x + len / 2)), A.cy (f (y + 0.92)), A.rx (f (len * 0.42)), A.ry "0.09", A.fill "rgba(0,0,0,0.16)" ] [] ]
 
@@ -2529,10 +2529,10 @@ floater zone city right t x y m =
                 floe (x + dx) y m
 
             else if zone == 2 && not city then
-                poolFloat (x + dx) y m
+                g [ A.class "pool-float" ] [ poolFloat (x + dx) y m ]
 
             else if zone == 6 && not city then
-                bambooRaft (x + dx) y m
+                g [ A.class "bamboo-raft" ] [ bambooRaft (x + dx) y m ]
 
             else if zone == 4 then
                 raft (x + dx) y m
