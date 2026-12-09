@@ -65,10 +65,10 @@ suite =
             \_ ->
                 let
                     world =
-                        World.ensure 600 (World.init 11)
+                        World.ensure 1500 (World.init 11)
 
                     looks =
-                        List.range 0 600 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
+                        List.range 0 1500 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
                 in
                 Expect.equal [ True, True, True ] [ List.member World.hotDog looks, List.member World.burger looks, List.member World.doubleDecker looks ]
         , test "specials keep to their own zones, and bacon brings eggs" <|
