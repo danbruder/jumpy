@@ -171,6 +171,7 @@ type alias Run =
     , taken : Set ( Int, Int )
     , got : Int
     , cheered : Bool
+    , race : Bool
     }
 
 
@@ -198,6 +199,7 @@ type alias Room =
     , full : Bool
     , seats : List Seat
     , knocks : List String
+    , mode : String
     }
 
 
@@ -471,6 +473,7 @@ startSolo model =
                 , taken = Set.empty
                 , got = 0
                 , cheered = False
+                , race = False
                 }
     }
 
@@ -540,6 +543,7 @@ startParty room model =
                 , taken = Set.empty
                 , got = 0
                 , cheered = False
+                , race = room.mode == "race"
                 }
         , emotes = []
         , toast = Nothing
@@ -578,6 +582,7 @@ type Msg
     | NetStatus Bool
     | LiveCount D.Value
     | StartRound
+    | SetMode Bool
     | Again
     | Copy
     | OpenShop
@@ -832,6 +837,9 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        SetMode isRace ->
+            ( model, wsSend (JE.object [ ( "type", JE.string "mode" ), ( "race", JE.bool isRace ) ]) )
 
         StartRound ->
             ( model, wsSend (JE.object [ ( "type", JE.string "start" ) ]) )
@@ -1441,7 +1449,7 @@ frame now model0 =
 
                 -- First time over a zone's edge this run.
                 arrived =
-                    run2.me.y >= 100
+                    run2.me.y >= 50
                         && run2.me.y > run.me.best
                         && World.zone run2.me.y /= World.zone run.me.best
                         && run2.me.dead == Nothing
@@ -1630,6 +1638,38 @@ trainComing before after =
             )
 
 
+{-| Where a racer comes back: the nearest grass at least five rows behind
+where they were hit, in the open column closest to where they were.
+-}
+respawnAt : World -> Hopper -> Hopper
+respawnAt world me =
+    let
+        grassBelow y =
+            if y <= 0 || (World.row y world).kind == World.Grass then
+                max 0 y
+
+            else
+                grassBelow (y - 1)
+
+        ry =
+            grassBelow (me.y - 5)
+
+        trees =
+            (World.row ry world).trees
+
+        open =
+            List.range 0 (World.cols - 1)
+                |> List.filter (\c -> not (List.member c trees))
+                |> List.sortBy (\c -> abs (toFloat c - me.x))
+                |> List.head
+                |> Maybe.withDefault 5
+
+        fresh =
+            newHopper (toFloat open)
+    in
+    { fresh | y = ry, fromY = ry, best = me.best }
+
+
 step : Model -> Float -> Run -> ( Run, Cmd Msg )
 step model t run =
     let
@@ -1639,8 +1679,21 @@ step model t run =
         world =
             World.ensure (run.me.best + 40 + maxOther model) run.world
 
+        -- Racing: a moment after you're hit, you're back a few rows behind.
+        respawned =
+            case run.me.dead of
+                Just ( _, at ) ->
+                    run.race && not run.watching && t - at > 1 && t > 0
+
+                Nothing ->
+                    False
+
         me0 =
-            run.me
+            if respawned then
+                respawnAt world run.me
+
+            else
+                run.me
 
         -- Finish the hop in the air, then any queued hop.
         ( me1, hopped ) =
@@ -1695,7 +1748,7 @@ step model t run =
             0.45 + 0.55 * World.difficulty me2.best
 
         fogOn =
-            (run.moved || run.slot /= Nothing) && t > 0
+            (run.moved || run.slot /= Nothing) && t > 0 && not run.race
 
         fog =
             if fogOn then
@@ -1755,7 +1808,7 @@ step model t run =
 
         -- Follow yourself, or the leader once you're out of a party round.
         ( followX, followY ) =
-            case ( me3.dead, run.slot /= Nothing || run.watching ) of
+            case ( me3.dead, (run.slot /= Nothing && not run.race) || run.watching ) of
                 ( Just _, True ) ->
                     Dict.values model.others
                         |> leader model
@@ -1788,7 +1841,7 @@ step model t run =
             me3.dead == Nothing && (World.row me3.y world).kind == World.River && me3.hop >= 1
 
         resend =
-            (onLog && t - run.sentAt > 0.12) || hopped
+            (onLog && t - run.sentAt > 0.12) || hopped || respawned
 
         prevBest =
             if model.page == Daily then
@@ -1835,7 +1888,11 @@ step model t run =
                         [ sound (Maybe.withDefault "squashed" how)
                         , case model.page of
                             Party _ ->
-                                wsSend (JE.object [ ( "type", JE.string "out" ), ( "best", JE.int me3.best ), ( "how", JE.string (Maybe.withDefault "" how) ) ])
+                                if run.race then
+                                    Cmd.none
+
+                                else
+                                    wsSend (JE.object [ ( "type", JE.string "out" ), ( "best", JE.int me3.best ), ( "how", JE.string (Maybe.withDefault "" how) ) ])
 
                             _ ->
                                 Cmd.batch
@@ -2352,6 +2409,12 @@ stage model =
                         Just run.fog
                 , fx = List.map (\e -> { x = e.x, y = e.y, kind = e.kind, age = t - e.at }) run.fx
                 , taken = run.taken
+                , goal =
+                    if run.race then
+                        Just raceGoal
+
+                    else
+                        Nothing
                 }
 
         Nothing ->
@@ -2370,7 +2433,15 @@ stage model =
                 , fog = Nothing
                 , fx = []
                 , taken = Set.empty
+                , goal = Nothing
                 }
+
+
+{-| The finish row in a race (the server agrees).
+-}
+raceGoal : Int
+raceGoal =
+    100
 
 
 emoteFor : Model -> Int -> Maybe ( String, Float )
@@ -2866,7 +2937,17 @@ partyHud id model =
                               else
                                 text ""
                             , if phase /= "lobby" && s.playing then
-                                b [] [ text (String.fromInt (liveBest model s)) ]
+                                b []
+                                    [ text
+                                        (String.fromInt (liveBest model s)
+                                            ++ (if race then
+                                                    "/" ++ String.fromInt raceGoal
+
+                                                else
+                                                    ""
+                                               )
+                                        )
+                                    ]
 
                               else
                                 text ""
@@ -2877,6 +2958,44 @@ partyHud id model =
 
         link =
             model.origin ++ "/r/" ++ id
+
+        race =
+            Maybe.map .mode model.room == Just "race"
+
+        hosting =
+            case model.room of
+                Just r ->
+                    r.you /= Nothing && r.you == (r.seats |> List.filter .online |> List.map .slot |> List.minimum)
+
+                Nothing ->
+                    False
+
+        modePicker =
+            div [ class "modes" ]
+                [ p [ class "modes-label" ]
+                    [ text
+                        (if hosting then
+                            "Pick a mode"
+
+                         else
+                            "Mode (the host picks)"
+                        )
+                    ]
+                , div [ class "mode-buttons" ]
+                    (List.map
+                        (\( isRace, title, blurb ) ->
+                            button
+                                [ classList [ ( "mode", True ), ( "on", race == isRace ) ]
+                                , E.onClick (SetMode isRace)
+                                , A.disabled (not hosting)
+                                ]
+                                [ b [] [ text title ], span [] [ text blurb ] ]
+                        )
+                        [ ( False, "Classic", "Last hopper standing gets farthest" )
+                        , ( True, "Race to " ++ String.fromInt raceGoal, "Respawn when you're hit. First to row " ++ String.fromInt raceGoal ++ " wins" )
+                        ]
+                    )
+                ]
 
         joinCode =
             if String.length id == 6 && String.all Char.isDigit id then
@@ -2993,6 +3112,7 @@ partyHud id model =
                                     )
                                     (List.range 0 3)
                                 )
+                            , modePicker
                             , notice model
                             , if youIn then
                                 button [ class "btn primary big", E.onClick StartRound ] [ text "Start!" ]
@@ -3040,7 +3160,14 @@ partyHud id model =
                                 [ text
                                     (case roundWinner seats of
                                         Just w ->
-                                            w.name ++ " wins the round!"
+                                            if race && w.best < raceGoal then
+                                                "Race over"
+
+                                            else if race then
+                                                w.name ++ " won the race!"
+
+                                            else
+                                                w.name ++ " wins the round!"
 
                                         Nothing ->
                                             "Round over"
@@ -3056,7 +3183,15 @@ partyHud id model =
                                                 [ span [ class "place" ] [ text (medal n) ]
                                                 , i [ class ("dot c" ++ String.fromInt s.slot) ] []
                                                 , span [ class "who" ] [ text s.name ]
-                                                , span [ class "how" ] [ text (deathLine (Maybe.withDefault "" s.how)) ]
+                                                , span [ class "how" ]
+                                                    [ text
+                                                        (if race then
+                                                            ""
+
+                                                         else
+                                                            deathLine (Maybe.withDefault "" s.how)
+                                                        )
+                                                    ]
                                                 , if s.wins > 0 then
                                                     span [ class "wins" ] [ text ("🏆" ++ String.fromInt s.wins) ]
 
@@ -3066,6 +3201,7 @@ partyHud id model =
                                                 ]
                                         )
                                 )
+                            , modePicker
                             , notice model
                             , if youIn then
                                 button [ class "btn primary big", E.onClick StartRound, A.autofocus True ] [ text "Play again" ]
@@ -3196,7 +3332,7 @@ roomDecoder =
         (D.field "now" D.float)
         (D.field "you" (D.nullable D.int))
         (D.field "full" D.bool)
-        |> D.andThen (\f -> D.map2 f (D.field "seats" (D.list seatDecoder)) (D.oneOf [ D.field "knocks" (D.list D.string), D.succeed [] ]))
+        |> D.andThen (\f -> D.map3 f (D.field "seats" (D.list seatDecoder)) (D.oneOf [ D.field "knocks" (D.list D.string), D.succeed [] ]) (D.oneOf [ D.field "mode" D.string, D.succeed "normal" ]))
 
 
 posDecoder : D.Decoder ( Int, ( Float, Int ), Int )

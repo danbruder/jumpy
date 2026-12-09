@@ -25,6 +25,7 @@ type alias Scene =
     , fog : Maybe Float
     , fx : List Fx
     , taken : Set ( Int, Int )
+    , goal : Maybe Int
     }
 
 
@@ -98,6 +99,16 @@ scene s =
         ]
         [ Svg.Keyed.node "g" [] (List.map (\y -> ( String.fromInt y, lazy ground (rowOf y) )) ys)
         , g [] (List.map (\y -> water s.t (rowOf y)) ys)
+        , case s.goal of
+            Just gy ->
+                if gy >= lo && gy <= hi then
+                    finish gy
+
+                else
+                    g [] []
+
+            Nothing ->
+                g [] []
         , g [] (List.concatMap (\y -> layer s.t s.taken (rowOf y) (pipsIn y) (fxIn y)) ys)
         , edges top s.height
         , g [] (List.map (\y -> crossings s (rowOf y)) ys)
@@ -1605,6 +1616,43 @@ edges top h =
         [ rect [ A.x "-40", A.y (f top), A.width "40", A.height (f h), A.fill "rgba(20,30,50,0.28)" ] []
         , rect [ A.x (f (toFloat World.cols)), A.y (f top), A.width "40", A.height (f h), A.fill "rgba(20,30,50,0.28)" ] []
         ]
+
+
+{-| The race's finish line: a checkered strip across the far edge of the
+goal row, with a flag at each side of the road.
+-}
+finish : Int -> Svg msg
+finish gy =
+    let
+        y =
+            toFloat -gy
+
+        square i r =
+            rect
+                [ A.x (f (toFloat i * 0.25 - 1))
+                , A.y (f (y + toFloat r * 0.12))
+                , A.width "0.25"
+                , A.height "0.12"
+                , A.fill
+                    (if modBy 2 (i + r) == 0 then
+                        "#ffffff"
+
+                     else
+                        "#2b2433"
+                    )
+                ]
+                []
+
+        flag x =
+            g []
+                [ rect [ A.x (f x), A.y (f (y - 1.1)), A.width "0.07", A.height "1.3", A.fill "#e6e9ef" ] []
+                , Svg.path [ A.d ("M" ++ f (x + 0.07) ++ " " ++ f (y - 1.1) ++ " l0.62 0.2 l-0.62 0.22 Z"), A.fill "#ff5a5a" ] []
+                ]
+    in
+    g []
+        (List.concatMap (\i -> [ square i 0, square i 1 ]) (List.range 0 ((World.cols + 2) * 4))
+            ++ [ flag -0.6, flag (toFloat World.cols + 0.3) ]
+        )
 
 
 {-| The fog rolling up from behind: a soft white wall with a wavy top.

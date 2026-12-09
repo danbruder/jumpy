@@ -388,7 +388,7 @@ withCoins chance where_ r =
         r
 
 
-{-| Which part of the world row y is in. Every 100 rows the look moves
+{-| Which part of the world row y is in. Every 50 rows the look moves
 on: meadow (0), snow (1), desert (2), volcano (4), night (3), then round
 again.
 -}
@@ -398,7 +398,7 @@ zone y =
         0
 
     else
-        case modBy 5 (y // 100) of
+        case modBy 5 (y // 50) of
             3 ->
                 4
 
@@ -410,11 +410,11 @@ zone y =
 
 
 {-| Whether row y is in a city stretch. The road alternates between
-nature and city every 20 rows; the start is always nature.
+nature and city every 25 rows; the start is always nature.
 -}
 city : Int -> Bool
 city y =
-    y >= 20 && modBy 2 (y // 20) == 1
+    y >= 25 && modBy 2 (y // 25) == 1
 
 
 sinkPhase : Float -> Mover -> Float

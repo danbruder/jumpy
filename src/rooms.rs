@@ -26,6 +26,8 @@ pub const MAX_PLAYERS: usize = 4;
 pub const COUNTDOWN_MS: i64 = 3000;
 /// The world is this many columns wide (0..=10); keep in step with World.elm.
 const MAX_X: f64 = 10.5;
+/// In a race, the first hopper to this row wins.
+pub const RACE_GOAL: i64 = 100;
 /// An empty room is dropped after this long.
 const IDLE_MS: i64 = 10 * 60 * 1000;
 
@@ -107,6 +109,9 @@ pub struct State {
     /// Last time someone left and nobody was connected.
     empty_since: Option<i64>,
     knocks: Vec<Knock>,
+    /// Race mode: first to `RACE_GOAL` wins, and hoppers respawn instead of
+    /// going out. Otherwise the round runs until everyone is out.
+    race: bool,
 }
 
 impl State {
@@ -131,6 +136,8 @@ pub enum Action {
     Pos { x: f64, y: i64, best: i64 },
     Out { best: i64, how: String },
     Emote { e: u8 },
+    /// The host picks the mode for the next round.
+    Mode { race: bool },
     /// The host lets someone in, or doesn't.
     Admit { name: String, ok: bool },
 }
@@ -159,7 +166,7 @@ impl Hub {
         let room = rooms.entry(id.to_string()).or_insert_with(|| {
             Arc::new(Room {
                 id: id.to_string(),
-                state: Mutex::new(State { seats: vec![], phase: Phase::Lobby, round: 0, seed: 0, start_at: 0, empty_since: Some(now_ms()), knocks: vec![] }),
+                state: Mutex::new(State { seats: vec![], phase: Phase::Lobby, round: 0, seed: 0, start_at: 0, empty_since: Some(now_ms()), knocks: vec![], race: false }),
                 tx: broadcast::channel(256).0,
             })
         });
@@ -255,6 +262,8 @@ impl Hub {
             "you": you,
             "full": you.is_none() && s.seats.len() >= MAX_PLAYERS,
             "knocks": knocks,
+            "mode": if s.race { "race" } else { "normal" },
+            "goal": RACE_GOAL,
             "seats": seats.iter().map(|x| json!({
                 "slot": x.slot, "name": x.name, "online": x.conns > 0,
                 "playing": x.playing, "alive": x.alive, "best": x.best, "how": x.how,
@@ -303,6 +312,13 @@ impl Hub {
                 let _ = room.tx.send(Event::Changed);
                 return Ok(());
             }
+            Action::Mode { race } => {
+                let me = s.seats.iter().find(|x| x.pid == pid).map(|x| x.slot);
+                if me.is_none() || s.host().map(|h| h.slot) != me || s.phase == Phase::Playing {
+                    return Ok(());
+                }
+                s.race = race;
+            }
             Action::Admit { name, ok } => {
                 let me = s.seats.iter().find(|x| x.pid == pid).map(|x| x.slot);
                 if me.is_none() || s.host().map(|h| h.slot) != me {
@@ -333,13 +349,26 @@ impl Hub {
             }
             Action::Pos { x, y, best } => {
                 let playing = s.phase == Phase::Playing;
-                let slot = match s.seats.iter_mut().find(|x| x.pid == pid) {
+                let race = s.race;
+                let (slot, won) = match s.seats.iter_mut().find(|x| x.pid == pid) {
                     Some(seat) if playing && seat.alive => {
                         seat.best = seat.best.max(best.clamp(0, scores::MAX_SCORE));
-                        seat.slot
+                        // First to the goal takes the race.
+                        let won = race && seat.best >= RACE_GOAL;
+                        if won {
+                            seat.wins += 1;
+                        }
+                        (seat.slot, won)
                     }
                     _ => return Ok(()),
                 };
+                if won {
+                    s.phase = Phase::Over;
+                    s.seats.retain(|x| x.conns > 0);
+                    drop(s);
+                    let _ = room.tx.send(Event::Changed);
+                    return Ok(());
+                }
                 let x = if x.is_finite() { x.clamp(-1.0, MAX_X) } else { 5.0 };
                 let msg = json!({"type": "pos", "slot": slot, "x": (x * 100.0).round() / 100.0, "y": y.clamp(-10, scores::MAX_SCORE), "best": best});
                 drop(s);
@@ -360,6 +389,10 @@ impl Hub {
                 return Ok(());
             }
             Action::Out { best, how } => {
+                // Racers respawn on their own page; nobody goes out.
+                if s.race {
+                    return Ok(());
+                }
                 let Some(seat) = s.seats.iter_mut().find(|x| x.pid == pid) else { return Ok(()) };
                 if !seat.alive {
                     return Ok(());
@@ -385,11 +418,15 @@ impl Hub {
         let seat = &mut s.seats[i];
         seat.conns = seat.conns.saturating_sub(1);
         if seat.conns == 0 {
+            let race = s.race;
+            let seat = &mut s.seats[i];
             if phase == Phase::Playing && seat.playing {
                 if seat.alive {
                     seat.alive = false;
                     seat.how = Some("left".into());
-                    let _ = scores::record(&self.db.write(), &seat.name, seat.best, "party", Some(&room.id), seat.account.as_deref());
+                    if !race {
+                        let _ = scores::record(&self.db.write(), &seat.name, seat.best, "party", Some(&room.id), seat.account.as_deref());
+                    }
                 }
             } else {
                 s.seats.remove(i);
@@ -416,6 +453,11 @@ pub fn claimed_msg(name: &str) -> String {
 fn end_if_done(s: &mut State) {
     if s.phase == Phase::Playing && !s.seats.iter().any(|x| x.playing && x.alive) {
         s.phase = Phase::Over;
+        if s.race {
+            // A race nobody finished (everyone left): no winner.
+            s.seats.retain(|x| x.conns > 0);
+            return;
+        }
         // The round goes to whoever got farthest (nobody, on a tie at the top).
         let top = s.seats.iter().filter(|x| x.playing).map(|x| x.best).max().unwrap_or(0);
         let leaders = s.seats.iter().filter(|x| x.playing && x.best == top).count();
@@ -496,6 +538,29 @@ mod tests {
         assert_eq!(v["seats"][0]["wins"], 1, "a wins the round");
         assert_eq!(v["seats"][0]["skin"], "frog");
         assert!(scores::top(&hub.db.read(), 5, None).unwrap().is_empty(), "guests aren't on the board");
+    }
+
+    #[test]
+    fn race_to_the_goal() {
+        let hub = Hub::new(Db::temp());
+        let room = hub.room("race1").unwrap();
+        join(&hub, &room, "a").unwrap();
+        join(&hub, &room, "b").unwrap();
+        hub.act(&room, "b", Action::Mode { race: true }).unwrap();
+        assert_eq!(hub.view(&room, None)["mode"], "normal", "only the host picks");
+        hub.act(&room, "a", Action::Mode { race: true }).unwrap();
+        assert_eq!(hub.view(&room, None)["mode"], "race");
+        hub.act(&room, "a", Action::Start).unwrap();
+        hub.act(&room, "a", Action::Mode { race: false }).unwrap();
+        assert_eq!(hub.view(&room, None)["mode"], "race", "not mid-round");
+        hub.act(&room, "b", Action::Out { best: 30, how: "splash".into() }).unwrap();
+        assert_eq!(hub.view(&room, None)["seats"][1]["alive"], true, "racers respawn");
+        hub.act(&room, "b", Action::Pos { x: 4.0, y: 60, best: 60 }).unwrap();
+        hub.act(&room, "a", Action::Pos { x: 4.0, y: 100, best: 100 }).unwrap();
+        let v = hub.view(&room, None);
+        assert_eq!(v["phase"], "over");
+        assert_eq!(v["seats"][0]["wins"], 1);
+        assert_eq!(v["seats"][1]["wins"], 0);
     }
 
     #[test]

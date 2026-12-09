@@ -575,3 +575,19 @@ input {
 .board-name { display: inline-flex; align-items: center; gap: 8px; }
 .online-now { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; color: #2a9d77; text-transform: uppercase; letter-spacing: 0.5px; }
 .online-now .live-dot { width: 7px; height: 7px; }
+
+/* --------------------------------------------------------------- modes */
+
+.modes { margin: 12px 0 4px; }
+.modes-label { margin: 0 0 6px; font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.mode-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mode {
+  appearance: none; font: inherit; color: var(--ink); cursor: pointer; text-align: left;
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px;
+  background: var(--paper-2); border: 2px solid transparent;
+}
+.mode b { font-family: var(--display); font-size: 17px; line-height: 1.1; }
+.mode span { font-size: 12px; font-weight: 700; color: var(--muted); }
+.mode.on { border-color: var(--sun); background: #fff4cf; }
+.mode:disabled { cursor: default; }
+.mode:disabled:not(.on) { opacity: 0.55; }

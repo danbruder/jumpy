@@ -73,10 +73,10 @@ suite =
                 Expect.equal [ True, True, True ] [ List.member World.hotDog looks, List.member World.burger looks, List.member World.doubleDecker looks ]
         , test "city and nature take turns in stretches" <|
             \_ ->
-                Expect.equal [ False, False, True, True, False, True ] (List.map World.city [ -3, 10, 20, 39, 40, 75 ])
-        , test "zones change every hundred rows" <|
+                Expect.equal [ False, False, True, True, False, True ] (List.map World.city [ -3, 10, 25, 49, 50, 75 ])
+        , test "zones change every fifty rows" <|
             \_ ->
-                Expect.equal [ 0, 1, 2, 4, 3, 0 ] (List.map World.zone [ 5, 150, 250, 399, 450, 500 ])
+                Expect.equal [ 0, 1, 2, 4, 3, 0 ] (List.map World.zone [ 5, 75, 125, 199, 225, 250 ])
         , test "some logs sink deeper in, and you can't stand on one under water" <|
             \_ ->
                 let
