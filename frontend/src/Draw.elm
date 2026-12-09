@@ -158,6 +158,9 @@ palette z =
         6 ->
             { grassA = "#bfe39a", grassB = "#b5da8e", road = "#5b5866", roadEdge = "#4c4957", dash = "#f4efe6", water = "#5fc3cf", waterEdge = "#4aaebb", streak = "#c9f1f4", rail = "#cdbca6" }
 
+        10 ->
+            { grassA = "#dfe2e8", grassB = "#d6dae1", road = "#4f5462", roadEdge = "#434755", dash = "#f2f2f2", water = "#3f86b8", waterEdge = "#336f9a", streak = "#8cc3e6", rail = "#b4b0aa" }
+
         9 ->
             { grassA = "#f7e2a8", grassB = "#f2da98", road = "#6b6f7a", roadEdge = "#5c606b", dash = "#fff3cf", water = "#2fc7d6", waterEdge = "#7fe3e8", streak = "#e6fbfb", rail = "#e2cfa4" }
 
@@ -195,7 +198,17 @@ ground r =
     in
     case r.kind of
         Grass ->
-            if World.city r.y then
+            if World.zoneStart r.y then
+                g []
+                    [ if World.city r.y then
+                        pavement r y
+
+                      else
+                        band (if even then pal.grassA else pal.grassB)
+                    , bunting r.zone y
+                    ]
+
+            else if World.city r.y then
                 pavement r y
 
             else
@@ -1178,6 +1191,107 @@ swimRings x y m =
                 ]
     in
     g [] (List.map ring (List.range 0 (n - 1)))
+
+
+{-| A fuel tanker: a cab pulling a long, shiny silver tank with a hazard
+stripe.
+-}
+tanker : Bool -> Float -> Float -> Float -> List (Svg msg)
+tanker right x y len =
+    let
+        cab =
+            if right then
+                x + len - 0.66
+
+            else
+                x
+
+        tankX =
+            if right then
+                x
+
+            else
+                x + 0.72
+
+        tankW =
+            len - 0.72
+    in
+    [ rect [ A.x (f tankX), A.y (f (y + 0.0)), A.width (f tankW), A.height "0.8", A.rx "0.36", A.fill "#9aa3b2" ] []
+    , rect [ A.x (f tankX), A.y (f (y + 0.0)), A.width (f tankW), A.height "0.62", A.rx "0.32", A.fill "#d4dae3" ] []
+    , rect [ A.x (f (tankX + 0.2)), A.y (f (y + 0.07)), A.width (f (tankW - 0.4)), A.height "0.08", A.rx "0.04", A.fill "rgba(255,255,255,0.7)" ] []
+    , rect [ A.x (f tankX), A.y (f (y + 0.36)), A.width (f tankW), A.height "0.12", A.fill "#ff8a2b" ] []
+    , rect [ A.x (f (tankX + tankW / 2 - 0.11)), A.y (f (y + 0.28)), A.width "0.22", A.height "0.22", A.fill "#ffd23f", A.transform ("rotate(45 " ++ f (tankX + tankW / 2) ++ " " ++ f (y + 0.39) ++ ")") ] []
+    , rect [ A.x (f (cab)), A.y (f (y + 0.06)), A.width "0.66", A.height "0.76", A.rx "0.16", A.fill "#2f6fb3" ] []
+    , rect [ A.x (f (cab)), A.y (f (y + 0.06)), A.width "0.66", A.height "0.58", A.rx "0.16", A.fill "#4a8fd6" ] []
+    , rect [ A.x (f (if right then cab + 0.36 else cab + 0.1)), A.y (f (y + 0.14)), A.width "0.2", A.height "0.32", A.rx "0.05", A.fill "#cfe8ff" ] []
+    ]
+
+
+{-| Bunting strung across the first row of a zone, in that zone's colours:
+the clear sign that you've crossed into somewhere new.
+-}
+bunting : Int -> Float -> Svg msg
+bunting zone y =
+    let
+        flags =
+            case zone of
+                9 ->
+                    [ "#ff7f6b", "#3fc1d6", "#ffd65c" ]
+
+                2 ->
+                    [ "#e0894a", "#3fb5a8", "#f2d49b" ]
+
+                6 ->
+                    [ "#f7b6c8", "#d9534f", "#fbf3ea" ]
+
+                10 ->
+                    [ "#5aa9e6", "#ffd23f", "#e94b3c" ]
+
+                5 ->
+                    [ "#ff8fb1", "#ffe36b", "#8fc8ff", "#8fe3a8", "#c7a6ff" ]
+
+                1 ->
+                    [ "#7fa7c9", "#ffffff", "#c94b4b" ]
+
+                7 ->
+                    [ "#d63c3c", "#2f8f5b", "#e8b93a" ]
+
+                8 ->
+                    [ "#f08a24", "#7a4fb0", "#8bc34a" ]
+
+                4 ->
+                    [ "#ff6b2c", "#ffc94d", "#4a464b" ]
+
+                3 ->
+                    [ "#ffe27a", "#7fa7c9", "#a78bfa" ]
+
+                _ ->
+                    [ "#ff6b6b", "#ffd166", "#4ecdc4" ]
+
+        n =
+            List.length flags
+
+        top =
+            y + 0.12
+
+        sag i =
+            -- The string droops a little between posts.
+            0.08 * sin (toFloat (modBy 6 i) / 6 * pi)
+
+        flag i =
+            let
+                fx =
+                    toFloat i * 0.5
+
+                c =
+                    List.drop (modBy n i) flags |> List.head |> Maybe.withDefault "#ffffff"
+            in
+            Svg.polygon [ A.points (f fx ++ "," ++ f (top + sag i) ++ " " ++ f (fx + 0.4) ++ "," ++ f (top + sag i) ++ " " ++ f (fx + 0.2) ++ "," ++ f (top + sag i + 0.32)), A.fill c ] []
+    in
+    g [ A.class "bunting" ]
+        (Svg.path [ A.d ("M-30 " ++ f top ++ " L41 " ++ f top), A.stroke "rgba(80,60,40,0.45)", A.strokeWidth "0.03" ] []
+            :: List.map flag (List.range -24 46)
+        )
 
 
 {-| The North Pole's scenery: decorated fir trees, candy canes, stacks of
@@ -2368,6 +2482,9 @@ vehicle r x y m =
 
                     else if m.look == World.surfVan then
                         surfVan right x y len
+
+                    else if m.look == World.tanker then
+                        tanker right x y len
 
                     else if len > 2 then
                         let

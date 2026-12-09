@@ -96,14 +96,24 @@ suite =
                         List.all (has World.egg) breakfast && List.all (\r -> has World.bacon r) (List.filter (has World.egg) rows)
                 in
                 Expect.equal [ True, True, True ] [ busesInCity, sushiInSakura, paired ]
+        , test "zone borders are grass, so hazards never cross into the next zone" <|
+            \_ ->
+                let
+                    world =
+                        World.ensure 900 (World.init 3)
+
+                    borders =
+                        List.range 1 20 |> List.concatMap (\k -> [ k * 40 - 1, k * 40, k * 40 + 1 ])
+                in
+                Expect.equal True (List.all (\y -> (World.row y world).kind == Grass) borders)
         , test "city and nature take turns in stretches" <|
             \_ ->
-                Expect.equal [ False, False, True, True, False, True ] (List.map World.city [ -3, 10, 25, 49, 50, 75 ])
-        , test "zones come in a fixed order and last 30 rows" <|
+                Expect.equal [ False, False, False, True, True, False ] (List.map World.city [ -3, 10, 159, 160, 199, 200 ])
+        , test "zones come in a fixed order and last 40 rows" <|
             \_ ->
                 let
                     zones =
-                        List.map (World.zone 42) (List.range 0 600)
+                        List.map (World.zone 42) (List.range 0 800)
 
                     runs =
                         List.foldr
@@ -126,12 +136,12 @@ suite =
                         runs |> List.drop 1 |> List.reverse |> List.drop 1
 
                     lengthsOk =
-                        List.all (\( _, n ) -> n == 30) middle && List.length middle > 10
+                        List.all (\( _, n ) -> n == 40) middle && List.length middle > 10
                 in
-                Expect.equal ( [ 0, 9, 1, 7, 2, 4, 8, 5, 6, 3, 0 ], True, True )
-                    ( List.map Tuple.first runs |> List.take 11
+                Expect.equal ( [ 0, 9, 2, 6, 10, 5, 1, 7, 8, 4, 3, 0 ], True, True )
+                    ( List.map Tuple.first runs |> List.take 12
                     , lengthsOk
-                    , World.zone 1 29 == 0 && World.zone 1 30 == 9
+                    , World.zone 1 39 == 0 && World.zone 1 40 == 9
                     )
         , test "some logs sink deeper in, and you can't stand on one under water" <|
             \_ ->

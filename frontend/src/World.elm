@@ -46,6 +46,8 @@ module World exposing
     , raceLane
     , zone
     , city
+    , zoneStart
+    , tanker
     , submerged
     , sinkingSoon
     )
@@ -202,6 +204,11 @@ surfVan =
     31
 
 
+tanker : Int
+tanker =
+    32
+
+
 {-| A cruise ship on a city river (the look of a floater).
 -}
 cruise : Int
@@ -317,7 +324,7 @@ pick r lo hi =
 -}
 difficulty : Int -> Float
 difficulty y =
-    clamp 0 1 (toFloat y / 300)
+    clamp 0 1 (toFloat y / 400)
 
 
 
@@ -358,7 +365,7 @@ next world =
         prev =
             Array.get (y - 1) world.rows
 
-        ( kind, left ) =
+        ( kind0, left0 ) =
             if g.left > 0 then
                 ( g.kind, g.left - 1 )
 
@@ -370,15 +377,52 @@ next world =
                 let
                     k =
                         r 2
+
+                    -- Each zone leans its own way: deserts and cities are
+                    -- mostly road, the beach, rainbow and volcano mostly
+                    -- water (or lava), sakura loves its trains.
+                    ( railP, roadP ) =
+                        case zone world.seed y of
+                            9 ->
+                                ( 0.1, 0.45 )
+
+                            2 ->
+                                ( 0.22, 0.85 )
+
+                            6 ->
+                                ( 0.32, 0.7 )
+
+                            10 ->
+                                ( 0.24, 0.8 )
+
+                            5 ->
+                                ( 0.1, 0.45 )
+
+                            4 ->
+                                ( 0.14, 0.5 )
+
+                            3 ->
+                                ( 0.2, 0.72 )
+
+                            _ ->
+                                ( 0.2, 0.6 )
                 in
-                if y > 12 && k < 0.2 then
+                if y > 12 && k < railP then
                     ( Rail, pick (r 3) 0 1 )
 
-                else if k < 0.58 then
+                else if k < roadP then
                     ( Road, pick (r 3) 0 (2 + round (2 * d)) )
 
                 else
                     ( River, pick (r 3) 0 2 )
+
+        -- Zone borders are grass, so each zone's hazards stay its own.
+        ( kind, left ) =
+            if gateway y then
+                ( Grass, 0 )
+
+            else
+                ( kind0, left0 )
 
         made =
             build world.seed y kind g prev |> withCoins (r 80) (r 81)
@@ -472,7 +516,14 @@ build seed y kind g prev =
                 -- turn up anywhere.
                 zoneTruck i =
                     if city y then
-                        doubleDecker
+                        if r (80 + i) < 0.45 then
+                            doubleDecker
+
+                        else if r (80 + i) < 0.75 then
+                            fireTruck
+
+                        else
+                            tanker
 
                     else
                         case z of
@@ -490,7 +541,11 @@ build seed y kind g prev =
                                 sleigh
 
                             2 ->
-                                iceCream
+                                if r (80 + i) < 0.5 then
+                                    iceCream
+
+                                else
+                                    tanker
 
                             4 ->
                                 fireTruck
@@ -510,9 +565,15 @@ build seed y kind g prev =
                             _ ->
                                 pizzaVan
 
-                zoneCar =
+                zoneCar i =
                     if city y then
-                        Just taxi
+                        Just
+                            (if r (85 + i) < 0.6 then
+                                taxi
+
+                             else
+                                police
+                            )
 
                     else
                         case z of
@@ -561,7 +622,7 @@ build seed y kind g prev =
                         burger
 
                     else
-                        case ( truck || k >= 0.22, zoneCar ) of
+                        case ( truck || k >= 0.22, zoneCar i ) of
                             ( False, Just special ) ->
                                 special
 
@@ -653,39 +714,46 @@ withCoins chance where_ r =
         r
 
 
-{-| Which part of the world row y is in, for a world's seed. The look
-moves on in a fixed order: meadow (0), beach (9), snow (1), North Pole (7), desert
-(2), volcano (4), Halloween (8), rainbow (5), sakura (6), night (3), then
-round again. Each zone lasts 30 rows.
+{-| Which part of the world row y is in. Each zone is its own place for 40
+rows, in an order that goes from gentle to wild: meadow (0), beach (9),
+desert (2), sakura (6), city (10), rainbow (5), snow (1), North Pole (7),
+Halloween (8), volcano (4), night (3), then round again. The seed is
+kept for the signature; every run shares the same layout of zones.
 -}
 zone : Int -> Int -> Int
-zone seed y =
+zone _ y =
     if y < 0 then
         0
 
     else
-        zoneFrom seed y 0 0
+        zoneOrder (modBy 11 (y // zoneLength))
 
 
-zoneFrom : Int -> Int -> Int -> Int -> Int
-zoneFrom seed y start i =
-    let
-        len =
-            zoneLength seed i
-    in
-    if y < start + len then
-        zoneOrder (modBy 10 i)
-
-    else
-        zoneFrom seed y (start + len) (i + 1)
-
-
-{-| How many rows the i-th zone of a run lasts: 30 (dan tried 20 to 40 at
-random and preferred an even 30).
+{-| Rows in a zone.
 -}
-zoneLength : Int -> Int -> Int
-zoneLength _ _ =
-    30
+zoneLength : Int
+zoneLength =
+    40
+
+
+{-| Whether row y is within a zone's gateway: its first two rows or the
+last row before it. Gateways are always grass, so a zone's roads and
+rivers never spill into the next, and every border is a breather.
+-}
+gateway : Int -> Bool
+gateway y =
+    let
+        m =
+            modBy zoneLength y
+    in
+    y >= zoneLength - 1 && (m <= 1 || m == zoneLength - 1)
+
+
+{-| The first row of a zone (not the very start).
+-}
+zoneStart : Int -> Bool
+zoneStart y =
+    y >= zoneLength && modBy zoneLength y == 0
 
 
 zoneOrder : Int -> Int
@@ -698,36 +766,38 @@ zoneOrder k =
             9
 
         2 ->
-            1
-
-        3 ->
-            7
-
-        4 ->
             2
 
+        3 ->
+            6
+
+        4 ->
+            10
+
         5 ->
-            4
-
-        6 ->
-            8
-
-        7 ->
             5
 
+        6 ->
+            1
+
+        7 ->
+            7
+
         8 ->
-            6
+            8
+
+        9 ->
+            4
 
         _ ->
             3
 
 
-{-| Whether row y is in a city stretch. The road alternates between
-nature and city every 25 rows; the start is always nature.
+{-| Whether row y is in the city zone.
 -}
 city : Int -> Bool
 city y =
-    y >= 25 && modBy 2 (y // 25) == 1
+    zone 0 y == 10
 
 
 sinkPhase : Float -> Mover -> Float
