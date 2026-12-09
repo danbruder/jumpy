@@ -3765,7 +3765,7 @@ log x y m =
         ]
 
 
-{-| Railway crossing signals at both sides of the screen beside every
+{-| Railway crossing signals at both sides of the play area beside every
 track: a crossbuck over two red lamps that flash in turn while a train is
 on its way.
 -}
@@ -3782,13 +3782,14 @@ crossings s r =
             warn =
                 World.trainWarning r s.t
 
-            -- Beside the play area on wide screens; on narrow ones, at the
-            -- screen's edges so the warning lights are always in view.
+            -- Planted in the ground just outside the play area, so they stay
+            -- put as the camera slides; on narrow screens they can be out
+            -- of view.
             leftX =
-                max (s.left + 0.28) -0.9
+                -0.9
 
             rightX =
-                min (s.left + s.width - 0.92) (toFloat World.cols + 0.25)
+                toFloat World.cols + 0.25
         in
         g [] [ crossing leftX y warn s.t, crossing rightX y warn s.t ]
 
