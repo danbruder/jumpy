@@ -308,8 +308,8 @@ type alias Model =
 
 {-| The live view: counts, friends, who's online, new scores.
 -}
-live : D.Value -> Model -> ( Model, Cmd Msg )
-live v model =
+gotLive : D.Value -> Model -> ( Model, Cmd Msg )
+gotLive v model =
     case D.decodeValue liveDecoder v of
         Ok l ->
             let
@@ -867,7 +867,7 @@ update msg model =
                     ( { model | cheers = c :: List.filter (\x -> model.now - x.at < 3500) model.cheers |> List.take 12 }, Cmd.none )
 
                 Nothing ->
-                    live v model
+                    gotLive v model
 
         NetStatus on ->
             ( { model | online = on }
