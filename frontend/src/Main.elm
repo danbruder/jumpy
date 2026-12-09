@@ -3067,7 +3067,7 @@ scoreList model scores =
                     (\sc ->
                         li []
                             [ span [ class "board-name" ]
-                                [ text sc.name
+                                [ span [ class "board-text" ] [ text sc.name ]
                                 , if (if model.live == Nothing then sc.online else isOnline model sc.name) then
                                     span [ class "online-now", A.title "Online now" ] [ i [ class "live-dot" ] [], text "online" ]
 
