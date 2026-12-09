@@ -198,9 +198,9 @@ ground r =
     in
     case r.kind of
         Grass ->
-            if World.zoneStart r.y then
+            if r.entry then
                 g []
-                    [ if World.city r.y then
+                    [ if (r.zone == 10) then
                         pavement r y
 
                       else
@@ -208,7 +208,7 @@ ground r =
                     , bunting r.zone y
                     ]
 
-            else if World.city r.y then
+            else if (r.zone == 10) then
                 pavement r y
 
             else
@@ -718,7 +718,7 @@ layer t taken r pips fx =
                            )
 
                 River ->
-                    List.map (\m -> floater zone (World.city r.y) (r.dir > 0) t (World.moverX r t m) y m) r.movers
+                    List.map (\m -> floater zone ((r.zone == 10)) (r.dir > 0) t (World.moverX r t m) y m) r.movers
 
                 Rail ->
                     [ case World.trainX r t of
@@ -805,7 +805,7 @@ trees _ r =
                 |> List.filter (\c -> c == -1 || c == World.cols || modBy 3 (World.hash r.look (c + 50)) /= 0)
                 |> List.map (\c -> ( c, World.hash r.look (c + 50) ))
     in
-    if World.city r.y then
+    if (r.zone == 10) then
         g []
             (List.map (\( c, h ) -> tower (r.zone) (c < 0 || c >= World.cols) (toFloat c) y h) border
                 ++ List.map (\( c, h ) -> tower (r.zone) False (toFloat c) y h) playable
@@ -2835,7 +2835,7 @@ vehicle : Row -> Float -> Float -> World.Mover -> Svg msg
 vehicle r x y m =
     let
         ( body, dark ) =
-            List.drop m.look (zoneCarColors (r.zone) (World.city r.y)) |> List.head |> Maybe.withDefault ( "#ff6b6b", "#d94848" )
+            List.drop m.look (zoneCarColors (r.zone) ((r.zone == 10))) |> List.head |> Maybe.withDefault ( "#ff6b6b", "#d94848" )
 
         len =
             m.len
@@ -4123,31 +4123,33 @@ pip p =
                     ]
 
                 "peppermint" ->
-                    -- A red and white pinwheel, like the candy.
+                    -- A round red and white swirl, like the candy, with a
+                    -- glossy shine on top.
                     List.map
                         (\k ->
                             let
                                 a0 =
-                                    toFloat k * pi / 4 + 0.3
+                                    toFloat k * pi / 3 + 0.4
 
                                 a1 =
-                                    a0 + pi / 4
+                                    a0 + pi / 6
 
-                                px a =
-                                    f (cx + cos a * rx * 0.93)
+                                px a d =
+                                    f (cx + cos a * rx * d)
 
-                                py a =
-                                    f (by + sin a * ry * 0.9)
+                                py a d =
+                                    f (by + sin a * ry * d)
                             in
                             Svg.path
-                                [ A.d ("M" ++ f cx ++ " " ++ f by ++ " L" ++ px a0 ++ " " ++ py a0 ++ " Q" ++ px (a0 + pi / 8 + 0.2) ++ " " ++ py (a0 + pi / 8 + 0.2) ++ " " ++ px a1 ++ " " ++ py a1 ++ " Z")
-                                , A.fill "#e63946"
-                                , A.opacity "0.9"
+                                [ A.d ("M" ++ f cx ++ " " ++ f by ++ " Q" ++ px (a0 - 0.5) (0.55) ++ " " ++ py (a0 - 0.5) (0.55) ++ " " ++ px a0 0.94 ++ " " ++ py a0 0.94 ++ " L" ++ px a1 0.94 ++ " " ++ py a1 0.94 ++ " Q" ++ px (a1 - 0.5) 0.55 ++ " " ++ py (a1 - 0.5) 0.55 ++ " " ++ f cx ++ " " ++ f by ++ " Z")
+                                , A.fill "#ef4b5a"
                                 ]
                                 []
                         )
-                        [ 0, 2, 4, 6 ]
-                        ++ [ ellipse [ A.cx (f cx), A.cy (f by), A.rx (f (rx * 0.26)), A.ry (f (ry * 0.24)), A.fill "#fffafa" ] [] ]
+                        (List.range 0 5)
+                        ++ [ ellipse [ A.cx (f cx), A.cy (f by), A.rx (f (rx * 0.22)), A.ry (f (ry * 0.22)), A.fill "#fffafa" ] []
+                           , ellipse [ A.cx (f (cx - rx * 0.4)), A.cy (f (by - ry * 0.55)), A.rx (f (rx * 0.22)), A.ry (f (ry * 0.12)), A.fill "rgba(255,255,255,0.75)", A.transform ("rotate(-25 " ++ f (cx - rx * 0.4) ++ " " ++ f (by - ry * 0.55) ++ ")") ] []
+                           ]
 
                 "parrot" ->
                     [ ellipse [ A.cx (f (cx - rx * 0.88)), A.cy (f (by + ry * 0.2)), A.rx "0.08", A.ry (f (0.17 * squash)), A.fill "#2f7fd6" ] []
@@ -4248,12 +4250,6 @@ pip p =
                 "parrot" ->
                     [ Svg.path [ A.d ("M" ++ f (cx - 0.02) ++ " " ++ f (top + 0.06) ++ " q-0.1 -0.14 -0.04 -0.24 q0.03 0.1 0.08 0.2 z"), A.fill "#ffd23f" ] []
                     , Svg.path [ A.d ("M" ++ f (cx + 0.03) ++ " " ++ f (top + 0.06) ++ " q0.02 -0.16 0.1 -0.22 q-0.01 0.12 -0.04 0.22 z"), A.fill "#ff9a3c" ] []
-                    ]
-
-                "peppermint" ->
-                    -- The cellophane wrapper twisted at both sides.
-                    [ Svg.path [ A.d ("M" ++ f (cx - rx + 0.04) ++ " " ++ f by ++ " l-0.16 -0.13 l0.03 0.13 l-0.03 0.13 z"), A.fill "rgba(220,235,245,0.85)", A.stroke "#c9dbe8", A.strokeWidth "0.015" ] []
-                    , Svg.path [ A.d ("M" ++ f (cx + rx - 0.04) ++ " " ++ f by ++ " l0.16 -0.13 l-0.03 0.13 l0.03 0.13 z"), A.fill "rgba(220,235,245,0.85)", A.stroke "#c9dbe8", A.strokeWidth "0.015" ] []
                     ]
 
                 "robot" ->

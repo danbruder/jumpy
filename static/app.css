@@ -393,6 +393,19 @@ input {
 .skin:disabled { cursor: default; opacity: 0.6; }
 .skin-name { font-family: var(--display); font-weight: 800; font-size: 17px; }
 .skin-price { font-size: 13px; font-weight: 800; color: var(--muted); }
+.worlds-head { margin: 4px 0 0; }
+.biomes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.biome {
+  appearance: none; cursor: pointer; font: inherit; color: var(--ink); text-align: left;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; border-radius: 14px; border: 2px solid transparent; background: var(--paper-2);
+  font-family: var(--display); font-weight: 800; font-size: 15px; opacity: 0.6;
+  transition: transform 0.15s var(--spring), opacity 0.15s;
+}
+.biome:hover { transform: translateY(-2px); }
+.biome.on { opacity: 1; border-color: var(--sun); background: #fff4d1; }
+.biome-check { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; background: rgba(43,36,51,0.08); }
+.biome.on .biome-check { background: var(--sun); color: var(--ink); }
 
 /* ----------------------------------------------------------------- party */
 

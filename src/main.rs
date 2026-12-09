@@ -218,6 +218,7 @@ async fn live_loop(app: App, socket: WebSocket) {
                             y: v["y"].as_i64().unwrap_or(0),
                             best: v["best"].as_i64().unwrap_or(0),
                             skin: v["skin"].as_str().unwrap_or("pip"),
+                            zones: rooms::clean_zones(&v["zones"]),
                         };
                         if app.solos.hop(&a.key, &a.name, hop) {
                             app.presence.pulse.bump();

@@ -154,10 +154,11 @@ fn parse<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T> {
 
 pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
     match method {
-        // A new room, classic or race. The mode is fixed for the room.
+        // A new room, classic or race, through the maker's zones. Both are
+        // fixed for the room.
         "createRoom" => {
             let race = body["mode"].as_str() == Some("race");
-            Ok(json!({"id": app.hub.open_new(race)}))
+            Ok(json!({"id": app.hub.open_new(race, crate::rooms::clean_zones(&body["zones"]))}))
         }
 
         // ---- Claimed names.

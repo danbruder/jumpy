@@ -24,6 +24,7 @@ struct Run {
     y: i64,
     best: i64,
     dead: Option<String>,
+    zones: Vec<u8>,
 }
 
 #[derive(Clone)]
@@ -50,6 +51,8 @@ pub struct Hop<'a> {
     pub y: i64,
     pub best: i64,
     pub skin: &'a str,
+    /// The zones their world goes through.
+    pub zones: Vec<u8>,
 }
 
 impl Solos {
@@ -67,7 +70,7 @@ impl Solos {
             let skin = if SKINS.contains(&h.skin) { h.skin } else { "pip" };
             runs.insert(
                 key.to_string(),
-                Run { name: name.into(), skin: skin.into(), seed: h.seed, start_at: now_ms() - (t * 1000.0) as i64, round, x, y, best, dead: None },
+                Run { name: name.into(), skin: skin.into(), seed: h.seed, start_at: now_ms() - (t * 1000.0) as i64, round, x, y, best, dead: None, zones: h.zones },
             );
             drop(runs);
             let _ = self.tx.send((key.into(), Event::Changed));
@@ -147,6 +150,7 @@ impl Solos {
             "you": null,
             "full": false,
             "mode": "normal",
+            "zones": r.zones,
             "goal": crate::rooms::RACE_GOAL,
             "seats": [{
                 "slot": 0, "name": r.name, "online": true, "playing": true, "alive": r.dead.is_none(),
@@ -165,7 +169,7 @@ mod tests {
     fn runs_start_move_and_end() {
         let s = Solos::default();
         let mut rx = s.tx.subscribe();
-        let hop = |y| Hop { seed: 42, t: 3.0, x: 5.0, y, best: y, skin: "frog" };
+        let hop = |y| Hop { seed: 42, t: 3.0, x: 5.0, y, best: y, skin: "frog", zones: vec![0, 10] };
         assert!(s.hop("dan", "Dan", hop(1)));
         assert!(!s.hop("dan", "Dan", hop(2)));
         assert!(s.playing("dan"));

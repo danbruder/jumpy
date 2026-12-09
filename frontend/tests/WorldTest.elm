@@ -84,10 +84,10 @@ suite =
                         List.any (\m -> m.look == look) r.movers
 
                     busesInCity =
-                        List.all (\r -> not (has World.doubleDecker r) || World.city r.y) rows
+                        List.all (\r -> not (has World.doubleDecker r) || r.zone == 10) rows
 
                     sushiInSakura =
-                        List.all (\r -> not (has World.sushi r) || r.zone == 6 && not (World.city r.y)) rows
+                        List.all (\r -> not (has World.sushi r) || r.zone == 6 && not (r.zone == 10)) rows
 
                     breakfast =
                         List.filter (has World.bacon) rows
@@ -106,14 +106,34 @@ suite =
                         List.range 1 20 |> List.concatMap (\k -> [ k * 30 - 1, k * 30, k * 30 + 1 ])
                 in
                 Expect.equal True (List.all (\y -> (World.row y world).kind == Grass) borders)
+        , test "a world goes only through the zones it was given" <|
+            \_ ->
+                let
+                    world =
+                        World.ensure 400 (World.initWith [ 3, 0 ] 9)
+
+                    seen =
+                        List.range 0 400 |> List.map (\y -> (World.row y world).zone) |> List.foldl (\z acc -> if List.member z acc then acc else z :: acc) [] |> List.sort
+
+                    entries =
+                        List.range 0 400 |> List.filter (\y -> (World.row y world).entry)
+
+                    alone =
+                        World.ensure 200 (World.initWith [ 9 ] 9)
+                in
+                Expect.equal ( [ 0, 3 ], [ 30, 60, 90 ], [] )
+                    ( seen
+                    , List.take 3 entries
+                    , List.range 0 200 |> List.filter (\y -> (World.row y alone).entry)
+                    )
         , test "city and nature take turns in stretches" <|
             \_ ->
-                Expect.equal [ False, False, False, True, True, False ] (List.map World.city [ -3, 10, 59, 60, 89, 90 ])
+                Expect.equal [ False, False, False, True, True, False ] (List.map (\y -> World.zone World.allZones y == 10) [ -3, 10, 59, 60, 89, 90 ])
         , test "zones come in a fixed order and last 30 rows" <|
             \_ ->
                 let
                     zones =
-                        List.map (World.zone 42) (List.range 0 800)
+                        List.map (World.zone World.allZones) (List.range 0 800)
 
                     runs =
                         List.foldr
@@ -141,7 +161,7 @@ suite =
                 Expect.equal ( [ 0, 9, 10, 2, 4, 1, 3, 6, 7, 5, 0 ], True, True )
                     ( List.map Tuple.first runs |> List.take 11
                     , lengthsOk
-                    , World.zone 1 29 == 0 && World.zone 1 30 == 9
+                    , World.zone World.allZones 29 == 0 && World.zone World.allZones 30 == 9
                     )
         , test "some logs sink deeper in, and you can't stand on one under water" <|
             \_ ->

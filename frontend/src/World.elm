@@ -45,7 +45,9 @@ module World exposing
     , cruise
     , raceLane
     , zone
-    , city
+    , initWith
+    , allZones
+    , dailyZones
     , zoneStart
     , tanker
     , schoolBus
@@ -282,11 +284,13 @@ type alias Row =
     , look : Int
     , coins : List Int
     , zone : Int
+    , entry : Bool
     }
 
 
 type alias World =
     { seed : Int
+    , zones : List Int
     , rows : Array Row
     , gen : Gen
     }
@@ -359,7 +363,45 @@ difficulty y =
 
 init : Int -> World
 init seed =
-    ensure 80 { seed = seed, rows = Array.empty, gen = { kind = Grass, left = 4, lastRiverDir = 1, n = 0 } }
+    initWith allZones seed
+
+
+{-| A world that goes through only these zones (in world order). An empty
+list means all of them.
+-}
+initWith : List Int -> Int -> World
+initWith zs seed =
+    let
+        picked =
+            List.filter (\z -> List.member z zs) allZones
+    in
+    ensure 80
+        { seed = seed
+        , zones =
+            if List.isEmpty picked then
+                allZones
+
+            else
+                picked
+        , rows = Array.empty
+        , gen = { kind = Grass, left = 4, lastRiverDir = 1, n = 0 }
+        }
+
+
+{-| Every zone, in the order a world goes through them: meadow (0), beach
+(9), city (10), desert (2), volcano (4), snow (1), night (3), sakura (6),
+North Pole (7), Rainbow Realm (5).
+-}
+allZones : List Int
+allZones =
+    [ 0, 9, 10, 2, 4, 1, 3, 6, 7, 5 ]
+
+
+{-| The daily challenge keeps to the basics, so it's the same for everyone.
+-}
+dailyZones : List Int
+dailyZones =
+    [ 0, 10, 2, 3 ]
 
 
 {-| Make sure rows up to `y` exist.
@@ -408,7 +450,7 @@ next world =
                     -- mostly road, the beach, rainbow and volcano mostly
                     -- water (or lava), sakura loves its trains.
                     ( railP, roadP ) =
-                        case zone world.seed y of
+                        case zone world.zones y of
                             9 ->
                                 ( 0.1, 0.45 )
 
@@ -451,7 +493,7 @@ next world =
                 ( kind0, left0 )
 
         made =
-            build world.seed y kind g prev |> withCoins (r 80) (r 81)
+            build world.seed world.zones y kind g prev |> withCoins (r 80) (r 81)
     in
     { world
         | rows = Array.push made world.rows
@@ -464,9 +506,12 @@ next world =
     }
 
 
-build : Int -> Int -> Kind -> Gen -> Maybe Row -> Row
-build seed y kind g prev =
+build : Int -> List Int -> Int -> Kind -> Gen -> Maybe Row -> Row
+build seed zones y kind g prev =
     let
+        isCity =
+            zone zones y == 10
+
         r =
             rand seed y
 
@@ -481,7 +526,7 @@ build seed y kind g prev =
                 -1
 
         base =
-            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999, coins = [], zone = zone seed y }
+            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999, coins = [], zone = zone zones y, entry = zoneStart y && zone zones (y - 1) /= zone zones y }
     in
     case kind of
         Grass ->
@@ -534,14 +579,14 @@ build seed y kind g prev =
                     pick (r 16) 2 (if truck then 3 else 4)
 
                 z =
-                    zone seed y
+                    zone zones y
 
                 -- Each zone has its own specials: a long one for truck
                 -- lanes and a short one for car lanes. City stretches
                 -- have the double-decker and taxis. Hot dogs and burgers
                 -- turn up anywhere.
                 zoneTruck i =
-                    if city y then
+                    if isCity then
                         if r (80 + i) < 0.35 then
                             doubleDecker
 
@@ -595,7 +640,7 @@ build seed y kind g prev =
                                 pizzaVan
 
                 zoneCar i =
-                    if city y then
+                    if isCity then
                         Just
                             (if r (85 + i) < 0.5 then
                                 taxi
@@ -709,7 +754,7 @@ build seed y kind g prev =
                         else
                             dir
                 in
-                if city y && r 21 < 0.08 then
+                if isCity && r 21 < 0.08 then
                     -- A cruise ship: one long, slow, steady ride.
                     { base
                         | dir = riverDir
@@ -722,9 +767,9 @@ build seed y kind g prev =
                         | dir = riverDir
                         , speed = 0.9 + r 15 * 1.2 + d * 1.4
                         , movers =
-                            spread (r 17) 3 len 20 (always (if city y && r 22 < 0.35 then waterTaxi else 0)) (\i -> r (40 + i))
+                            spread (r 17) 3 len 20 (always (if isCity && r 22 < 0.35 then waterTaxi else 0)) (\i -> r (40 + i))
                                 -- Deeper in, some logs bob under now and then.
-                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < (if zone seed y == 4 then 0.4 else 0.2) })
+                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < (if zone zones y == 4 then 0.4 else 0.2) })
                     }
 
         Rail ->
@@ -746,19 +791,16 @@ withCoins chance where_ r =
         r
 
 
-{-| Which part of the world row y is in. Each zone is its own place for 30
-rows, in this order: meadow (0), beach (9), city (10), desert (2), volcano
-(4), snow (1), night (3), sakura (6), North Pole (7), Rainbow Realm (5),
-then round again. The seed is kept for the signature; every run shares the
-same layout of zones.
+{-| Which zone row y is in, for a world going through these zones (in
+order, 30 rows each, then round again).
 -}
-zone : Int -> Int -> Int
-zone _ y =
-    if y < 0 then
-        0
-
-    else
-        zoneOrder (modBy 10 (y // zoneLength))
+zone : List Int -> Int -> Int
+zone zs y =
+    let
+        n =
+            max 1 (List.length zs)
+    in
+    List.drop (modBy n (max 0 y // zoneLength)) zs |> List.head |> Maybe.withDefault 0
 
 
 {-| Rows in a zone.
@@ -786,47 +828,6 @@ gateway y =
 zoneStart : Int -> Bool
 zoneStart y =
     y >= zoneLength && modBy zoneLength y == 0
-
-
-zoneOrder : Int -> Int
-zoneOrder k =
-    case k of
-        0 ->
-            0
-
-        1 ->
-            9
-
-        2 ->
-            10
-
-        3 ->
-            2
-
-        4 ->
-            4
-
-        5 ->
-            1
-
-        6 ->
-            3
-
-        7 ->
-            6
-
-        8 ->
-            7
-
-        _ ->
-            5
-
-
-{-| Whether row y is in the city zone.
--}
-city : Int -> Bool
-city y =
-    zone 0 y == 10
 
 
 sinkPhase : Float -> Mover -> Float
@@ -908,7 +909,7 @@ row y world =
 
         Nothing ->
             -- Behind the start: a hedge of trees.
-            { y = y, kind = Grass, trees = List.range 0 (cols - 1), pads = [], dir = 1, speed = 0, movers = [], period = 0, phase = 0, look = abs y * 37, coins = [], zone = 0 }
+            { y = y, kind = Grass, trees = List.range 0 (cols - 1), pads = [], dir = 1, speed = 0, movers = [], period = 0, phase = 0, look = abs y * 37, coins = [], zone = 0, entry = False }
 
 
 loop : Float -> Float -> Float

@@ -68,6 +68,11 @@ port submitScore : { name : String, score : Int, daily : String } -> Cmd msg
 port saveWallet : { coins : Int, owned : List String, skin : String } -> Cmd msg
 
 
+{-| The zones you've picked for your worlds.
+-}
+port saveBiomes : List Int -> Cmd msg
+
+
 port saveDaily : { date : String, best : Int } -> Cmd msg
 
 
@@ -133,6 +138,7 @@ type alias Flags =
     , coins : Int
     , owned : List String
     , skin : String
+    , biomes : List Int
     , muted : Bool
     , today : String
     , dailyBest : Int
@@ -206,6 +212,7 @@ type alias Room =
     , full : Bool
     , seats : List Seat
     , mode : String
+    , zones : List Int
     }
 
 
@@ -272,6 +279,7 @@ type alias Model =
     , coins : Int
     , owned : List String
     , skin : String
+    , biomes : List Int
     , muted : Bool
     , today : String
     , dailyBest : Int
@@ -379,6 +387,12 @@ init flags url key =
             , coins = flags.coins
             , owned = flags.owned
             , skin = flags.skin
+            , biomes =
+                if List.isEmpty (List.filter (\z -> List.member z flags.biomes) World.allZones) then
+                    World.allZones
+
+                else
+                    List.filter (\z -> List.member z flags.biomes) World.allZones
             , muted = flags.muted
             , today = flags.today
             , dailyBest = flags.dailyBest
@@ -499,10 +513,10 @@ startSolo model =
             Just
                 { world =
                     if model.page == Daily then
-                        World.init (dailySeed model.today)
+                        World.initWith World.dailyZones (dailySeed model.today)
 
                     else
-                        World.init (modBy 2147483647 (round model.now))
+                        World.initWith model.biomes (modBy 2147483647 (round model.now))
                 , startAt = model.now
                 , me = newHopper 5
                 , fog = -5
@@ -568,7 +582,7 @@ startParty room model =
     { model
         | run =
             Just
-                { world = World.init room.seed
+                { world = World.initWith room.zones room.seed
                 , startAt = room.startAt
                 , me =
                     if mine then
@@ -653,6 +667,7 @@ type Msg
     | GuestChecked (Result String Bool)
     | CloseShop
     | Wear String
+    | ToggleBiome Int
     | Buy String Int
     | ToggleMute
     | ToggleExplore
@@ -745,7 +760,7 @@ update msg model =
             ( { model | panel = Nothing }
             , Http.post
                 { url = "/rpc/createRoom"
-                , body = Http.jsonBody (JE.object [ ( "mode", JE.string mode ) ])
+                , body = Http.jsonBody (JE.object [ ( "mode", JE.string mode ), ( "zones", JE.list JE.int model.biomes ) ])
                 , expect = Http.expectJson RoomCreated (D.field "id" D.string)
                 }
             )
@@ -1136,6 +1151,22 @@ update msg model =
         CloseShop ->
             ( { model | shop = False }, Cmd.none )
 
+        ToggleBiome z ->
+            let
+                next =
+                    if List.member z model.biomes then
+                        List.filter ((/=) z) model.biomes
+
+                    else
+                        List.filter (\b -> b == z || List.member b model.biomes) World.allZones
+            in
+            if List.isEmpty next then
+                -- Keep at least one.
+                ( model, Cmd.none )
+
+            else
+                ( { model | biomes = next }, saveBiomes next )
+
         Wear skin ->
             if List.member skin model.owned || skin == "pip" then
                 let
@@ -1478,6 +1509,7 @@ sendPos model run me =
                         , ( "y", JE.int me.y )
                         , ( "best", JE.int me.best )
                         , ( "skin", JE.string model.skin )
+                        , ( "zones", JE.list JE.int run.world.zones )
                         ]
                     )
 
@@ -1524,7 +1556,7 @@ frame now model0 =
                 arrived =
                     run2.me.y >= 20
                         && run2.me.y > run.me.best
-                        && World.zone run2.world.seed run2.me.y /= World.zone run2.world.seed run.me.best
+                        && World.zone run2.world.zones run2.me.y /= World.zone run2.world.zones run.me.best
                         && run2.me.dead == Nothing
                         && not run2.watching
 
@@ -1570,7 +1602,7 @@ frame now model0 =
                         , emotes = List.filter (\e -> now - e.at < 2500) model.emotes
                         , banner =
                             if arrived then
-                                Just ( World.zone run2.world.seed run2.me.y, now )
+                                Just ( World.zone run2.world.zones run2.me.y, now )
 
                             else
                                 model.banner
@@ -3187,6 +3219,26 @@ shop model =
                     )
                     skins
                 )
+            , h2 [ class "worlds-head" ] [ text "Worlds" ]
+            , p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. The daily challenge always keeps to the basics." ]
+            , div [ class "biomes" ]
+                (List.map
+                    (\z ->
+                        let
+                            on =
+                                List.member z model.biomes
+                        in
+                        button
+                            [ classList [ ( "biome", True ), ( "on", on ), ( "z" ++ String.fromInt z, True ) ]
+                            , E.onClick (ToggleBiome z)
+                            , A.attribute "aria-pressed" (if on then "true" else "false")
+                            ]
+                            [ span [ class "biome-name" ] [ text (zoneName z) ]
+                            , span [ class "biome-check", A.attribute "aria-hidden" "true" ] [ text (if on then "✓" else "") ]
+                            ]
+                    )
+                    World.allZones
+                )
             , button [ class "btn primary big", E.onClick CloseShop ] [ text "Done" ]
             ]
         ]
@@ -3785,7 +3837,7 @@ roomDecoder =
         (D.field "now" D.float)
         (D.field "you" (D.nullable D.int))
         (D.field "full" D.bool)
-        |> D.andThen (\f -> D.map3 (\seats () mode -> f seats mode) (D.field "seats" (D.list seatDecoder)) (D.succeed ()) (D.oneOf [ D.field "mode" D.string, D.succeed "normal" ]))
+        |> D.andThen (\f -> D.map3 (\seats mode zones -> f seats mode zones) (D.field "seats" (D.list seatDecoder)) (D.oneOf [ D.field "mode" D.string, D.succeed "normal" ]) (D.oneOf [ D.field "zones" (D.list D.int), D.succeed [] ]))
 
 
 posDecoder : D.Decoder ( Int, ( Float, Int ), Int )
