@@ -1163,7 +1163,7 @@ swimRings x y m =
         w =
             m.len / toFloat n
 
-        colors =
+        ringColors =
             [ "#ff6b6b", "#ffcf3f", "#3fb5e8", "#ff8fc8", "#5cd6a0" ]
 
         ring i =
@@ -1172,7 +1172,7 @@ swimRings x y m =
                     x + w * (toFloat i + 0.5)
 
                 c =
-                    List.drop (modBy 5 (i + round (m.at * 3))) colors |> List.head |> Maybe.withDefault "#ff6b6b"
+                    List.drop (modBy 5 (i + round (m.at * 3))) ringColors |> List.head |> Maybe.withDefault "#ff6b6b"
             in
             g []
                 [ ellipse [ A.cx (f rx), A.cy (f (y + 0.56)), A.rx (f (w / 2)), A.ry "0.32", A.fill "rgba(0,0,0,0.14)" ] []
