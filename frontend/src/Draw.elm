@@ -3450,13 +3450,13 @@ crossings s r =
             warn =
                 World.trainWarning r s.t
 
-            -- Fixed to the ground just outside the play area, not to the
-            -- screen, so they never drift as the view pans.
+            -- Beside the play area on wide screens; on narrow ones, at the
+            -- screen's edges so the warning lights are always in view.
             leftX =
-                -0.9
+                max (s.left + 0.28) -0.9
 
             rightX =
-                toFloat World.cols + 0.25
+                min (s.left + s.width - 0.92) (toFloat World.cols + 0.25)
         in
         g [] [ crossing leftX y warn s.t, crossing rightX y warn s.t ]
 
