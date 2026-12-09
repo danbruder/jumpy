@@ -4250,11 +4250,14 @@ pip p =
 
                 Nothing ->
                     if back then
-                        if p.skin == "robot" then
+                        if p.skin == "hotsauce" then
+                            []
+
+                        else if p.skin == "robot" then
                             [ rect [ A.x (f (cx - 0.1)), A.y (f (by - 0.02)), A.width "0.2", A.height "0.12", A.rx "0.03", A.fill shade ] [] ]
 
                         else
-                            [ circle [ A.cx (f cx), A.cy (f (by + 0.12)), A.r "0.06", A.fill (if List.member p.skin [ "cat", "dragon", "lion", "giraffe", "pig", "dog", "parrot", "ninja", "hotsauce" ] then shade else "#fff7e8") ] [] ]
+                            [ circle [ A.cx (f cx), A.cy (f (by + 0.12)), A.r "0.06", A.fill (if List.member p.skin [ "cat", "dragon", "lion", "giraffe", "pig", "dog", "parrot", "ninja" ] then shade else "#fff7e8") ] [] ]
 
                     else
                         underEyes
