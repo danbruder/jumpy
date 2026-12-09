@@ -408,8 +408,8 @@ withCoins chance where_ r =
 
 
 {-| Which part of the world row y is in. Every 50 rows the look moves
-on: meadow (0), snow (1), desert (2), volcano (4), rainbow (5), night
-(3), then round again.
+on: meadow (0), snow (1), desert (2), volcano (4), rainbow (5), sakura
+(6), night (3), then round again.
 -}
 zone : Int -> Int
 zone y =
@@ -417,7 +417,7 @@ zone y =
         0
 
     else
-        case modBy 6 (y // 50) of
+        case modBy 7 (y // 50) of
             3 ->
                 4
 
@@ -425,6 +425,9 @@ zone y =
                 5
 
             5 ->
+                6
+
+            6 ->
                 3
 
             n ->

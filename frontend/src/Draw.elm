@@ -149,6 +149,9 @@ palette z =
         2 ->
             { grassA = "#f2d690", grassB = "#ebcd80", road = "#7a6a5c", roadEdge = "#6a5b4e", dash = "#d9c49a", water = "#3fc1c0", waterEdge = "#33a9a8", streak = "#a6ece8", rail = "#d8c3a0" }
 
+        6 ->
+            { grassA = "#bfe39a", grassB = "#b5da8e", road = "#5b5866", roadEdge = "#4c4957", dash = "#f4efe6", water = "#5fc3cf", waterEdge = "#4aaebb", streak = "#c9f1f4", rail = "#cdbca6" }
+
         5 ->
             { grassA = "#cdbdfb", grassB = "#c3b1f7", road = "#6b5b93", roadEdge = "#5a4b80", dash = "#ffd1f0", water = "#9fe6ff", waterEdge = "#86d6f5", streak = "#ffffff", rail = "#bba8dc" }
 
@@ -268,6 +271,9 @@ pavement r y =
                 5 ->
                     ( "#f4ecff", "#e3d6fb", "#d4c2f5" )
 
+                6 ->
+                    ( "#ece5d8", "#d8cebd", "#c4b8a3" )
+
                 _ ->
                     ( "#dfe2e8", "#cdd1da", "#bcc1cc" )
 
@@ -340,6 +346,21 @@ tuft r c =
             _ ->
                 Nothing
 
+    else if zone == 6 then
+        -- Sakura: fallen petals and the odd pebble.
+        case modBy 5 h of
+            0 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.05", A.ry "0.03", A.fill "#ffc2d6", A.transform ("rotate(" ++ String.fromInt (modBy 180 h) ++ " " ++ f x ++ " " ++ f y ++ ")") ] [])
+
+            1 ->
+                Just (g [] [ ellipse [ A.cx (f x), A.cy (f y), A.rx "0.05", A.ry "0.03", A.fill "#ffd6e4" ] [], ellipse [ A.cx (f (x + 0.12)), A.cy (f (y + 0.05)), A.rx "0.04", A.ry "0.025", A.fill "#ffb3cb" ] [] ])
+
+            2 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.07", A.ry "0.045", A.fill "#b9b2a6" ] [])
+
+            _ ->
+                Nothing
+
     else if zone == 5 then
         -- Rainbow: twinkling stars and tiny toadstools.
         case modBy 6 h of
@@ -404,7 +425,19 @@ pad zone y c =
         cx =
             toFloat c + 0.5
     in
-    if zone == 5 then
+    if zone == 6 then
+        -- A lotus pad with a pink bloom.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.56)), A.rx "0.42", A.ry "0.34", A.fill "#3f9a5c" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.42", A.ry "0.34", A.fill "#62bf74" ] []
+            , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (y + 0.5) ++ " l0.4 -0.12 l0 0.14 z"), A.fill "#5fc3cf" ] []
+            , ellipse [ A.cx (f (cx - 0.08)), A.cy (f (y + 0.42)), A.rx "0.07", A.ry "0.12", A.fill "#ff9cc0", A.transform ("rotate(-25 " ++ f (cx - 0.08) ++ " " ++ f (y + 0.42) ++ ")") ] []
+            , ellipse [ A.cx (f (cx + 0.08)), A.cy (f (y + 0.42)), A.rx "0.07", A.ry "0.12", A.fill "#ff9cc0", A.transform ("rotate(25 " ++ f (cx + 0.08) ++ " " ++ f (y + 0.42) ++ ")") ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.38)), A.rx "0.07", A.ry "0.14", A.fill "#ffc2d8" ] []
+            , circle [ A.cx (f cx), A.cy (f (y + 0.46)), A.r "0.05", A.fill "#ffe27a" ] []
+            ]
+
+    else if zone == 5 then
         -- A pink water-lily.
         g []
             [ ellipse [ A.cx (f cx), A.cy (f (y + 0.56)), A.rx "0.42", A.ry "0.34", A.fill "#e58fcf" ] []
@@ -454,7 +487,55 @@ water t r =
                     rect [ A.x (f x), A.y (f (y + 0.3 + toFloat (modBy 3 (i + r.look)) * 0.18)), A.width "0.55", A.height "0.05", A.rx "0.025", A.fill (palette (World.zone r.y)).streak, A.opacity "0.8" ] []
                 )
                 (List.range 0 7)
+                ++ (if World.zone r.y == 6 then
+                        List.map (koi t r y) (List.range 0 2)
+
+                    else
+                        []
+                   )
             )
+
+
+{-| Koi drifting under the surface (sakura rivers): orange and white, with
+a lazy wiggle.
+-}
+koi : Float -> Row -> Float -> Int -> Svg msg
+koi t r y i =
+    let
+        m =
+            { at = toFloat i * 7.3 + toFloat (modBy 11 r.look), len = 0.5, look = 0, sinks = False }
+
+        x =
+            World.moverX { r | speed = r.speed * 0.4 } t m
+
+        right =
+            r.dir > 0
+
+        cy =
+            y + 0.62 + toFloat (modBy 2 (i + r.look)) * -0.3
+
+        wiggle =
+            sin (t * 6 + toFloat i) * 12
+
+        ( body, spot ) =
+            if modBy 2 (i + r.look) == 0 then
+                ( "#ff8a3d", "#ffffff" )
+
+            else
+                ( "#ffffff", "#ff6b3d" )
+
+        tailX =
+            if right then
+                x
+
+            else
+                x + 0.5
+    in
+    g [ A.opacity "0.75", A.transform ("rotate(" ++ String.fromFloat wiggle ++ " " ++ f (x + 0.25) ++ " " ++ f cy ++ ")") ]
+        [ Svg.path [ A.d ("M" ++ f tailX ++ " " ++ f cy ++ " l" ++ f (if right then -0.12 else 0.12) ++ " -0.08 l0 0.16 z"), A.fill body ] []
+        , ellipse [ A.cx (f (x + 0.25)), A.cy (f cy), A.rx "0.22", A.ry "0.08", A.fill body ] []
+        , ellipse [ A.cx (f (x + 0.28)), A.cy (f (cy - 0.02)), A.rx "0.07", A.ry "0.04", A.fill spot ] []
+        ]
 
 
 
@@ -487,7 +568,11 @@ layer t taken r pips fx =
                 Rail ->
                     [ case World.trainX r t of
                         Just x ->
-                            train x y r.dir
+                            if zone == 6 then
+                                bulletTrain x y r.dir
+
+                            else
+                                train x y r.dir
 
                         Nothing ->
                             g [] []
@@ -581,6 +666,77 @@ behind them still shows.
 -}
 tower : Int -> Bool -> Float -> Float -> Int -> Svg msg
 tower zone tall x y h =
+    if zone == 6 then
+        pagoda tall x y h
+
+    else
+        building zone tall x y h
+
+
+{-| A little pagoda: stacked red-and-white storeys under dark swept roofs,
+with a spire. The ones beside the road get more storeys.
+-}
+pagoda : Bool -> Float -> Float -> Int -> Svg msg
+pagoda tall x y h =
+    let
+        storeys =
+            if tall then
+                3 + modBy 3 (h // 16)
+
+            else
+                2
+
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.84
+
+        storey k =
+            let
+                w =
+                    0.62 - toFloat k * 0.1
+
+                top =
+                    base - 0.3 - toFloat k * 0.3
+
+                roofW =
+                    w + 0.36
+            in
+            g []
+                [ rect [ A.x (f (cx - w / 2)), A.y (f top), A.width (f w), A.height "0.3", A.fill "#f6efe2" ] []
+                , rect [ A.x (f (cx - w / 2 + 0.05)), A.y (f top), A.width "0.06", A.height "0.3", A.fill "#d9483b" ] []
+                , rect [ A.x (f (cx + w / 2 - 0.11)), A.y (f top), A.width "0.06", A.height "0.3", A.fill "#d9483b" ] []
+                , rect [ A.x (f (cx - 0.06)), A.y (f (top + 0.08)), A.width "0.12", A.height "0.16", A.rx "0.02", A.fill "#4a3a3a" ] []
+                , Svg.path
+                    [ A.d
+                        ("M" ++ f (cx - roofW / 2) ++ " " ++ f (top + 0.02)
+                            ++ " Q" ++ f (cx - w / 2) ++ " " ++ f (top - 0.02) ++ " " ++ f (cx - w / 2 + 0.04) ++ " " ++ f (top - 0.12)
+                            ++ " L" ++ f (cx + w / 2 - 0.04) ++ " " ++ f (top - 0.12)
+                            ++ " Q" ++ f (cx + w / 2) ++ " " ++ f (top - 0.02) ++ " " ++ f (cx + roofW / 2) ++ " " ++ f (top + 0.02)
+                            ++ " Z"
+                        )
+                    , A.fill "#3d3a48"
+                    ]
+                    []
+                ]
+
+        spireTop =
+            base - 0.3 - toFloat storeys * 0.3 - 0.1
+    in
+    g []
+        ([ ellipse [ A.cx (f (x + 0.56)), A.cy (f (y + 0.84)), A.rx "0.46", A.ry "0.14", A.fill "rgba(30,40,60,0.22)" ] []
+         , rect [ A.x (f (cx - 0.38)), A.y (f (base - 0.06)), A.width "0.76", A.height "0.08", A.rx "0.02", A.fill "#b9ab95" ] []
+         ]
+            ++ List.map storey (List.range 0 (storeys - 1))
+            ++ [ rect [ A.x (f (cx - 0.02)), A.y (f (spireTop - 0.22)), A.width "0.04", A.height "0.3", A.fill "#c9a043" ] []
+               , circle [ A.cx (f cx), A.cy (f (spireTop - 0.24)), A.r "0.04", A.fill "#ffd23f" ] []
+               ]
+        )
+
+
+building : Int -> Bool -> Float -> Float -> Int -> Svg msg
+building zone tall x y h =
     let
         looks =
             case zone of
@@ -699,11 +855,105 @@ tree zone x y h =
         5 ->
             whimsy x y h
 
+        6 ->
+            sakura x y h
+
         3 ->
             leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
 
         _ ->
             leafy [ ( "#4fae5a", "#3c8f47" ), ( "#5dbb63", "#46994d" ), ( "#3f9e6a", "#2f7f53" ) ] x y h
+
+
+{-| The sakura zone's scenery: mostly cherry trees in bloom, with bamboo,
+stone lanterns and the odd little torii gate.
+-}
+sakura : Float -> Float -> Int -> Svg msg
+sakura x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.05)), A.cy (f (y + 0.8)), A.rx "0.42", A.ry "0.15", A.fill "rgba(60,30,40,0.2)" ] []
+    in
+    case modBy 7 h of
+        0 ->
+            -- Bamboo: three green canes with joints and a few leaves.
+            g []
+                (shadow
+                    :: List.concatMap
+                        (\k ->
+                            let
+                                bx =
+                                    x + 0.2 + toFloat k * 0.22
+
+                                hgt =
+                                    0.95 + toFloat (modBy 3 (h // (k + 2))) * 0.15
+                            in
+                            [ rect [ A.x (f bx), A.y (f (base - hgt)), A.width "0.11", A.height (f hgt), A.rx "0.04", A.fill "#6cb95a" ] []
+                            , rect [ A.x (f bx), A.y (f (base - hgt * 0.35)), A.width "0.11", A.height "0.03", A.fill "#4f9a43" ] []
+                            , rect [ A.x (f bx), A.y (f (base - hgt * 0.7)), A.width "0.11", A.height "0.03", A.fill "#4f9a43" ] []
+                            , ellipse [ A.cx (f (bx + 0.16)), A.cy (f (base - hgt * 0.75)), A.rx "0.12", A.ry "0.035", A.fill "#7fcb6a", A.transform ("rotate(-25 " ++ f (bx + 0.16) ++ " " ++ f (base - hgt * 0.75) ++ ")") ] []
+                            ]
+                        )
+                        [ 0, 1, 2 ]
+                )
+
+        1 ->
+            -- A stone lantern (toro) with a warm light.
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.22)), A.y (f (base - 0.1)), A.width "0.44", A.height "0.1", A.rx "0.02", A.fill "#9a9488" ] []
+                , rect [ A.x (f (cx - 0.07)), A.y (f (base - 0.45)), A.width "0.14", A.height "0.36", A.fill "#b3ad9f" ] []
+                , rect [ A.x (f (cx - 0.2)), A.y (f (base - 0.52)), A.width "0.4", A.height "0.08", A.rx "0.02", A.fill "#a39d90" ] []
+                , rect [ A.x (f (cx - 0.15)), A.y (f (base - 0.76)), A.width "0.3", A.height "0.24", A.rx "0.03", A.fill "#c2bcae" ] []
+                , rect [ A.x (f (cx - 0.08)), A.y (f (base - 0.7)), A.width "0.16", A.height "0.13", A.rx "0.02", A.fill "#ffd36b" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.3) ++ " " ++ f (base - 0.74) ++ " L" ++ f cx ++ " " ++ f (base - 0.98) ++ " L" ++ f (cx + 0.3) ++ " " ++ f (base - 0.74) ++ " Z"), A.fill "#8f897d" ] []
+                , circle [ A.cx (f cx), A.cy (f (base - 1.0)), A.r "0.045", A.fill "#8f897d" ] []
+                ]
+
+        2 ->
+            -- A small vermilion torii gate.
+            g []
+                [ shadow
+                , rect [ A.x (f (x + 0.18)), A.y (f (base - 0.85)), A.width "0.1", A.height "0.85", A.fill "#d9483b" ] []
+                , rect [ A.x (f (x + 0.72)), A.y (f (base - 0.85)), A.width "0.1", A.height "0.85", A.fill "#d9483b" ] []
+                , rect [ A.x (f (x + 0.1)), A.y (f (base - 0.68)), A.width "0.8", A.height "0.07", A.fill "#d9483b" ] []
+                , Svg.path [ A.d ("M" ++ f (x - 0.02) ++ " " ++ f (base - 0.86) ++ " Q" ++ f cx ++ " " ++ f (base - 0.8) ++ " " ++ f (x + 1.02) ++ " " ++ f (base - 0.86) ++ " L" ++ f (x + 0.98) ++ " " ++ f (base - 0.96) ++ " Q" ++ f cx ++ " " ++ f (base - 0.9) ++ " " ++ f (x + 0.02) ++ " " ++ f (base - 0.96) ++ " Z"), A.fill "#2f2a33" ] []
+                , rect [ A.x (f (x + 0.06)), A.y (f (base - 0.86)), A.width "0.88", A.height "0.07", A.fill "#d9483b" ] []
+                ]
+
+        _ ->
+            -- A cherry tree in bloom.
+            let
+                ( pink, deep ) =
+                    if modBy 2 (h // 8) == 0 then
+                        ( "#ffc6da", "#f29bbb" )
+
+                    else
+                        ( "#ffd9e6", "#f5adc8" )
+
+                puff dx dy r =
+                    g []
+                        [ circle [ A.cx (f (cx + dx)), A.cy (f (base - 0.62 + dy + 0.04)), A.r (f r), A.fill deep ] []
+                        , circle [ A.cx (f (cx + dx)), A.cy (f (base - 0.62 + dy)), A.r (f r), A.fill pink ] []
+                        ]
+            in
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.07)), A.y (f (base - 0.45)), A.width "0.14", A.height "0.45", A.fill "#6e4a3e" ] []
+                , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (base - 0.35) ++ " l-0.2 -0.22 M" ++ f cx ++ " " ++ f (base - 0.4) ++ " l0.18 -0.2"), A.stroke "#6e4a3e", A.strokeWidth "0.07", A.strokeLinecap "round" ] []
+                , puff -0.2 0.02 0.24
+                , puff 0.2 0.0 0.25
+                , puff 0 -0.16 0.28
+                , circle [ A.cx (f (cx - 0.12)), A.cy (f (base - 0.86)), A.r "0.04", A.fill "#ffffff", A.opacity "0.7" ] []
+                , circle [ A.cx (f (cx + 0.16)), A.cy (f (base - 0.7)), A.r "0.035", A.fill "#ffffff", A.opacity "0.6" ] []
+                , circle [ A.cx (f (cx - 0.28)), A.cy (f (base - 0.56)), A.r "0.03", A.fill "#ffffff", A.opacity "0.6" ] []
+                ]
 
 
 rainbow : List String
@@ -1483,6 +1733,80 @@ train x y dir =
                 )
     in
     g [] (List.map one cars)
+
+
+{-| A bullet train (sakura zone): long and white with a blue stripe, a
+pointed nose on the lead car and a row of small windows.
+-}
+bulletTrain : Float -> Float -> Float -> Svg msg
+bulletTrain x y dir =
+    let
+        carLen =
+            3.9
+
+        one i =
+            let
+                cx =
+                    x + toFloat i * 4
+
+                nose =
+                    (dir > 0 && i == 3) || (dir < 0 && i == 0)
+
+                bodyPath =
+                    if nose && dir > 0 then
+                        "M" ++ f cx ++ " " ++ f (y - 0.1) ++ " L" ++ f (cx + carLen - 1.4) ++ " " ++ f (y - 0.1) ++ " Q" ++ f (cx + carLen) ++ " " ++ f (y - 0.05) ++ " " ++ f (cx + carLen) ++ " " ++ f (y + 0.78) ++ " L" ++ f cx ++ " " ++ f (y + 0.78) ++ " Z"
+
+                    else if nose then
+                        "M" ++ f (cx + carLen) ++ " " ++ f (y - 0.1) ++ " L" ++ f (cx + 1.4) ++ " " ++ f (y - 0.1) ++ " Q" ++ f cx ++ " " ++ f (y - 0.05) ++ " " ++ f cx ++ " " ++ f (y + 0.78) ++ " L" ++ f (cx + carLen) ++ " " ++ f (y + 0.78) ++ " Z"
+
+                    else
+                        "M" ++ f cx ++ " " ++ f (y - 0.1) ++ " h" ++ f carLen ++ " v0.88 h" ++ f -carLen ++ " Z"
+
+                windowsFrom =
+                    if nose && dir > 0 then
+                        cx + 0.25
+
+                    else if nose then
+                        cx + 1.5
+
+                    else
+                        cx + 0.25
+
+                windowCount =
+                    if nose then
+                        5
+
+                    else
+                        8
+            in
+            g []
+                ([ rect [ A.x (f (cx + 0.05)), A.y (f (y + 0.32)), A.width (f carLen), A.height "0.62", A.rx "0.12", A.fill "rgba(0,0,0,0.2)" ] []
+                 , Svg.path [ A.d bodyPath, A.fill "#f7f8fb" ] []
+                 , rect [ A.x (f (if nose && dir < 0 then cx + 0.7 else cx)), A.y (f (y + 0.46)), A.width (f (carLen - 0.7)), A.height "0.12", A.fill "#2f6fd6" ] []
+                 , rect [ A.x (f (if nose && dir < 0 then cx + 0.4 else cx)), A.y (f (y + 0.6)), A.width (f (carLen - 0.4)), A.height "0.05", A.fill "#2f6fd6" ] []
+                 , rect [ A.x (f cx), A.y (f (y + 0.7)), A.width (f carLen), A.height "0.08", A.fill "#c9ced8" ] []
+                 ]
+                    ++ List.map (\w -> rect [ A.x (f (windowsFrom + toFloat w * 0.44)), A.y (f (y + 0.06)), A.width "0.3", A.height "0.2", A.rx "0.06", A.fill "#2c3e57" ] []) (List.range 0 (windowCount - 1))
+                    ++ (if nose then
+                            [ Svg.path
+                                [ A.d
+                                    (if dir > 0 then
+                                        "M" ++ f (cx + carLen - 1.25) ++ " " ++ f (y + 0.0) ++ " Q" ++ f (cx + carLen - 0.5) ++ " " ++ f (y + 0.02) ++ " " ++ f (cx + carLen - 0.25) ++ " " ++ f (y + 0.3) ++ " L" ++ f (cx + carLen - 1.25) ++ " " ++ f (y + 0.3) ++ " Z"
+
+                                     else
+                                        "M" ++ f (cx + 1.25) ++ " " ++ f (y + 0.0) ++ " Q" ++ f (cx + 0.5) ++ " " ++ f (y + 0.02) ++ " " ++ f (cx + 0.25) ++ " " ++ f (y + 0.3) ++ " L" ++ f (cx + 1.25) ++ " " ++ f (y + 0.3) ++ " Z"
+                                    )
+                                , A.fill "#2c3e57"
+                                ]
+                                []
+                            ]
+
+                        else
+                            []
+                       )
+                )
+    in
+    g [] (List.map one (List.range 0 3))
 
 
 effect : Float -> Fx -> Svg msg

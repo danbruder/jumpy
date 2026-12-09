@@ -2316,9 +2316,7 @@ panelView panel model =
 
                 row f extra =
                     li [ class "friend" ]
-                        (i
-                            [ classList [ ( "status-dot", True ), ( "on", f.online || f.inRoom || f.solo ) ] ]
-                            []
+                        (friendAvatar f
                             :: span [ class "friend-name" ]
                                 [ text f.name
                                 , span [ class "friend-status" ]
@@ -2432,6 +2430,21 @@ keys: the name in lower case, single-spaced).
 isOnline : Model -> String -> Bool
 isOnline model name =
     List.member (String.toLower (String.join " " (String.words name))) model.onlineNames
+
+
+{-| A friend's initial in a circle, with a dot that's green while they're
+around.
+-}
+friendAvatar : Friend -> Html msg
+friendAvatar f =
+    let
+        on =
+            f.online || f.inRoom || f.solo
+    in
+    span [ classList [ ( "friend-avatar", True ), ( "on", on ) ], A.attribute "aria-hidden" "true" ]
+        [ text (String.left 1 f.name |> String.toUpper)
+        , i [ classList [ ( "status-dot", True ), ( "on", on ) ] ] []
+        ]
 
 
 roomStatus : Friend -> String
@@ -2553,7 +2566,7 @@ friendsCard model =
                         (List.map
                             (\f ->
                                 li [ class "friend" ]
-                                    [ i [ classList [ ( "status-dot", True ), ( "on", f.online || f.inRoom || f.solo ) ] ] []
+                                    [ friendAvatar f
                                     , span [ class "friend-name" ]
                                         [ text f.name
                                         , span [ class "friend-status" ]
@@ -2609,6 +2622,9 @@ zoneName z =
 
         5 ->
             "🌈 Rainbow Realm"
+
+        6 ->
+            "🌸 Sakura Valley"
 
         _ ->
             "🌼 Sunny Meadows"

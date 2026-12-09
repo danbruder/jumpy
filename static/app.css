@@ -553,8 +553,18 @@ input {
 
 .friends { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .friend { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: var(--paper-2); }
-.status-dot { width: 10px; height: 10px; border-radius: 50%; background: #cfc8d6; flex: none; }
-.status-dot.on { background: var(--mint); }
+.friend-avatar {
+  position: relative; flex: none; width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 16px; font-style: normal;
+  background: #ece6dc; color: #8a8173;
+}
+.friend-avatar.on { background: #d9f6ea; color: #1f7a52; }
+.friend-avatar .status-dot {
+  position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%;
+  background: #c4bdb1; border: 2px solid var(--paper-2); box-sizing: border-box;
+}
+.friend-avatar .status-dot.on { background: var(--mint); }
+.friend.on .friend-status, .friend-avatar.on + .friend-name .friend-status { color: #1f9a68; }
 .friend-name { flex: 1; display: flex; flex-direction: column; font-weight: 800; }
 .friend-status { font-size: 12px; font-weight: 700; color: var(--muted); }
 
@@ -584,6 +594,8 @@ input {
 .chip-icon { font-size: 16px; line-height: 1; }
 .zone-banner.z5 { background: linear-gradient(100deg, #ffe0ef, #fff6cf, #dcf7e0, #dcefff, #eee2ff); }
 .zone-banner.z5 .zone-big { color: #9a5cf0; }
+.zone-banner.z6 { background: linear-gradient(100deg, #ffe3ee, #fff7f0, #ffe3ee); }
+.zone-banner.z6 .zone-big { color: #d9483b; }
 
 /* ------------------------------------------------------- friends card */
 .card.friends-card { text-align: left; animation-delay: 0.05s; }
