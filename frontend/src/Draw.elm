@@ -629,7 +629,7 @@ layer t taken r pips fx =
                 Road ->
                     List.map (\m -> vehicle r (World.moverX r t m) y m) r.movers
                         ++ (if zone == 3 || zone == 8 then
-                                List.map (\m -> headlight r (World.moverX r t m) y m) (List.filter (\m -> not (wheelless m.look)) r.movers)
+                                List.map (\m -> headlight r (World.moverX r t m) y m) (List.filter (\m -> not (unlit m.look)) r.movers)
 
                             else
                                 []
@@ -1460,6 +1460,13 @@ wheelless look =
     List.member look [ World.ghost, World.boulder, World.sleigh ]
 
 
+{-| Specials without headlights.
+-}
+unlit : Int -> Bool
+unlit look =
+    wheelless look || List.member look [ World.pumpkin, World.ladybug, World.cottonCandy, World.present ]
+
+
 {-| The everyday car shape: a body with a cabin on top and a windscreen.
 -}
 sedan : Bool -> Float -> Float -> Float -> String -> String -> List (Svg msg)
@@ -2155,7 +2162,7 @@ vehicle r x y m =
                         , rect [ A.x (f (if right then towards 0.48 else towards 0.3)), A.y (f (y + 0.06)), A.width "0.18", A.height "0.34", A.rx "0.05", A.fill "#cfe8ff" ] []
                         ]
                    )
-                ++ (if wheelless m.look || List.member m.look [ World.pumpkin, World.ladybug, World.cottonCandy, World.present ] then
+                ++ (if unlit m.look then
                         []
 
                     else
