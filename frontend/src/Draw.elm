@@ -158,6 +158,9 @@ palette z =
         6 ->
             { grassA = "#bfe39a", grassB = "#b5da8e", road = "#5b5866", roadEdge = "#4c4957", dash = "#f4efe6", water = "#5fc3cf", waterEdge = "#4aaebb", streak = "#c9f1f4", rail = "#cdbca6" }
 
+        12 ->
+            { grassA = "#b9bdc9", grassB = "#b0b4c1", road = "#3e4157", roadEdge = "#33364a", dash = "#8fe3ff", water = "#171a3a", waterEdge = "#10132e", streak = "#c9b8ff", rail = "#8d92a6" }
+
         11 ->
             { grassA = "#7d3438", grassB = "#743034", road = "#3d3438", roadEdge = "#332b2f", dash = "#e8a06b", water = "#2f6f7a", waterEdge = "#265c66", streak = "#7fb8bf", rail = "#5e4440" }
 
@@ -456,6 +459,31 @@ tuft r c =
                 Nothing
 
 
+    else if zone == 12 then
+        -- The Moon: little craters, pebbles and footprints.
+        case modBy 6 h of
+            0 ->
+                Just
+                    (g []
+                        [ ellipse [ A.cx (f x), A.cy (f y), A.rx "0.12", A.ry "0.06", A.fill "#9a9eac" ] []
+                        , ellipse [ A.cx (f x), A.cy (f (y + 0.012)), A.rx "0.09", A.ry "0.04", A.fill "#a6aab7" ] []
+                        ]
+                    )
+
+            1 ->
+                Just (circle [ A.cx (f x), A.cy (f y), A.r "0.035", A.fill "#8e92a1" ] [])
+
+            2 ->
+                Just
+                    (g []
+                        [ ellipse [ A.cx (f (x - 0.06)), A.cy (f y), A.rx "0.03", A.ry "0.05", A.fill "#a2a6b4" ] []
+                        , ellipse [ A.cx (f (x + 0.06)), A.cy (f (y - 0.08)), A.rx "0.03", A.ry "0.05", A.fill "#a2a6b4" ] []
+                        ]
+                    )
+
+            _ ->
+                Nothing
+
     else if zone == 11 then
         -- Crimson Forest: fallen leaves and tiny toadstools.
         case modBy 6 h of
@@ -583,6 +611,16 @@ pad zone y c =
             ]
 
 
+    else if zone == 12 then
+        -- A little ringed planet to hop on.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.44", A.ry "0.1", A.fill "#f2c46b", A.transform ("rotate(-12 " ++ f cx ++ " " ++ f (y + 0.5) ++ ")") ] []
+            , circle [ A.cx (f cx), A.cy (f (y + 0.5)), A.r "0.28", A.fill "#e07a5f" ] []
+            , Svg.path [ A.d ("M" ++ f (cx - 0.26) ++ " " ++ f (y + 0.44) ++ " q0.26 0.08 0.52 0"), A.stroke "#c4614a", A.strokeWidth "0.05", A.fill "none" ] []
+            , circle [ A.cx (f (cx - 0.09)), A.cy (f (y + 0.38)), A.r "0.06", A.fill "rgba(255,255,255,0.35)" ] []
+            , Svg.path [ A.d ("M" ++ f (cx - 0.43) ++ " " ++ f (y + 0.6) ++ " Q" ++ f cx ++ " " ++ f (y + 0.72) ++ " " ++ f (cx + 0.43) ++ " " ++ f (y + 0.42)), A.stroke "#f2c46b", A.strokeWidth "0.07", A.fill "none", A.strokeLinecap "round" ] []
+            ]
+
     else if zone == 11 then
         -- A giant fallen maple leaf, floating.
         g []
@@ -662,6 +700,29 @@ water t r =
                     rect [ A.x (f x), A.y (f (y + 0.3 + toFloat (modBy 3 (i + r.look)) * 0.18)), A.width "0.55", A.height "0.05", A.rx "0.025", A.fill (palette (r.zone)).streak, A.opacity "0.8" ] []
                 )
                 (List.range 0 7)
+                ++ (if r.zone == 12 then
+                        List.map
+                            (\i ->
+                                let
+                                    h =
+                                        World.hash (r.look + 505 + i) r.y
+
+                                    sx =
+                                        toFloat (modBy 1300 h) / 100 - 1
+
+                                    sy =
+                                        y + 0.12 + toFloat (modBy 76 (h // 1300)) / 100
+
+                                    tw =
+                                        0.45 + 0.55 * abs (sin (t * 2 + toFloat i))
+                                in
+                                circle [ A.cx (f sx), A.cy (f sy), A.r (if modBy 3 i == 0 then "0.035" else "0.022"), A.fill "#ffffff", A.opacity (f tw) ] []
+                            )
+                            (List.range 0 9)
+
+                    else
+                        []
+                   )
                 ++ (if r.zone == 4 then
                         List.map (lavaBubble t r y) (List.range 0 3)
 
@@ -1064,6 +1125,9 @@ tree zone x y h =
         11 ->
             crimson x y h
 
+        12 ->
+            moon x y h
+
         3 ->
             leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
 
@@ -1310,6 +1374,9 @@ bunting zone y =
     let
         flags =
             case zone of
+                12 ->
+                    [ "#8fe3ff", "#fff3b0", "#c9b8ff" ]
+
                 11 ->
                     [ "#d8323f", "#f2a03d", "#efe2c8" ]
 
@@ -1872,6 +1939,160 @@ crimson x y h =
                 , circle [ A.cx (f cx), A.cy (f (base - 0.9 - lift)), A.r "0.25", A.fill leafA ] []
                 , circle [ A.cx (f (cx - 0.1)), A.cy (f (base - 1.0 - lift)), A.r "0.07", A.fill "rgba(255,255,255,0.22)" ] []
                 ]
+
+
+{-| The Moon: craters, flags, satellite dishes, moon rocks and a little
+lander.
+-}
+moon : Float -> Float -> Int -> Svg msg
+moon x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.05)), A.cy (f (y + 0.8)), A.rx "0.4", A.ry "0.14", A.fill "rgba(30,32,60,0.28)" ] []
+    in
+    case modBy 6 h of
+        0 ->
+            -- A flag planted in the dust.
+            g []
+                [ ellipse [ A.cx (f cx), A.cy (f base), A.rx "0.12", A.ry "0.04", A.fill "rgba(30,32,60,0.28)" ] []
+                , rect [ A.x (f (cx - 0.025)), A.y (f (base - 0.9)), A.width "0.05", A.height "0.9", A.fill "#e6e9ef" ] []
+                , rect [ A.x (f (cx + 0.025)), A.y (f (base - 0.88)), A.width "0.46", A.height "0.3", A.rx "0.03", A.fill (if modBy 2 (h // 6) == 0 then "#ff7a59" else "#5b8dee") ] []
+                , circle [ A.cx (f (cx + 0.25)), A.cy (f (base - 0.73)), A.r "0.07", A.fill "#fff3b0" ] []
+                ]
+
+        1 ->
+            -- A satellite dish on a stand.
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.05)), A.y (f (base - 0.5)), A.width "0.1", A.height "0.5", A.fill "#8d92a6" ] []
+                , rect [ A.x (f (cx - 0.2)), A.y (f (base - 0.08)), A.width "0.4", A.height "0.08", A.rx "0.03", A.fill "#6b7086" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.38) ++ " " ++ f (base - 0.86) ++ " Q" ++ f cx ++ " " ++ f (base - 0.2) ++ " " ++ f (cx + 0.38) ++ " " ++ f (base - 0.86) ++ " Z"), A.fill "#eef1f6" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.38) ++ " " ++ f (base - 0.86) ++ " L" ++ f (cx + 0.38) ++ " " ++ f (base - 0.86)), A.stroke "#c3c8d4", A.strokeWidth "0.04" ] []
+                , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (base - 0.58) ++ " l0 -0.32"), A.stroke "#6b7086", A.strokeWidth "0.03" ] []
+                , circle [ A.cx (f cx), A.cy (f (base - 0.92)), A.r "0.045", A.fill "#ff5c5c" ] []
+                ]
+
+        2 ->
+            -- A little lander on four legs.
+            g []
+                [ shadow
+                , Svg.path [ A.d ("M" ++ f (cx - 0.16) ++ " " ++ f (base - 0.36) ++ " l-0.2 0.36 M" ++ f (cx + 0.16) ++ " " ++ f (base - 0.36) ++ " l0.2 0.36"), A.stroke "#8d92a6", A.strokeWidth "0.05", A.strokeLinecap "round" ] []
+                , rect [ A.x (f (cx - 0.24)), A.y (f (base - 0.52)), A.width "0.48", A.height "0.26", A.rx "0.04", A.fill "#e8b93a" ] []
+                , rect [ A.x (f (cx - 0.24)), A.y (f (base - 0.52)), A.width "0.48", A.height "0.08", A.fill "#f5d36b" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.18) ++ " " ++ f (base - 0.52) ++ " l0.06 -0.26 l0.24 0 l0.06 0.26 z"), A.fill "#e6e9ef" ] []
+                , circle [ A.cx (f cx), A.cy (f (base - 0.66)), A.r "0.07", A.fill "#2c3a6b" ] []
+                , circle [ A.cx (f (cx - 0.02)), A.cy (f (base - 0.68)), A.r "0.02", A.fill "#ffffff" ] []
+                ]
+
+        _ ->
+            -- A crater or a moon rock.
+            if modBy 2 (h // 6) == 0 then
+                g []
+                    [ ellipse [ A.cx (f cx), A.cy (f (base - 0.22)), A.rx "0.44", A.ry "0.22", A.fill "#9a9eac" ] []
+                    , ellipse [ A.cx (f cx), A.cy (f (base - 0.2)), A.rx "0.34", A.ry "0.15", A.fill "#7f8394" ] []
+                    , ellipse [ A.cx (f (cx + 0.04)), A.cy (f (base - 0.17)), A.rx "0.28", A.ry "0.1", A.fill "#a3a7b5" ] []
+                    ]
+
+            else
+                g []
+                    [ shadow
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.36) ++ " " ++ f base ++ " Q" ++ f (cx - 0.4) ++ " " ++ f (base - 0.42) ++ " " ++ f (cx - 0.05) ++ " " ++ f (base - 0.48) ++ " Q" ++ f (cx + 0.38) ++ " " ++ f (base - 0.46) ++ " " ++ f (cx + 0.36) ++ " " ++ f base ++ " Z"), A.fill "#8a8e9d" ] []
+                    , circle [ A.cx (f (cx - 0.1)), A.cy (f (base - 0.26)), A.r "0.07", A.fill "#7a7e8d" ] []
+                    , circle [ A.cx (f (cx + 0.16)), A.cy (f (base - 0.14)), A.r "0.05", A.fill "#7a7e8d" ] []
+                    , ellipse [ A.cx (f (cx - 0.06)), A.cy (f (base - 0.4)), A.rx "0.14", A.ry "0.04", A.fill "rgba(255,255,255,0.25)" ] []
+                    ]
+
+
+{-| A drifting asteroid to ride across space.
+-}
+asteroid : Float -> Float -> World.Mover -> Svg msg
+asteroid x y m =
+    let
+        crater dx r =
+            g []
+                [ circle [ A.cx (f (x + dx)), A.cy (f (y + 0.46)), A.r (f r), A.fill "#6f6a78" ] []
+                , circle [ A.cx (f (x + dx + r * 0.2)), A.cy (f (y + 0.46 + r * 0.2)), A.r (f (r * 0.7)), A.fill "#8a8595" ] []
+                ]
+    in
+    g []
+        [ rect [ A.x (f x), A.y (f (y + 0.22)), A.width (f m.len), A.height "0.68", A.rx "0.32", A.fill "#4f4a5a" ] []
+        , rect [ A.x (f x), A.y (f (y + 0.14)), A.width (f m.len), A.height "0.62", A.rx "0.31", A.fill "#9c97a8" ] []
+        , rect [ A.x (f (x + 0.25)), A.y (f (y + 0.2)), A.width (f (m.len - 0.6)), A.height "0.08", A.rx "0.04", A.fill "rgba(255,255,255,0.25)" ] []
+        , crater (m.len * 0.22) 0.11
+        , crater (m.len * 0.55) 0.08
+        , crater (m.len * 0.8) 0.12
+        ]
+
+
+{-| A six-wheeled moon rover with a solar panel and a dish.
+-}
+moonRover : Bool -> Float -> Float -> Float -> List (Svg msg)
+moonRover right x y len =
+    let
+        cab =
+            if right then
+                x + len - 0.7
+
+            else
+                x + 0.05
+
+        wheel wx =
+            g []
+                [ circle [ A.cx (f wx), A.cy (f (y + 0.74)), A.r "0.15", A.fill "#2b2e40" ] []
+                , circle [ A.cx (f wx), A.cy (f (y + 0.74)), A.r "0.06", A.fill "#c3c8d4" ] []
+                ]
+    in
+    [ rect [ A.x (f (x + 0.05)), A.y (f (y + 0.4)), A.width (f (len - 0.1)), A.height "0.3", A.rx "0.08", A.fill "#c3c8d4" ] []
+    , rect [ A.x (f (x + 0.05)), A.y (f (y + 0.4)), A.width (f (len - 0.1)), A.height "0.18", A.rx "0.08", A.fill "#eef1f6" ] []
+    , rect [ A.x (f (x + len * 0.3)), A.y (f (y + 0.12)), A.width (f (len * 0.45)), A.height "0.22", A.rx "0.03", A.fill "#3b5bdb" ] []
+    , Svg.path [ A.d ("M" ++ f (x + len * 0.3) ++ " " ++ f (y + 0.23) ++ " l" ++ f (len * 0.45) ++ " 0 M" ++ f (x + len * 0.45) ++ " " ++ f (y + 0.12) ++ " l0 0.22 M" ++ f (x + len * 0.6) ++ " " ++ f (y + 0.12) ++ " l0 0.22"), A.stroke "#8fb0ff", A.strokeWidth "0.02" ] []
+    , rect [ A.x (f (x + len * 0.52)), A.y (f (y + 0.33)), A.width "0.04", A.height "0.08", A.fill "#8d92a6" ] []
+    , rect [ A.x (f cab), A.y (f (y + 0.14)), A.width "0.65", A.height "0.42", A.rx "0.14", A.fill "#e8b93a" ] []
+    , rect [ A.x (f (if right then cab + 0.33 else cab + 0.08)), A.y (f (y + 0.2)), A.width "0.24", A.height "0.18", A.rx "0.06", A.fill "#2c3a6b" ] []
+    , Svg.path [ A.d ("M" ++ f (if right then x + 0.25 else x + len - 0.25) ++ " " ++ f (y + 0.4) ++ " l0 -0.3"), A.stroke "#8d92a6", A.strokeWidth "0.03" ] []
+    , circle [ A.cx (f (if right then x + 0.25 else x + len - 0.25)), A.cy (f (y + 0.08)), A.r "0.06", A.fill "#ff5c5c" ] []
+    , wheel (x + 0.3)
+    , wheel (x + len / 2)
+    , wheel (x + len - 0.3)
+    ]
+
+
+{-| A little flying saucer, bobbing along with blinking lights.
+-}
+ufo : Float -> Float -> Float -> List (Svg msg)
+ufo x y len =
+    let
+        cx =
+            x + len / 2
+
+        bob =
+            sin (x * 3) * 0.05
+
+        yy =
+            y + bob
+
+        light i =
+            circle
+                [ A.cx (f (x + 0.25 + toFloat i * (len - 0.5) / 3))
+                , A.cy (f (yy + 0.5))
+                , A.r "0.045"
+                , A.fill (if modBy 4 (floor (x * 4) + i) == 0 then "#fff3b0" else "#ff9b5a")
+                ]
+                []
+    in
+    [ ellipse [ A.cx (f cx), A.cy (f (y + 0.85)), A.rx (f (len * 0.35)), A.ry "0.08", A.fill "rgba(20,25,40,0.25)" ] []
+    , ellipse [ A.cx (f cx), A.cy (f (yy + 0.3)), A.rx "0.3", A.ry "0.28", A.fill "rgba(160,235,255,0.85)" ] []
+    , ellipse [ A.cx (f (cx - 0.1)), A.cy (f (yy + 0.2)), A.rx "0.08", A.ry "0.05", A.fill "rgba(255,255,255,0.8)" ] []
+    , ellipse [ A.cx (f cx), A.cy (f (yy + 0.52)), A.rx (f (len / 2)), A.ry "0.16", A.fill "#8d92a6" ] []
+    , ellipse [ A.cx (f cx), A.cy (f (yy + 0.48)), A.rx (f (len / 2)), A.ry "0.13", A.fill "#d4d8e2" ] []
+    ]
+        ++ List.map light (List.range 0 3)
 
 
 {-| A mushroom car: a spotted red cap on a little cream body.
@@ -2450,6 +2671,9 @@ zoneCarColors zone city =
             5 ->
                 [ ( "#ffb3c7", "#e891a8" ), ( "#ffe08a", "#e6c266" ), ( "#a8e6cf", "#86c9b1" ), ( "#c7b8ff", "#a796e6" ), ( "#9fd8ff", "#7bb8e6" ), ( "#ffcfa1", "#e6af80" ) ]
 
+            12 ->
+                [ ( "#e8ebf2", "#c3c8d4" ), ( "#5b6bd6", "#4453b3" ), ( "#8fe3ff", "#62bfe0" ), ( "#9b7bea", "#7b5cc9" ), ( "#ff9b5a", "#e07a3a" ), ( "#3e4157", "#2b2e40" ) ]
+
             11 ->
                 [ ( "#8e2f3a", "#6f2230" ), ( "#c4572f", "#a24423" ), ( "#e8a23d", "#c4832a" ), ( "#3f6b4e", "#2f5240" ), ( "#efe2c8", "#d2c3a5" ), ( "#6b4a6b", "#523852" ) ]
 
@@ -2467,7 +2691,7 @@ zoneCarColors zone city =
 -}
 wheelless : Int -> Bool
 wheelless look =
-    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino ]
+    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino, World.ufo ]
 
 
 {-| Specials without headlights.
@@ -3148,6 +3372,12 @@ vehicle r x y m =
                     else if m.look == World.shroomCar then
                         shroomCar x y len
 
+                    else if m.look == World.moonRover then
+                        moonRover right x y len
+
+                    else if m.look == World.ufo then
+                        ufo x y len
+
                     else if m.look == World.logTruck then
                         logTruck right x y len
 
@@ -3573,6 +3803,9 @@ floater zone city right t x y m =
 
             else if zone == 11 && not city then
                 shroomLog (x + dx) y m
+
+            else if zone == 12 && not city then
+                asteroid (x + dx) y m
 
             else if zone == 9 && not city then
                 g [ A.class "swim-rings" ] [ swimRings (x + dx) y m ]
@@ -4169,6 +4402,9 @@ pip p =
                 "frog" ->
                     [ smile 0.14 ]
 
+                "astronaut" ->
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.045 + ex) ++ " " ++ f (by + 0.075 + ey) ++ " q0.045 0.04 0.09 0"), A.stroke "#ffffff", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] [] ]
+
                 "duck" ->
                     [ ellipse [ A.cx (f (cx + ex * 1.5)), A.cy (f (by + 0.1 + ey)), A.rx "0.11", A.ry "0.06", A.fill "#f39a2b" ] []
                     , ellipse [ A.cx (f (cx + ex * 1.5)), A.cy (f (by + 0.08 + ey)), A.rx "0.1", A.ry "0.04", A.fill "#ffb347" ] []
@@ -4251,8 +4487,14 @@ pip p =
 
                 Nothing ->
                     if back then
-                        if p.skin == "hotsauce" then
+                        if p.skin == "hotsauce" || p.skin == "starship" then
                             []
+
+                        else if p.skin == "astronaut" then
+                            -- The life-support pack on its back.
+                            [ rect [ A.x (f (cx - 0.2)), A.y (f (by - 0.14)), A.width "0.4", A.height "0.34", A.rx "0.06", A.fill "#cfd5df" ] []
+                            , rect [ A.x (f (cx - 0.14)), A.y (f (by - 0.08)), A.width "0.28", A.height "0.06", A.rx "0.03", A.fill "#9aa1ae" ] []
+                            ]
 
                         else if p.skin == "robot" then
                             [ rect [ A.x (f (cx - 0.1)), A.y (f (by - 0.02)), A.width "0.2", A.height "0.12", A.rx "0.03", A.fill shade ] [] ]
@@ -4263,7 +4505,7 @@ pip p =
                     else
                         underEyes
                             ++ [ eye -0.12, eye 0.12 ]
-                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce" ] then
+                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "starship" ] then
                                     cheeks
 
                                 else
@@ -4277,6 +4519,13 @@ pip p =
         -- Patches, faces and muzzles that sit under the eyes.
         underEyes =
             case p.skin of
+                "astronaut" ->
+                    -- The helmet's rim and its dark glass visor.
+                    [ rect [ A.x (f (cx - 0.3 + ex)), A.y (f (eyeY + ey - 0.16 * squash)), A.width "0.6", A.height (f (0.36 * squash)), A.rx "0.16", A.fill "#cfd5df" ] []
+                    , rect [ A.x (f (cx - 0.26 + ex)), A.y (f (eyeY + ey - 0.125 * squash)), A.width "0.52", A.height (f (0.29 * squash)), A.rx "0.13", A.fill "#2c3a6b" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.12 + ex) ++ " " ++ f (eyeY + ey - 0.09) ++ " q0.08 0.02 0.1 0.08"), A.stroke "rgba(255,255,255,0.6)", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] []
+                    ]
+
                 "panda" ->
                     [ ellipse [ A.cx (f (cx - 0.12 + ex)), A.cy (f (eyeY + ey + 0.01)), A.rx "0.11", A.ry (f (0.13 * squash)), A.fill "#2b2433", A.transform ("rotate(20 " ++ f (cx - 0.12 + ex) ++ " " ++ f (eyeY + ey) ++ ")") ] []
                     , ellipse [ A.cx (f (cx + 0.12 + ex)), A.cy (f (eyeY + ey + 0.01)), A.rx "0.11", A.ry (f (0.13 * squash)), A.fill "#2b2433", A.transform ("rotate(-20 " ++ f (cx + 0.12 + ex) ++ " " ++ f (eyeY + ey) ++ ")") ] []
@@ -4325,6 +4574,15 @@ pip p =
                     -- A red headband with its tails flying out the side.
                     [ rect [ A.x (f (cx - rx * 0.97)), A.y (f (by - ry * 0.62)), A.width (f (rx * 1.94)), A.height (f (0.07 * squash)), A.rx "0.02", A.fill "#e8413a" ] []
                     , Svg.path [ A.d ("M" ++ f (cx + rx * 0.9) ++ " " ++ f (by - ry * 0.58) ++ " q0.12 -0.02 0.2 -0.1 m-0.2 0.1 q0.14 0.03 0.2 0.04"), A.stroke "#e8413a", A.strokeWidth "0.05", A.fill "none", A.strokeLinecap "round" ] []
+                    ]
+
+                "astronaut" ->
+                    -- A chest panel with three buttons, and a mission patch.
+                    [ rect [ A.x (f (cx - 0.1)), A.y (f (by + ry * 0.45)), A.width "0.2", A.height "0.1", A.rx "0.025", A.fill "#c3c9d3" ] []
+                    , circle [ A.cx (f (cx - 0.055)), A.cy (f (by + ry * 0.45 + 0.05)), A.r "0.022", A.fill "#ff5c5c" ] []
+                    , circle [ A.cx (f cx), A.cy (f (by + ry * 0.45 + 0.05)), A.r "0.022", A.fill "#ffd23f" ] []
+                    , circle [ A.cx (f (cx + 0.055)), A.cy (f (by + ry * 0.45 + 0.05)), A.r "0.022", A.fill "#4fc277" ] []
+                    , circle [ A.cx (f (cx - rx * 0.72)), A.cy (f (by + ry * 0.2)), A.r "0.05", A.fill "#3b5bdb" ] []
                     ]
 
                 "hotsauce" ->
@@ -4466,6 +4724,28 @@ pip p =
                     , Svg.path [ A.d ("M" ++ f (cx + 0.03) ++ " " ++ f (top + 0.06) ++ " q0.02 -0.16 0.1 -0.22 q-0.01 0.12 -0.04 0.22 z"), A.fill "#ff9a3c" ] []
                     ]
 
+                "starship" ->
+                    -- A rounded nose cone, two small forward flaps up top
+                    -- and two big aft flaps at the bottom, in dark tiles.
+                    let
+                        w =
+                            rx * 0.78
+
+                        flapC =
+                            "#3b3f4c"
+                    in
+                    [ Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by - ry * 1.08 + 0.12) ++ " l-0.1 -0.02 l0 0.16 l0.1 0.04 z M" ++ f (cx + w) ++ " " ++ f (by - ry * 1.08 + 0.12) ++ " l0.1 -0.02 l0 0.16 l-0.1 0.04 z"), A.fill flapC, A.strokeLinejoin "round" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by + ry * 0.2) ++ " l-0.14 0.06 l0 0.32 l0.14 0.02 z M" ++ f (cx + w) ++ " " ++ f (by + ry * 0.2) ++ " l0.14 0.06 l0 0.32 l-0.14 0.02 z"), A.fill flapC, A.strokeLinejoin "round" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by - ry * 1.08 + 0.1) ++ " Q" ++ f (cx - w) ++ " " ++ f (top - 0.2) ++ " " ++ f cx ++ " " ++ f (top - 0.27) ++ " Q" ++ f (cx + w) ++ " " ++ f (top - 0.2) ++ " " ++ f (cx + w) ++ " " ++ f (by - ry * 1.08 + 0.1) ++ " Z"), A.fill body ] []
+                    , ellipse [ A.cx (f (cx - 0.08)), A.cy (f (top - 0.1)), A.rx "0.05", A.ry "0.09", A.fill "rgba(255,255,255,0.55)", A.transform ("rotate(25 " ++ f (cx - 0.08) ++ " " ++ f (top - 0.1) ++ ")") ] []
+                    ]
+
+                "astronaut" ->
+                    -- A little antenna on the helmet.
+                    [ rect [ A.x (f (cx + 0.2)), A.y (f (top - 0.08)), A.width "0.03", A.height "0.16", A.fill "#9aa1ae" ] []
+                    , circle [ A.cx (f (cx + 0.215)), A.cy (f (top - 0.1)), A.r "0.04", A.fill "#ff7a59" ] []
+                    ]
+
                 "hotsauce" ->
                     -- The neck and a green screw cap.
                     [ rect [ A.x (f (cx - 0.1)), A.y (f (top - 0.1)), A.width "0.2", A.height "0.18", A.rx "0.04", A.fill body ] []
@@ -4498,11 +4778,23 @@ pip p =
                 "ninja" ->
                     "#1b1e28"
 
+                "starship" ->
+                    "#3b3f4c"
+
                 _ ->
                     shade
 
         torso =
-            if p.skin == "hotsauce" then
+            if p.skin == "starship" then
+                -- A tall stainless hull with welded rings.
+                [ rect [ A.x (f (cx - rx * 0.78)), A.y (f (by - ry * 1.08 + 0.03)), A.width (f (rx * 1.56)), A.height (f (ry * 2.08)), A.rx "0.12", A.fill shade ] []
+                , rect [ A.x (f (cx - rx * 0.78)), A.y (f (by - ry * 1.08)), A.width (f (rx * 1.56)), A.height (f (ry * 2.04)), A.rx "0.12", A.fill body ] []
+                , rect [ A.x (f (cx - rx * 0.78)), A.y (f (by - ry * 0.55)), A.width (f (rx * 1.56)), A.height "0.018", A.fill "#c3c9d3" ] []
+                , rect [ A.x (f (cx - rx * 0.78)), A.y (f (by + ry * 0.5)), A.width (f (rx * 1.56)), A.height "0.018", A.fill "#c3c9d3" ] []
+                , rect [ A.x (f (cx - rx * 0.62)), A.y (f (by - ry * 0.95)), A.width "0.05", A.height (f (ry * 1.7)), A.rx "0.025", A.fill "rgba(255,255,255,0.55)" ] []
+                ]
+
+            else if p.skin == "hotsauce" then
                 -- A chunky bottle: rounded body, a shine down one side.
                 [ rect [ A.x (f (cx - rx * 0.86)), A.y (f (by - ry * 1.02 + 0.03)), A.width (f (rx * 1.72)), A.height (f (ry * 2.02)), A.rx "0.13", A.fill shade ] []
                 , rect [ A.x (f (cx - rx * 0.86)), A.y (f (by - ry * 1.02)), A.width (f (rx * 1.72)), A.height (f (ry * 1.98)), A.rx "0.13", A.fill body ] []
@@ -4629,6 +4921,12 @@ skinColors p =
 
         "hotsauce" ->
             ( "#e23b2e", "#b52a20" )
+
+        "starship" ->
+            ( "#dfe3ea", "#a9b0bc" )
+
+        "astronaut" ->
+            ( "#f6f7fb", "#cfd5df" )
 
         _ ->
             colorOf p.color

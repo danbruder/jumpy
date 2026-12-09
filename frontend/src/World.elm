@@ -56,6 +56,8 @@ module World exposing
     , dino
     , shroomCar
     , logTruck
+    , moonRover
+    , ufo
     , defaultZones
     , submerged
     , sinkingSoon
@@ -238,6 +240,18 @@ logTruck =
     37
 
 
+{-| The Moon's own: a six-wheeled rover and a little flying saucer.
+-}
+moonRover : Int
+moonRover =
+    38
+
+
+ufo : Int
+ufo =
+    39
+
+
 scooter : Int
 scooter =
     34
@@ -403,19 +417,19 @@ initWith zs seed =
 
 {-| Every zone, in the order a world goes through them: meadow (0), beach
 (9), city (10), desert (2), volcano (4), snow (1), night (3), sakura (6),
-Crimson Forest (11), North Pole (7), Rainbow Realm (5).
+Crimson Forest (11), North Pole (7), the Moon (12), Rainbow Realm (5).
 -}
 allZones : List Int
 allZones =
-    [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 5 ]
+    [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5 ]
 
 
 {-| The zones on until someone picks their own: everything but the
-Crimson Forest, which you turn on yourself.
+Crimson Forest and the Moon, which you turn on yourself.
 -}
 defaultZones : List Int
 defaultZones =
-    List.filter ((/=) 11) allZones
+    List.filter (\z -> z /= 11 && z /= 12) allZones
 
 
 {-| The daily challenge keeps to the basics, so it's the same for everyone.
@@ -489,6 +503,9 @@ next world =
 
                             4 ->
                                 ( 0.14, 0.5 )
+
+                            12 ->
+                                ( 0.16, 0.55 )
 
                             3 ->
                                 ( 0.2, 0.72 )
@@ -651,6 +668,9 @@ build seed zones y kind g prev =
                             11 ->
                                 logTruck
 
+                            12 ->
+                                moonRover
+
                             9 ->
                                 surfVan
 
@@ -698,6 +718,9 @@ build seed zones y kind g prev =
 
                             11 ->
                                 Just shroomCar
+
+                            12 ->
+                                Just ufo
 
                             9 ->
                                 Just crab

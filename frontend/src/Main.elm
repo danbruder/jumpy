@@ -328,9 +328,11 @@ skins =
     , ( "frog", "Frog", 40 )
     , ( "ninja", "Ninja", 45 )
     , ( "hotsauce", "Hot Sauce", 50 )
+    , ( "astronaut", "Astronaut", 70 )
     , ( "unicorn", "Unicorn", 60 )
     , ( "duck", "Duck", 80 )
     , ( "cat", "Cat", 120 )
+    , ( "starship", "Starship", 150 )
     , ( "robot", "Robot", 200 )
     ]
 
@@ -2707,6 +2709,9 @@ zoneName z =
     case z of
         11 ->
             "🍁 Crimson Forest"
+
+        12 ->
+            "🚀 The Moon"
 
         10 ->
             "🏙️ The Big City"
