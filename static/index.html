@@ -86,19 +86,28 @@
       });
       addEventListener("online", function () { app.ports.netStatus.send(true); flush(); here(); });
 
-      // ---- Check in now and then, so the home page can say who's around.
-      var sid = sessionStorage.getItem("jumpy-sid");
-      if (!sid) { sid = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); sessionStorage.setItem("jumpy-sid", sid); }
+      // ---- The live socket: while it's open this tab counts as online, and
+      // the server pushes who's around (players, friends, online names)
+      // whenever that changes. No polling; it reconnects with backoff.
+      var liveSock = null, liveRetry = 0, liveTimer = null;
       function here() {
-        if (document.hidden || navigator.onLine === false) return;
-        fetch("/rpc/here", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sid: sid, token: load("jumpy-token", "") }) })
-          .then(function (r) { return r.ok ? r.json() : null; })
-          .then(function (v) { if (v) app.ports.liveCount.send(v); })
-          .catch(function () {});
+        if (liveSock && liveSock.readyState === 1) liveSock.send(JSON.stringify({ token: load("jumpy-token", "") }));
+        else liveConnect();
       }
-      here();
-      setInterval(here, 15000);
-      document.addEventListener("visibilitychange", function () { if (!document.hidden) here(); });
+      function liveConnect() {
+        if (liveSock || navigator.onLine === false) return;
+        clearTimeout(liveTimer);
+        var s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/live");
+        liveSock = s;
+        s.onopen = function () { liveRetry = 0; s.send(JSON.stringify({ token: load("jumpy-token", "") })); };
+        s.onmessage = function (e) { try { app.ports.live.send(JSON.parse(e.data)); } catch (err) {} };
+        s.onclose = function () {
+          if (liveSock === s) liveSock = null;
+          liveTimer = setTimeout(liveConnect, Math.min(30000, 1000 * Math.pow(2, liveRetry++)));
+        };
+      }
+      liveConnect();
+      document.addEventListener("visibilitychange", function () { if (!document.hidden && !liveSock) liveConnect(); });
       addEventListener("offline", function () { app.ports.netStatus.send(false); });
       flush();
 

@@ -70,6 +70,7 @@ fn router(app: App) -> Router {
         .route("/version", get(version))
         .route("/rpc/{method}", post(rpc))
         .route("/ws/{id}", get(ws))
+        .route("/live", get(live))
         .route("/assets/{*file}", get(asset))
         .route("/favicon.ico", get(|h: HeaderMap| async move { serve("icon.svg", &h) }))
         .route("/apple-touch-icon.png", get(|h: HeaderMap| async move { serve("icon-180.png", &h) }))
@@ -121,14 +122,78 @@ async fn rpc(State(app): State<App>, Path(method): Path<String>, headers: Header
 /// One socket per room page. The page's first message is `join` (its
 /// browser id and name); the server sends `room` snapshots, `pos` updates
 /// and `error`s.
-async fn ws(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
+/// Whether a websocket comes from one of our own pages.
+fn same_origin(headers: &HeaderMap) -> bool {
     if let (Some(origin), Some(host)) = (headers.get(header::ORIGIN), headers.get(header::HOST)) {
         let origin = origin.to_str().unwrap_or("");
         let host = host.to_str().unwrap_or("");
-        let same = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")) == Some(host);
-        if !same {
-            return StatusCode::FORBIDDEN.into_response();
+        return origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")) == Some(host);
+    }
+    true
+}
+
+/// Every open page keeps one of these. It counts the tab as online and
+/// pushes the home screen's live view (players, rooms, friends, online
+/// names) whenever something changes. The page may send `{"token": ...}`
+/// to say who's signed in, at the start and whenever that changes.
+async fn live(State(app): State<App>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
+    if !same_origin(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    upgrade.on_upgrade(move |socket| live_loop(app, socket))
+}
+
+async fn live_loop(app: App, socket: WebSocket) {
+    let (mut tx, mut rx) = socket.split();
+    let mut pulse = app.presence.pulse.subscribe();
+    let tab = app.presence.arrive();
+    let mut me: Option<accounts::Account> = None;
+    let mut last = String::new();
+    let every = std::time::Duration::from_secs(20);
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    loop {
+        // Send the view if it changed since the last one.
+        match api::live_view(&app, me.as_ref()) {
+            Ok(v) => {
+                let v = v.to_string();
+                if v != last {
+                    if tx.send(Message::Text(v.clone().into())).await.is_err() {
+                        break;
+                    }
+                    last = v;
+                }
+            }
+            Err(e) => tracing::error!(error = %format!("{e:#}"), "live view failed"),
         }
+        tokio::select! {
+            msg = rx.next() => {
+                let Some(Ok(msg)) = msg else { break };
+                let Message::Text(text) = msg else { continue };
+                let token = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["token"].as_str().map(String::from)).unwrap_or_default();
+                me = accounts::by_token(&app.db.read(), &token).ok().flatten();
+                app.presence.sign_in(tab, me.as_ref().map(|a| a.key.clone()));
+            }
+            changed = pulse.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                // Let a burst of changes settle into one update.
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                pulse.borrow_and_update();
+            }
+            _ = ping.tick() => {
+                if tx.send(Message::Ping(Bytes::new())).await.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+    app.presence.leave(tab);
+}
+
+async fn ws(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
+    if !same_origin(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     let Some(room) = app.hub.room(&id) else { return StatusCode::NOT_FOUND.into_response() };
     upgrade.on_upgrade(move |socket| play(app, room, socket))
@@ -375,8 +440,8 @@ mod tests {
         let other = if code == "123456" { "654321" } else { "123456" };
         let (s, _) = send(&app, rpc_req("findRoom", json!({"code": other}))).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
-        let (s, v) = send(&app, rpc_req("here", json!({"sid": "tab1234567"}))).await;
-        assert_eq!(s, StatusCode::OK);
+        app.presence.arrive();
+        let v = api::live_view(&app, None).unwrap();
         assert_eq!(v["players"], 1);
         assert_eq!(v["rooms"], 0);
         // Guests' runs don't make the board; claimed names do.
@@ -395,7 +460,8 @@ mod tests {
         let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
         assert_eq!(v["top"][0]["name"], "Pip");
         assert_eq!(v["top"][0]["online"], false);
-        send(&app, rpc_req("here", json!({"sid": "pip1234567", "token": token}))).await;
+        let pip_tab = app.presence.arrive();
+        app.presence.sign_in(pip_tab, Some("pip".into()));
         let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
         assert_eq!(v["top"][0]["online"], true);
         let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
@@ -412,15 +478,24 @@ mod tests {
         let (_, v) = send(&app, rpc_req("claim", json!({"name": "Bo", "password": "hopper123"}))).await;
         let bo = v["token"].as_str().unwrap().to_string();
         send(&app, rpc_req("addFriend", json!({"token": token, "name": "bo"}))).await;
-        let (s, _) = send(&app, rpc_req("knock", json!({"token": token, "name": "bo"}))).await;
+        let (s, _) = send(&app, rpc_req("friendRoom", json!({"token": token, "name": "bo"}))).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "not friends yet");
         send(&app, rpc_req("acceptFriend", json!({"token": bo, "name": "Pip"}))).await;
-        send(&app, rpc_req("here", json!({"sid": "bo12345678", "token": bo}))).await;
+        let bo_tab = app.presence.arrive();
+        app.presence.sign_in(bo_tab, Some("bo".into()));
         let (_, v) = send(&app, rpc_req("friends", json!({"token": token}))).await;
         assert_eq!(v["friends"][0]["name"], "Bo");
         assert_eq!(v["friends"][0]["status"], "friend");
         assert_eq!(v["friends"][0]["online"], true);
         assert_eq!(v["friends"][0]["inRoom"], false);
+        let pip = accounts::by_token(&app.db.read(), &token).unwrap();
+        let v = api::live_view(&app, pip.as_ref()).unwrap();
+        assert_eq!(v["online"], json!(["bo", "pip"]));
+        assert_eq!(v["friends"][0]["online"], true);
+        assert_eq!(v["scores"], 2);
+        let (s, v) = send(&app, rpc_req("friendRoom", json!({"token": token, "name": "bo"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(v["error"].as_str().unwrap().contains("not in a room"));
         let (s, _) = send(&app, rpc_req("logout", json!({"token": token}))).await;
         assert_eq!(s, StatusCode::OK);
         let (s, _) = send(&app, rpc_req("me", json!({"token": token}))).await;

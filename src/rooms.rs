@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
 use crate::db::{now_ms, Db};
+use crate::presence::Pulse;
 use crate::scores;
 use crate::util::{clean_name, oops, random_u32};
 
@@ -77,19 +78,6 @@ struct Seat {
     account: Option<String>,
 }
 
-/// Someone asking to be let into the room (a friend pressed Join).
-#[derive(Debug)]
-struct Knock {
-    key: String,
-    name: String,
-    at: i64,
-    /// The host's answer, once there is one.
-    answer: Option<bool>,
-}
-
-/// How long a knock waits for an answer.
-const KNOCK_MS: i64 = 90_000;
-
 /// Hoppers a page may play as; anything else shows as the default.
 pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn"];
 /// How many emoji there are to send (the page has the pictures).
@@ -108,17 +96,9 @@ pub struct State {
     start_at: i64,
     /// Last time someone left and nobody was connected.
     empty_since: Option<i64>,
-    knocks: Vec<Knock>,
     /// Race mode: first to `RACE_GOAL` wins, and hoppers respawn instead of
     /// going out. Otherwise the round runs until everyone is out.
     race: bool,
-}
-
-impl State {
-    /// The seat that answers knocks: the first one that's here.
-    fn host(&self) -> Option<&Seat> {
-        self.seats.iter().filter(|x| x.conns > 0).min_by_key(|x| x.slot)
-    }
 }
 
 pub struct Room {
@@ -136,10 +116,6 @@ pub enum Action {
     Pos { x: f64, y: i64, best: i64 },
     Out { best: i64, how: String },
     Emote { e: u8 },
-    /// The host picks the mode for the next round.
-    Mode { race: bool },
-    /// The host lets someone in, or doesn't.
-    Admit { name: String, ok: bool },
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -150,11 +126,31 @@ pub fn valid_id(id: &str) -> bool {
 pub struct Hub {
     rooms: Arc<Mutex<HashMap<String, Arc<Room>>>>,
     db: Db,
+    /// Wakes the home screens when who's in which room changes.
+    pulse: Pulse,
 }
 
 impl Hub {
-    pub fn new(db: Db) -> Hub {
-        Hub { rooms: Arc::default(), db }
+    pub fn new(db: Db, pulse: Pulse) -> Hub {
+        Hub { rooms: Arc::default(), db, pulse }
+    }
+
+    /// Tell the room's sockets, and the home screens, that it changed.
+    fn changed(&self, room: &Room) {
+        let _ = room.tx.send(Event::Changed);
+        self.pulse.bump();
+    }
+
+    /// Whether a room is a race (first to the goal) rather than classic.
+    pub fn is_race(&self, id: &str) -> bool {
+        self.rooms.lock().unwrap().get(id).is_some_and(|r| r.state.lock().unwrap().race)
+    }
+
+    /// Whether the room has no seat left for a newcomer.
+    pub fn is_full(&self, id: &str) -> bool {
+        let Some(room) = self.rooms.lock().unwrap().get(id).cloned() else { return false };
+        let s = room.state.lock().unwrap();
+        s.seats.len() >= MAX_PLAYERS
     }
 
     /// The open room with this id, opening an empty one if there isn't.
@@ -166,7 +162,7 @@ impl Hub {
         let room = rooms.entry(id.to_string()).or_insert_with(|| {
             Arc::new(Room {
                 id: id.to_string(),
-                state: Mutex::new(State { seats: vec![], phase: Phase::Lobby, round: 0, seed: 0, start_at: 0, empty_since: Some(now_ms()), knocks: vec![], race: false }),
+                state: Mutex::new(State { seats: vec![], phase: Phase::Lobby, round: 0, seed: 0, start_at: 0, empty_since: Some(now_ms()), race: false }),
                 tx: broadcast::channel(256).0,
             })
         });
@@ -175,11 +171,14 @@ impl Hub {
 
     /// Open a new room under a fresh six-digit join code, one that no open
     /// room is using.
-    pub fn open_new(&self) -> String {
+    /// The mode is set here, for good: a race room or a classic one.
+    pub fn open_new(&self, race: bool) -> String {
         loop {
             let code = (100_000 + crate::util::random_u32() % 900_000).to_string();
             if !self.rooms.lock().unwrap().contains_key(&code) {
-                self.room(&code);
+                if let Some(room) = self.room(&code) {
+                    room.state.lock().unwrap().race = race;
+                }
                 return code;
             }
         }
@@ -205,50 +204,17 @@ impl Hub {
         rooms.into_iter().find(|r| r.state.lock().unwrap().seats.iter().any(|s| s.conns > 0 && s.account.as_deref() == Some(key))).map(|r| r.id.clone())
     }
 
-    /// A friend asks to be let in. The host sees it with the room snapshot.
-    pub fn knock(&self, id: &str, key: &str, name: &str) -> anyhow::Result<()> {
-        let room = self.rooms.lock().unwrap().get(id).cloned().ok_or_else(|| oops("That room has closed."))?;
-        let mut s = room.state.lock().unwrap();
-        if s.host().is_none() {
-            return Err(oops("Nobody's in that room any more."));
-        }
-        let now = now_ms();
-        s.knocks.retain(|k| now - k.at < KNOCK_MS && k.key != key);
-        s.knocks.push(Knock { key: key.into(), name: name.into(), at: now, answer: None });
-        drop(s);
-        let _ = room.tx.send(Event::Changed);
-        Ok(())
-    }
-
-    /// The host's answer to a knock: "waiting", "yes" or "no".
-    pub fn knock_status(&self, id: &str, key: &str) -> &'static str {
-        let Some(room) = self.rooms.lock().unwrap().get(id).cloned() else { return "no" };
-        let s = room.state.lock().unwrap();
-        match s.knocks.iter().find(|k| k.key == key) {
-            Some(k) if now_ms() - k.at < KNOCK_MS => match k.answer {
-                Some(true) => "yes",
-                Some(false) => "no",
-                None if s.host().is_some() => "waiting",
-                None => "no",
-            },
-            _ => "no",
-        }
-    }
-
     /// Drop rooms nobody has been in for a while.
     pub fn sweep(&self) {
         let cutoff = now_ms() - IDLE_MS;
         self.rooms.lock().unwrap().retain(|_, r| r.state.lock().unwrap().empty_since.is_none_or(|t| t > cutoff));
+        self.pulse.bump();
     }
 
     /// This viewer's snapshot of the room.
     pub fn view(&self, room: &Room, pid: Option<&str>) -> Value {
         let s = room.state.lock().unwrap();
         let you = pid.and_then(|p| s.seats.iter().find(|x| x.pid == p)).map(|x| x.slot);
-        let hosting = you.is_some() && s.host().map(|h| h.slot) == you;
-        let now = now_ms();
-        let knocks: Vec<&str> =
-            if hosting { s.knocks.iter().filter(|k| k.answer.is_none() && now - k.at < KNOCK_MS).map(|k| k.name.as_str()).collect() } else { vec![] };
         let mut seats: Vec<&Seat> = s.seats.iter().collect();
         seats.sort_by_key(|x| x.slot);
         json!({
@@ -261,7 +227,6 @@ impl Hub {
             "now": now_ms(),
             "you": you,
             "full": you.is_none() && s.seats.len() >= MAX_PLAYERS,
-            "knocks": knocks,
             "mode": if s.race { "race" } else { "normal" },
             "goal": RACE_GOAL,
             "seats": seats.iter().map(|x| json!({
@@ -301,7 +266,7 @@ impl Hub {
                 } else if s.seats.len() >= MAX_PLAYERS {
                     s.empty_since = None;
                     drop(s);
-                    let _ = room.tx.send(Event::Changed);
+                    self.changed(room);
                     return Err(oops("This room is full (four hoppers). You can watch."));
                 } else {
                     let slot = (0..MAX_PLAYERS as u8).find(|i| s.seats.iter().all(|x| x.slot != *i)).unwrap_or(0);
@@ -309,24 +274,8 @@ impl Hub {
                 }
                 s.empty_since = None;
                 drop(s);
-                let _ = room.tx.send(Event::Changed);
+                self.changed(room);
                 return Ok(());
-            }
-            Action::Mode { race } => {
-                let me = s.seats.iter().find(|x| x.pid == pid).map(|x| x.slot);
-                if me.is_none() || s.host().map(|h| h.slot) != me || s.phase == Phase::Playing {
-                    return Ok(());
-                }
-                s.race = race;
-            }
-            Action::Admit { name, ok } => {
-                let me = s.seats.iter().find(|x| x.pid == pid).map(|x| x.slot);
-                if me.is_none() || s.host().map(|h| h.slot) != me {
-                    return Ok(());
-                }
-                for k in s.knocks.iter_mut().filter(|k| k.name == name && k.answer.is_none()) {
-                    k.answer = Some(ok);
-                }
             }
             Action::Start => {
                 if !s.seats.iter().any(|x| x.pid == pid) {
@@ -366,7 +315,7 @@ impl Hub {
                     s.phase = Phase::Over;
                     s.seats.retain(|x| x.conns > 0);
                     drop(s);
-                    let _ = room.tx.send(Event::Changed);
+                    self.changed(room);
                     return Ok(());
                 }
                 let x = if x.is_finite() { x.clamp(-1.0, MAX_X) } else { 5.0 };
@@ -406,7 +355,7 @@ impl Hub {
             }
         }
         drop(s);
-        let _ = room.tx.send(Event::Changed);
+        self.changed(room);
         Ok(())
     }
 
@@ -440,7 +389,7 @@ impl Hub {
             }
         }
         drop(s);
-        let _ = room.tx.send(Event::Changed);
+        self.changed(room);
     }
 }
 
@@ -481,7 +430,7 @@ mod tests {
 
     #[test]
     fn four_seats_then_watchers() {
-        let hub = Hub::new(Db::temp());
+        let hub = Hub::new(Db::temp(), Pulse::default());
         let room = hub.room("abcd").unwrap();
         for p in ["a", "b", "c", "d"] {
             join(&hub, &room, p).unwrap();
@@ -502,7 +451,7 @@ mod tests {
 
     #[test]
     fn a_round_ends_when_everyone_is_out() {
-        let hub = Hub::new(Db::temp());
+        let hub = Hub::new(Db::temp(), Pulse::default());
         let room = hub.room("round1").unwrap();
         join(&hub, &room, "a").unwrap();
         join(&hub, &room, "b").unwrap();
@@ -542,17 +491,14 @@ mod tests {
 
     #[test]
     fn race_to_the_goal() {
-        let hub = Hub::new(Db::temp());
-        let room = hub.room("race1").unwrap();
+        let hub = Hub::new(Db::temp(), Pulse::default());
+        let id = hub.open_new(true);
+        assert!(hub.is_race(&id));
+        let room = hub.room(&id).unwrap();
         join(&hub, &room, "a").unwrap();
         join(&hub, &room, "b").unwrap();
-        hub.act(&room, "b", Action::Mode { race: true }).unwrap();
-        assert_eq!(hub.view(&room, None)["mode"], "normal", "only the host picks");
-        hub.act(&room, "a", Action::Mode { race: true }).unwrap();
         assert_eq!(hub.view(&room, None)["mode"], "race");
         hub.act(&room, "a", Action::Start).unwrap();
-        hub.act(&room, "a", Action::Mode { race: false }).unwrap();
-        assert_eq!(hub.view(&room, None)["mode"], "race", "not mid-round");
         hub.act(&room, "b", Action::Out { best: 30, how: "splash".into() }).unwrap();
         assert_eq!(hub.view(&room, None)["seats"][1]["alive"], true, "racers respawn");
         hub.act(&room, "b", Action::Pos { x: 4.0, y: 60, best: 60 }).unwrap();
@@ -564,8 +510,8 @@ mod tests {
     }
 
     #[test]
-    fn signed_in_names_knocks_and_guests() {
-        let hub = Hub::new(Db::temp());
+    fn signed_in_names_and_guests() {
+        let hub = Hub::new(Db::temp(), Pulse::default());
         let w = crate::accounts::Wallet { coins: 0, owned: &[], skin: "pip" };
         let (_, token) = crate::accounts::claim(&hub.db.write(), "Ann", "hopper123", w).unwrap();
         let room = hub.room("knock1").unwrap();
@@ -577,14 +523,7 @@ mod tests {
         assert_eq!(v["seats"][0]["name"], "Ann");
         assert_eq!(v["seats"][1]["name"], "Gus");
         assert_eq!(hub.where_is("ann").as_deref(), Some("knock1"));
-        hub.knock("knock1", "bo", "Bo").unwrap();
-        assert_eq!(hub.knock_status("knock1", "bo"), "waiting");
-        assert_eq!(hub.view(&room, Some("a"))["knocks"][0], "Bo");
-        assert_eq!(hub.view(&room, Some("g"))["knocks"].as_array().unwrap().len(), 0, "only the host is asked");
-        hub.act(&room, "g", Action::Admit { name: "Bo".into(), ok: true }).unwrap();
-        assert_eq!(hub.knock_status("knock1", "bo"), "waiting", "only the host can answer");
-        hub.act(&room, "a", Action::Admit { name: "Bo".into(), ok: true }).unwrap();
-        assert_eq!(hub.knock_status("knock1", "bo"), "yes");
+        assert!(!hub.is_full("knock1"));
         hub.act(&room, "a", Action::Start).unwrap();
         hub.act(&room, "a", Action::Out { best: 9, how: "splash".into() }).unwrap();
         assert_eq!(scores::top(&hub.db.read(), 5, None).unwrap()[0]["name"], "Ann");

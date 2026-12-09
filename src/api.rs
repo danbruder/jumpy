@@ -16,13 +16,6 @@ struct NameIn {
 }
 
 #[derive(Deserialize)]
-struct HereIn {
-    sid: String,
-    #[serde(default)]
-    token: String,
-}
-
-#[derive(Deserialize)]
 struct TokenIn {
     #[serde(default)]
     token: String,
@@ -67,13 +60,6 @@ struct FriendIn {
     name: String,
 }
 
-#[derive(Deserialize)]
-struct KnockStatusIn {
-    #[serde(default)]
-    token: String,
-    room: String,
-}
-
 /// The signed-in account, or a "sign in" error.
 fn signed_in(app: &App, token: &str) -> Result<accounts::Account> {
     accounts::by_token(&app.db.read(), token)?.ok_or_else(|| oops("Please sign in again."))
@@ -86,6 +72,42 @@ fn with_online(app: &App, mut top: Vec<Value>) -> Vec<Value> {
         row["online"] = json!(app.presence.online(&key));
     }
     top
+}
+
+/// A player's friends and requests, with who's online and in a room.
+fn friends_json(app: &App, me: &str) -> Result<Vec<Value>> {
+    let list = accounts::friends(&app.db.read(), me)?;
+    Ok(list
+        .iter()
+        .map(|f| {
+            let friend = f.status == "friend";
+            let room = if friend { app.hub.where_is(&f.key) } else { None };
+            json!({
+                "name": f.name,
+                "status": f.status,
+                "online": friend && app.presence.online(&f.key),
+                "inRoom": room.is_some(),
+                "roomFull": room.as_ref().is_some_and(|r| app.hub.is_full(r)),
+                "roomMode": room.as_ref().map(|r| if app.hub.is_race(r) { "race" } else { "classic" }),
+            })
+        })
+        .collect())
+}
+
+/// What a home screen shows live: how many are playing, which claimed
+/// names are online, your friends, and the scores' version.
+pub fn live_view(app: &App, me: Option<&accounts::Account>) -> Result<Value> {
+    let mut online: Vec<String> = app.presence.online_keys().into_iter().collect();
+    online.sort();
+    Ok(json!({
+        "type": "live",
+        "players": app.presence.count(),
+        "rooms": app.hub.live(),
+        "online": online,
+        "friends": match me { Some(a) => friends_json(app, &a.key)?, None => vec![] },
+        "signedIn": me.is_some(),
+        "scores": app.scores.load(std::sync::atomic::Ordering::Relaxed),
+    }))
 }
 
 fn wallet(w: &WalletIn) -> accounts::Wallet<'_> {
@@ -130,12 +152,10 @@ fn parse<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T> {
 
 pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
     match method {
-        "createRoom" => Ok(json!({"id": app.hub.open_new()})),
-        // A page checking in: how many hoppers and rooms are live.
-        "here" => {
-            let b: HereIn = parse(body)?;
-            let account = accounts::by_token(&app.db.read(), &b.token)?.map(|a| a.key);
-            Ok(json!({"players": app.presence.here(&b.sid, account), "rooms": app.hub.live()}))
+        // A new room, classic or race. The mode is fixed for the room.
+        "createRoom" => {
+            let race = body["mode"].as_str() == Some("race");
+            Ok(json!({"id": app.hub.open_new(race)}))
         }
 
         // ---- Claimed names.
@@ -169,21 +189,13 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
         "friends" => {
             let b: TokenIn = parse(body)?;
             let me = signed_in(app, &b.token)?;
-            let list = accounts::friends(&app.db.read(), &me.key)?;
-            Ok(json!({"friends": list.iter().map(|f| {
-                let friend = f.status == "friend";
-                json!({
-                    "name": f.name,
-                    "status": f.status,
-                    "online": friend && app.presence.online(&f.key),
-                    "inRoom": friend && app.hub.where_is(&f.key).is_some(),
-                })
-            }).collect::<Vec<_>>()}))
+            Ok(json!({"friends": friends_json(app, &me.key)?}))
         }
         "addFriend" => {
             let b: FriendIn = parse(body)?;
             let me = signed_in(app, &b.token)?;
             let name = accounts::befriend(&app.db.write(), &me.key, &b.name)?;
+            app.presence.pulse.bump();
             Ok(json!({"name": name}))
         }
         // Names to add as you type one.
@@ -196,16 +208,18 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
             let b: FriendIn = parse(body)?;
             let me = signed_in(app, &b.token)?;
             accounts::accept(&app.db.write(), &me.key, &b.name)?;
+            app.presence.pulse.bump();
             Ok(json!({}))
         }
         "removeFriend" => {
             let b: FriendIn = parse(body)?;
             let me = signed_in(app, &b.token)?;
             accounts::unfriend(&app.db.write(), &me.key, &b.name)?;
+            app.presence.pulse.bump();
             Ok(json!({}))
         }
-        // Ask a friend's room to let you in. The host says yes or no.
-        "knock" => {
+        // The room a friend is playing in, to go straight in if there's space.
+        "friendRoom" => {
             let b: FriendIn = parse(body)?;
             let me = signed_in(app, &b.token)?;
             let them = accounts::key_of(&b.name);
@@ -213,13 +227,10 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
                 return Err(oops("You can only join friends."));
             }
             let room = app.hub.where_is(&them).ok_or_else(|| oops("They're not in a room right now."))?;
-            app.hub.knock(&room, &me.key, &me.name)?;
+            if app.hub.is_full(&room) {
+                return Err(oops("Their room is full (four hoppers). Try again when someone leaves."));
+            }
             Ok(json!({"room": room}))
-        }
-        "knockStatus" => {
-            let b: KnockStatusIn = parse(body)?;
-            let me = signed_in(app, &b.token)?;
-            Ok(json!({"status": app.hub.knock_status(&b.room, &me.key)}))
         }
         // A typed join code: the room's id, if it's open.
         "findRoom" => {
@@ -252,6 +263,8 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
                 return Err(oops("Claim your name to get on the leaderboard."));
             };
             scores::record(&app.db.write(), &acc.name, b.score, &mode, None, Some(&acc.key))?;
+            app.scores.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            app.presence.pulse.bump();
             Ok(json!({"top": with_online(app, scores::top(&app.db.read(), 10, None)?)}))
         }
         _ => Err(oops(format!("No such method: {method}"))),

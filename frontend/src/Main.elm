@@ -91,9 +91,10 @@ port sound : String -> Cmd msg
 port saveAccount : { token : String, name : String } -> Cmd msg
 
 
-{-| How many hoppers and rooms are live right now (nothing when offline).
+{-| The live view, pushed over the page's live socket whenever it changes:
+how many are playing, who's online, your friends, the scores' version.
 -}
-port liveCount : (D.Value -> msg) -> Sub msg
+port live : (D.Value -> msg) -> Sub msg
 
 
 port copyText : String -> Cmd msg
@@ -198,7 +199,6 @@ type alias Room =
     , you : Maybe Int
     , full : Bool
     , seats : List Seat
-    , knocks : List String
     , mode : String
     }
 
@@ -218,6 +218,7 @@ type Panel
     | LoginP
     | RememberP
     | FriendsP
+    | ModeP
 
 
 type alias Form =
@@ -230,13 +231,7 @@ emptyForm =
 
 
 type alias Friend =
-    { name : String, status : String, online : Bool, inRoom : Bool }
-
-
-{-| Asking a friend's room to let you in.
--}
-type alias Knock =
-    { friend : String, room : String, at : Float }
+    { name : String, status : String, online : Bool, inRoom : Bool, roomFull : Bool, roomMode : String }
 
 
 type alias Account =
@@ -289,7 +284,8 @@ type alias Model =
     , friends : List Friend
     , friendDraft : String
     , suggest : List String
-    , knock : Maybe Knock
+    , onlineNames : List String
+    , scoresVersion : Maybe Int
     }
 
 
@@ -397,7 +393,8 @@ init flags url key =
             , friends = []
             , friendDraft = ""
             , suggest = []
-            , knock = Nothing
+            , onlineNames = []
+            , scoresVersion = Nothing
             }
 
         ( routed, cmd ) =
@@ -589,7 +586,7 @@ type Msg
     | Draft String
     | SaveName
     | NameChecked String (Result Http.Error ( String, Bool ))
-    | CreateRoom
+    | CreateRoom String
     | TypeCode String
     | JoinCode
     | RoomFound (Result Http.Error String)
@@ -599,9 +596,8 @@ type Msg
     | WsMessage D.Value
     | WsStatus Bool
     | NetStatus Bool
-    | LiveCount D.Value
+    | Live D.Value
     | StartRound
-    | SetMode Bool
     | Again
     | Copy
     | OpenShop
@@ -620,15 +616,9 @@ type Msg
     | FriendAction String String
     | GotFriends (Result String (List Friend))
     | FriendDone (Result String ())
-    | FriendsTick Time.Posix
     | JoinFriend String
-    | Knocked String (Result String String)
-    | KnockTick Time.Posix
-    | KnockStatus (Result String String)
-    | CancelKnock
-    | BoardTick Time.Posix
+    | GotFriendRoom (Result String String)
     | GuestChecked (Result String Bool)
-    | Admit String Bool
     | CloseShop
     | Wear String
     | Buy String Int
@@ -718,11 +708,11 @@ update msg model =
                 Err _ ->
                     setName typed model
 
-        CreateRoom ->
-            ( model
+        CreateRoom mode ->
+            ( { model | panel = Nothing }
             , Http.post
                 { url = "/rpc/createRoom"
-                , body = Http.jsonBody (JE.object [])
+                , body = Http.jsonBody (JE.object [ ( "mode", JE.string mode ) ])
                 , expect = Http.expectJson RoomCreated (D.field "id" D.string)
                 }
             )
@@ -779,8 +769,33 @@ update msg model =
             else
                 ( { model | connected = False, joined = False }, Cmd.none )
 
-        LiveCount v ->
-            ( { model | live = D.decodeValue (D.map2 Tuple.pair (D.field "players" D.int) (D.field "rooms" D.int)) v |> Result.toMaybe }, Cmd.none )
+        Live v ->
+            case D.decodeValue liveDecoder v of
+                Ok l ->
+                    let
+                        newScores =
+                            model.scoresVersion /= Nothing && model.scoresVersion /= Just l.scores
+                    in
+                    ( { model
+                        | live = Just ( l.players, l.rooms )
+                        , onlineNames = l.online
+                        , friends =
+                            if l.signedIn then
+                                l.friends
+
+                            else
+                                model.friends
+                        , scoresVersion = Just l.scores
+                      }
+                    , if newScores then
+                        Cmd.batch [ fetchScores, fetchDaily model.today ]
+
+                      else
+                        Cmd.none
+                    )
+
+                Err _ ->
+                    ( model, Cmd.none )
 
         NetStatus on ->
             ( { model | online = on }
@@ -849,9 +864,6 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
-
-        SetMode isRace ->
-            ( model, wsSend (JE.object [ ( "type", JE.string "mode" ), ( "race", JE.bool isRace ) ]) )
 
         StartRound ->
             ( model, wsSend (JE.object [ ( "type", JE.string "start" ) ]) )
@@ -994,7 +1006,7 @@ update msg model =
                 ( model, Cmd.none )
 
         LogOut ->
-            ( { model | token = "", account = Nothing, friends = [], panel = Nothing, knock = Nothing }
+            ( { model | token = "", account = Nothing, friends = [], panel = Nothing }
             , Cmd.batch
                 [ saveAccount { token = "", name = "" }
                 , rpc "logout" [ ( "token", JE.string model.token ) ] (\_ -> NoOp) (D.succeed ())
@@ -1049,43 +1061,14 @@ update msg model =
         GotFriends (Err _) ->
             ( model, Cmd.none )
 
-        FriendsTick _ ->
-            ( model, fetchFriends model )
-
         JoinFriend who ->
-            ( { model | notice = Nothing }, rpc "knock" [ ( "token", JE.string model.token ), ( "name", JE.string who ) ] (Knocked who) (D.field "room" D.string) )
+            ( { model | notice = Nothing, form = emptyForm }, rpc "friendRoom" [ ( "token", JE.string model.token ), ( "name", JE.string who ) ] GotFriendRoom (D.field "room" D.string) )
 
-        Knocked who (Ok room) ->
-            ( { model | knock = Just { friend = who, room = room, at = model.now }, panel = Nothing }, Cmd.none )
+        GotFriendRoom (Ok room) ->
+            ( { model | panel = Nothing }, Nav.pushUrl model.key ("/r/" ++ room) )
 
-        Knocked _ (Err e) ->
-            ( { model | form = { emptyForm | error = Just e } }, Cmd.none )
-
-        KnockTick _ ->
-            case model.knock of
-                Just k ->
-                    if model.now - k.at > 95000 then
-                        ( { model | knock = Nothing, notice = Just (k.friend ++ "'s room didn't answer. Try again in a bit.") }, Cmd.none )
-
-                    else
-                        ( model, rpc "knockStatus" [ ( "token", JE.string model.token ), ( "room", JE.string k.room ) ] KnockStatus (D.field "status" D.string) )
-
-                Nothing ->
-                    ( model, Cmd.none )
-
-        KnockStatus (Ok status) ->
-            case ( model.knock, status ) of
-                ( Just k, "yes" ) ->
-                    ( { model | knock = Nothing }, Nav.pushUrl model.key ("/r/" ++ k.room) )
-
-                ( Just k, "no" ) ->
-                    ( { model | knock = Nothing, notice = Just ("Not this time: " ++ k.friend ++ "'s room said no.") }, Cmd.none )
-
-                _ ->
-                    ( model, Cmd.none )
-
-        KnockStatus (Err _) ->
-            ( model, Cmd.none )
+        GotFriendRoom (Err e) ->
+            ( { model | notice = Just e, form = { emptyForm | error = Just e } }, Cmd.none )
 
         GuestChecked (Ok True) ->
             if model.account == Nothing && model.name /= "" then
@@ -1096,15 +1079,6 @@ update msg model =
 
         GuestChecked _ ->
             ( model, Cmd.none )
-
-        BoardTick _ ->
-            ( model, Cmd.batch [ fetchScores, fetchDaily model.today, fetchFriends model ] )
-
-        CancelKnock ->
-            ( { model | knock = Nothing }, Cmd.none )
-
-        Admit who ok ->
-            ( model, wsSend (JE.object [ ( "type", JE.string "admit" ), ( "name", JE.string who ), ( "ok", JE.bool ok ) ]) )
 
         OpenShop ->
             ( { model | shop = True }, Cmd.none )
@@ -1650,7 +1624,13 @@ fetchFriends model =
 
 friendDecoder : D.Decoder Friend
 friendDecoder =
-    D.map4 Friend (D.field "name" D.string) (D.field "status" D.string) (D.field "online" D.bool) (D.field "inRoom" D.bool)
+    D.map6 Friend
+        (D.field "name" D.string)
+        (D.field "status" D.string)
+        (D.field "online" D.bool)
+        (D.field "inRoom" D.bool)
+        (D.oneOf [ D.field "roomFull" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "roomMode" D.string, D.succeed "" ])
 
 
 accountDecoder : D.Decoder Account
@@ -2079,16 +2059,6 @@ view model =
 
           else
             text ""
-        , case model.knock of
-            Just k ->
-                div [ class "knocking" ]
-                    [ span [ class "live-dot" ] []
-                    , text ("Asking " ++ k.friend ++ "'s room to let you in…")
-                    , button [ class "btn small", E.onClick CancelKnock ] [ text "Cancel" ]
-                    ]
-
-            Nothing ->
-                text ""
         , case model.panel of
             Just panel ->
                 panelView panel model
@@ -2183,7 +2153,7 @@ panelView panel model =
     case panel of
         ClaimP ->
             sheet "Claim your name"
-                [ p [ class "muted" ] [ text "Pick a password and the name is yours: nobody else can play as it. Your coins and hoppers come with you, and you'll show up on the leaderboards. There's no email, so a forgotten password can't be reset." ]
+                [ p [ class "muted" ] [ text "Pick a password and the name is yours: nobody else can play as it. Your Jumpbux and hoppers come with you, and you'll show up on the leaderboards. There's no email, so a forgotten password can't be reset." ]
                 , authForm
                     [ nameField
                     , passField "Password (6 or more characters)" True
@@ -2215,6 +2185,22 @@ panelView panel model =
                     , p [] [ text "Remember your password. There's no email and no way to recover it, so if you forget it, nobody (not even us) can get you back in." ]
                     ]
                 , div [ class "actions" ] [ button [ class "btn primary big", E.onClick ClosePanel ] [ text "Got it" ] ]
+                ]
+
+        ModeP ->
+            sheet "Play with friends"
+                [ p [ class "muted" ] [ text "Pick the game for this room. It stays that way, so friends know what they're joining." ]
+                , div [ class "mode-choices" ]
+                    (List.map
+                        (\( mode, icon, ( title, blurb ) ) ->
+                            button [ class "mode-choice", E.onClick (CreateRoom mode) ]
+                                [ span [ class "mode-icon", A.attribute "aria-hidden" "true" ] [ text icon ]
+                                , span [ class "mode-text" ] [ b [] [ text title ], span [] [ text blurb ] ]
+                                , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
+                                ]
+                        )
+                        [ ( "classic", "🏆", modeInfo False ), ( "race", "🏁", modeInfo True ) ]
+                    )
                 ]
 
         FriendsP ->
@@ -2269,7 +2255,7 @@ panelView panel model =
                                             "asked"
 
                                          else if f.inRoom then
-                                            "in a party room"
+                                            roomStatus f
 
                                          else if f.online then
                                             "online"
@@ -2331,7 +2317,7 @@ panelView panel model =
                                 (\f ->
                                     row f
                                         [ if f.inRoom then
-                                            button [ class "btn small primary", E.onClick (JoinFriend f.name), A.disabled (model.knock /= Nothing) ] [ text "Join" ]
+                                            joinButton f
 
                                           else
                                             text ""
@@ -2345,6 +2331,67 @@ panelView panel model =
                     , button [ class "link", E.onClick LogOut ] [ text "Log out" ]
                     ]
                 ]
+
+
+type alias LiveView =
+    { players : Int, rooms : Int, online : List String, friends : List Friend, signedIn : Bool, scores : Int }
+
+
+liveDecoder : D.Decoder LiveView
+liveDecoder =
+    D.map6 LiveView
+        (D.field "players" D.int)
+        (D.field "rooms" D.int)
+        (D.field "online" (D.list D.string))
+        (D.field "friends" (D.list friendDecoder))
+        (D.field "signedIn" D.bool)
+        (D.field "scores" D.int)
+
+
+{-| Whether a claimed name has the game open (the live view lists their
+keys: the name in lower case, single-spaced).
+-}
+isOnline : Model -> String -> Bool
+isOnline model name =
+    List.member (String.toLower (String.join " " (String.words name))) model.onlineNames
+
+
+roomStatus : Friend -> String
+roomStatus f =
+    (if f.roomMode == "race" then
+        "in a race room"
+
+     else
+        "in a classic room"
+    )
+        ++ (if f.roomFull then
+                " (full)"
+
+            else
+                ""
+           )
+
+
+{-| Straight into a friend's room, while it has space.
+-}
+joinButton : Friend -> Html Msg
+joinButton f =
+    if f.roomFull then
+        span [ class "suggest-note" ] [ text "Full" ]
+
+    else
+        button [ class "btn small primary", E.onClick (JoinFriend f.name) ] [ text "Join" ]
+
+
+{-| A room mode's name and what it means.
+-}
+modeInfo : Bool -> ( String, String )
+modeInfo race =
+    if race then
+        ( "Race to " ++ String.fromInt raceGoal, "Respawn when you're hit. First to row " ++ String.fromInt raceGoal ++ " wins." )
+
+    else
+        ( "Classic", "Everyone hops at once. Last one standing wins." )
 
 
 {-| Friends on the home screen: who's around, with a door into their room.
@@ -2431,7 +2478,7 @@ friendsCard model =
                                         , span [ class "friend-status" ]
                                             [ text
                                                 (if f.inRoom then
-                                                    "in a party room"
+                                                    roomStatus f
 
                                                  else if f.online then
                                                     "online"
@@ -2442,7 +2489,7 @@ friendsCard model =
                                             ]
                                         ]
                                     , if f.inRoom then
-                                        button [ class "btn small primary", E.onClick (JoinFriend f.name), A.disabled (model.knock /= Nothing) ] [ text "Join" ]
+                                        joinButton f
 
                                       else
                                         text ""
@@ -2805,7 +2852,7 @@ home model =
         [ div [ class "top-bar" ]
             [ muteButton model
             , div [ class "top-right" ]
-                [ button [ class "chip-btn", E.onClick OpenShop ] [ coinChip model.coins, span [ class "chip-label" ] [ text "Hoppers" ] ]
+                [ button [ class "chip-btn", E.onClick OpenShop ] [ coinChip model.coins, span [ class "chip-label" ] [ text "Jumpbux" ] ]
                 ]
             ]
         , div [ class "home-main" ]
@@ -2816,7 +2863,7 @@ home model =
                 , accountArea model
                 , div [ class "actions" ]
                     [ button [ class "btn primary big", E.onClick (Go "/play") ] [ text "Play solo" ]
-                    , button [ class "btn big", E.onClick CreateRoom, A.disabled (not model.online) ] [ text "Play with friends" ]
+                    , button [ class "btn big", E.onClick (OpenPanel ModeP), A.disabled (not model.online) ] [ text "Play with friends" ]
                     ]
                 , liveLine model
                 , if model.online then
@@ -2887,7 +2934,7 @@ home model =
                     ]
                 ]
             ]
-        , p [ class "controls" ] [ text "Arrow keys or WASD to hop. On a phone: tap to hop forward, swipe to turn. Grab coins for new hoppers!" ]
+        , p [ class "controls" ] [ text "Arrow keys or WASD to hop. On a phone: tap to hop forward, swipe to turn. Grab Jumpbux for new hoppers!" ]
         , if model.shop then
             shop model
 
@@ -2909,7 +2956,7 @@ scoreList model scores =
                         li []
                             [ span [ class "board-name" ]
                                 [ text sc.name
-                                , if sc.online then
+                                , if (if model.live == Nothing then sc.online else isOnline model sc.name) then
                                     span [ class "online-now", A.title "Online now" ] [ i [ class "live-dot" ] [], text "online" ]
 
                                   else
@@ -2961,7 +3008,7 @@ shop model =
                 [ h2 [] [ text "Hoppers" ]
                 , coinChip model.coins
                 ]
-            , p [ class "muted" ] [ text "Grab coins on the road to unlock more." ]
+            , p [ class "muted" ] [ text "Grab Jumpbux on the road to unlock more." ]
             , div [ class "skins" ]
                 (List.map
                     (\( id, label, price ) ->
@@ -3181,39 +3228,22 @@ partyHud id model =
         race =
             Maybe.map .mode model.room == Just "race"
 
-        hosting =
-            case model.room of
-                Just r ->
-                    r.you /= Nothing && r.you == (r.seats |> List.filter .online |> List.map .slot |> List.minimum)
-
-                Nothing ->
-                    False
-
         modePicker =
-            div [ class "modes" ]
-                [ p [ class "modes-label" ]
+            let
+                ( title, blurb ) =
+                    modeInfo race
+            in
+            div [ class "mode-badge" ]
+                [ span [ class "mode-icon", A.attribute "aria-hidden" "true" ]
                     [ text
-                        (if hosting then
-                            "Pick a mode"
+                        (if race then
+                            "🏁"
 
                          else
-                            "Mode (the host picks)"
+                            "🏆"
                         )
                     ]
-                , div [ class "mode-buttons" ]
-                    (List.map
-                        (\( isRace, title, blurb ) ->
-                            button
-                                [ classList [ ( "mode", True ), ( "on", race == isRace ) ]
-                                , E.onClick (SetMode isRace)
-                                , A.disabled (not hosting)
-                                ]
-                                [ b [] [ text title ], span [] [ text blurb ] ]
-                        )
-                        [ ( False, "Classic", "Last hopper standing gets farthest" )
-                        , ( True, "Race to " ++ String.fromInt raceGoal, "Respawn when you're hit. First to row " ++ String.fromInt raceGoal ++ " wins" )
-                        ]
-                    )
+                , span [ class "mode-text" ] [ b [] [ text title ], span [] [ text blurb ] ]
                 ]
 
         joinCode =
@@ -3272,23 +3302,6 @@ partyHud id model =
             Nothing ->
                 text ""
         , roster
-        , case model.room of
-            Just r ->
-                case r.knocks of
-                    who :: _ ->
-                        div [ class "knock-ask" ]
-                            [ p [] [ b [] [ text who ], text " wants to join. Let them in?" ]
-                            , div [ class "knock-buttons" ]
-                                [ button [ class "btn small primary", E.onClick (Admit who True) ] [ text "Let in" ]
-                                , button [ class "btn small", E.onClick (Admit who False) ] [ text "Not now" ]
-                                ]
-                            ]
-
-                    [] ->
-                        text ""
-
-            Nothing ->
-                text ""
         , if not model.connected then
             div [ class "tip" ] [ text "Connecting…" ]
 
@@ -3554,7 +3567,7 @@ roomDecoder =
         (D.field "now" D.float)
         (D.field "you" (D.nullable D.int))
         (D.field "full" D.bool)
-        |> D.andThen (\f -> D.map3 f (D.field "seats" (D.list seatDecoder)) (D.oneOf [ D.field "knocks" (D.list D.string), D.succeed [] ]) (D.oneOf [ D.field "mode" D.string, D.succeed "normal" ]))
+        |> D.andThen (\f -> D.map3 (\seats () mode -> f seats mode) (D.field "seats" (D.list seatDecoder)) (D.succeed ()) (D.oneOf [ D.field "mode" D.string, D.succeed "normal" ]))
 
 
 posDecoder : D.Decoder ( Int, ( Float, Int ), Int )
@@ -3573,22 +3586,7 @@ posDecoder =
 subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
-        [ if model.panel == Just FriendsP then
-            Time.every 8000 FriendsTick
-
-          else
-            Sub.none
-        , if model.page == Home && model.online then
-            Time.every 30000 BoardTick
-
-          else
-            Sub.none
-        , if model.knock /= Nothing then
-            Time.every 2000 KnockTick
-
-          else
-            Sub.none
-        , Browser.Events.onAnimationFrame Frame
+        [ Browser.Events.onAnimationFrame Frame
         , Browser.Events.onKeyDown (D.map Key (D.field "key" D.string))
         , Browser.Events.onResize Resized
         , swipe Swipe
@@ -3596,7 +3594,7 @@ subscriptions model =
         , wsStatus WsStatus
         , netStatus NetStatus
         , topScores PushedScores
-        , liveCount LiveCount
+        , live Live
         , installReady InstallReady
         ]
 
