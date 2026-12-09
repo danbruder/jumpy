@@ -654,16 +654,7 @@ update msg model =
                         update Again model
 
                     else
-                        case ( model.page, String.toInt k ) of
-                            ( Party _, Just n ) ->
-                                if n >= 1 && n <= List.length emojis then
-                                    update (SendEmote (n - 1)) model
-
-                                else
-                                    ( model, Cmd.none )
-
-                            _ ->
-                                ( model, Cmd.none )
+                        ( model, Cmd.none )
 
         Swipe s ->
             case direction s of
@@ -3104,11 +3095,6 @@ partyHud id model =
     div [ class "hud" ]
         [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Leave room" ] [ text "←" ]
         , muteButton model
-        , if youIn && phase /= "lobby" && model.name /= "" then
-            div [ class "emotes" ] (List.indexedMap (\n e -> button [ class "emote-btn", E.onClick (SendEmote n), A.title ("Press " ++ String.fromInt (n + 1)) ] [ text e ]) emojis)
-
-          else
-            text ""
         , case model.toast of
             Just ( m, _ ) ->
                 div [ class "toast" ] [ text m ]
