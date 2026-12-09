@@ -622,3 +622,16 @@ input {
 .watch-pill b { font-family: var(--display); font-size: 22px; }
 .watch-card { text-align: center; max-width: 360px; }
 .watch-card h2 { margin: 0 0 6px; }
+
+/* ------------------------------------------------------- explore toggle */
+.explore-toggle {
+  pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 10px 7px 12px; border-radius: 999px; border: 0; font: inherit; font-weight: 800; font-size: 14px;
+  background: rgba(255, 253, 247, 0.94); color: var(--ink); box-shadow: 0 3px 0 rgba(43, 36, 51, 0.12);
+}
+.explore-icon { font-size: 16px; }
+.explore-toggle .switch { position: relative; width: 34px; height: 20px; border-radius: 999px; background: #d9d3c7; transition: background 0.15s; }
+.explore-toggle .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: transform 0.15s; }
+.explore-toggle.on .switch { background: #3ccf8e; }
+.explore-toggle.on .switch::after { transform: translateX(14px); }
+.explore-note { font-size: 12px; background: #e6fbf1; color: #1f7a52; }

@@ -178,6 +178,7 @@ type alias Run =
     , got : Int
     , cheered : Bool
     , race : Bool
+    , explore : Bool
     }
 
 
@@ -291,6 +292,7 @@ type alias Model =
     , suggest : List String
     , onlineNames : List String
     , scoresVersion : Maybe Int
+    , explore : Bool
     }
 
 
@@ -400,6 +402,7 @@ init flags url key =
             , suggest = []
             , onlineNames = []
             , scoresVersion = Nothing
+            , explore = False
             }
 
         ( routed, cmd ) =
@@ -514,6 +517,7 @@ startSolo model =
                 , got = 0
                 , cheered = False
                 , race = False
+                , explore = model.explore && model.page == Solo
                 }
     }
 
@@ -584,6 +588,7 @@ startParty room model =
                 , got = 0
                 , cheered = False
                 , race = room.mode == "race"
+                , explore = False
                 }
         , emotes = []
         , toast = Nothing
@@ -647,6 +652,7 @@ type Msg
     | Wear String
     | Buy String Int
     | ToggleMute
+    | ToggleExplore
     | ShowBoard String
     | GotDaily (Result Http.Error (List Score))
     | SendEmote Int
@@ -891,6 +897,22 @@ update msg model =
 
         StartRound ->
             ( model, wsSend (JE.object [ ( "type", JE.string "start" ) ]) )
+
+        ToggleExplore ->
+            let
+                m =
+                    { model | explore = not model.explore }
+            in
+            ( startSolo m
+            , Cmd.batch
+                [ sound "start"
+                , if model.account /= Nothing then
+                    soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
+
+                  else
+                    Cmd.none
+                ]
+            )
 
         Again ->
             case model.page of
@@ -1359,7 +1381,7 @@ hop : Int -> Model -> ( Model, Cmd Msg )
 hop d model =
     case model.run of
         Just run ->
-            if soloPage model.page && run.me.dead /= Nothing then
+            if soloPage model.page && run.me.dead /= Nothing && not run.explore then
                 -- A swipe or arrow after the dust settles starts again.
                 if clock model run - (Maybe.map Tuple.second run.me.dead |> Maybe.withDefault 0) > 0.7 then
                     update Again model
@@ -1523,7 +1545,7 @@ frame now model0 =
                         , busyNow = run2.me.dead == Nothing
                         , coins = model.coins + gained
                         , best =
-                            if justDied && model.page == Solo then
+                            if justDied && model.page == Solo && not run2.explore then
                                 max model.best run2.me.best
 
                             else
@@ -1737,7 +1759,7 @@ step model t run =
         respawned =
             case run.me.dead of
                 Just ( _, at ) ->
-                    run.race && not run.watching && t - at > 1 && t > 0
+                    (run.race || run.explore) && not run.watching && t - at > 1 && t > 0
 
                 Nothing ->
                     False
@@ -1802,7 +1824,7 @@ step model t run =
             0.45 + 0.55 * World.difficulty me2.best
 
         fogOn =
-            (run.moved || run.slot /= Nothing) && t > 0 && not run.race
+            (run.moved || run.slot /= Nothing) && t > 0 && not run.race && not run.explore
 
         fog =
             if fogOn then
@@ -1905,7 +1927,7 @@ step model t run =
                 model.best
 
         isNewBest =
-            died && soloPage model.page && me3.best > prevBest
+            died && soloPage model.page && me3.best > prevBest && not run.explore
 
         -- Grab a coin by landing on it.
         coinHere =
@@ -1949,35 +1971,40 @@ step model t run =
                                     wsSend (JE.object [ ( "type", JE.string "out" ), ( "best", JE.int me3.best ), ( "how", JE.string (Maybe.withDefault "" how) ) ])
 
                             _ ->
-                                Cmd.batch
-                                    [ if model.account /= Nothing then
-                                        soloSend (JE.object [ ( "type", JE.string "soloOut" ), ( "how", JE.string (Maybe.withDefault "" how) ), ( "best", JE.int me3.best ) ])
+                                if run.explore then
+                                    -- Exploring: you're back in a second, and it doesn't count.
+                                    Cmd.none
 
-                                      else
-                                        Cmd.none
-                                    , if me3.best > 0 && model.account /= Nothing then
-                                        submitScore
-                                            { name = nameOr model
-                                            , score = me3.best
-                                            , daily =
-                                                if model.page == Daily then
-                                                    model.today
+                                else
+                                    Cmd.batch
+                                        [ if model.account /= Nothing then
+                                            soloSend (JE.object [ ( "type", JE.string "soloOut" ), ( "how", JE.string (Maybe.withDefault "" how) ), ( "best", JE.int me3.best ) ])
 
-                                                else
-                                                    ""
-                                            }
+                                          else
+                                            Cmd.none
+                                        , if me3.best > 0 && model.account /= Nothing then
+                                            submitScore
+                                                { name = nameOr model
+                                                , score = me3.best
+                                                , daily =
+                                                    if model.page == Daily then
+                                                        model.today
 
-                                      else
-                                        Cmd.none
-                                    , if isNewBest && model.page == Daily then
-                                        saveDaily { date = model.today, best = me3.best }
+                                                    else
+                                                        ""
+                                                }
 
-                                      else if isNewBest then
-                                        saveBest me3.best
+                                          else
+                                            Cmd.none
+                                        , if isNewBest && model.page == Daily then
+                                            saveDaily { date = model.today, best = me3.best }
 
-                                      else
-                                        Cmd.none
-                                    ]
+                                          else if isNewBest then
+                                            saveBest me3.best
+
+                                          else
+                                            Cmd.none
+                                        ]
                         ]
 
                   else
@@ -3146,7 +3173,26 @@ soloHud model =
                 , muteButton model
                 , score run
                 , div [ class "chips" ]
-                    [ div [ class "best-chip" ]
+                    [ if model.page == Solo then
+                        button
+                            [ classList [ ( "explore-toggle", True ), ( "on", run.explore ) ]
+                            , E.onClick ToggleExplore
+                            , A.attribute "aria-pressed" (if run.explore then "true" else "false")
+                            , A.title "Explore: respawn where you were hit and keep going. Doesn't count for the leaderboard."
+                            ]
+                            [ span [ class "explore-icon", A.attribute "aria-hidden" "true" ] [ text "🧭" ]
+                            , text "Explore"
+                            , i [ class "switch" ] []
+                            ]
+
+                      else
+                        text ""
+                    , if run.explore then
+                        div [ class "best-chip explore-note" ] [ text "Just exploring: not on the leaderboard" ]
+
+                      else
+                        text ""
+                    , div [ class "best-chip" ]
                         [ text
                             ((if model.page == Daily then
                                 "Today "
