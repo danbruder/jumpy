@@ -79,6 +79,15 @@ fn signed_in(app: &App, token: &str) -> Result<accounts::Account> {
     accounts::by_token(&app.db.read(), token)?.ok_or_else(|| oops("Please sign in again."))
 }
 
+/// Mark the leaderboard names that have the game open right now.
+fn with_online(app: &App, mut top: Vec<Value>) -> Vec<Value> {
+    for row in top.iter_mut() {
+        let key = accounts::key_of(row["name"].as_str().unwrap_or(""));
+        row["online"] = json!(app.presence.online(&key));
+    }
+    top
+}
+
 fn wallet(w: &WalletIn) -> accounts::Wallet<'_> {
     accounts::Wallet { coins: w.coins, owned: &w.owned, skin: &w.skin }
 }
@@ -223,7 +232,7 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
         "scores" => {
             let b: ScoresIn = parse(body).unwrap_or_default();
             let mode = b.daily.as_deref().map(daily_mode).transpose()?;
-            Ok(json!({"top": scores::top(&app.db.read(), 10, mode.as_deref())?}))
+            Ok(json!({"top": with_online(app, scores::top(&app.db.read(), 10, mode.as_deref())?)}))
         }
         // A solo run (played on the page, maybe offline, sent when online).
         "submitScore" => {
@@ -237,7 +246,7 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
                 return Err(oops("Claim your name to get on the leaderboard."));
             };
             scores::record(&app.db.write(), &acc.name, b.score, &mode, None, Some(&acc.key))?;
-            Ok(json!({"top": scores::top(&app.db.read(), 10, None)?}))
+            Ok(json!({"top": with_online(app, scores::top(&app.db.read(), 10, None)?)}))
         }
         _ => Err(oops(format!("No such method: {method}"))),
     }

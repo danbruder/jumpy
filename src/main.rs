@@ -394,6 +394,10 @@ mod tests {
         assert_eq!(v["top"][0]["score"], 31);
         let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
         assert_eq!(v["top"][0]["name"], "Pip");
+        assert_eq!(v["top"][0]["online"], false);
+        send(&app, rpc_req("here", json!({"sid": "pip1234567", "token": token}))).await;
+        let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
+        assert_eq!(v["top"][0]["online"], true);
         let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
         let (s, _) = send(&app, rpc_req("submitScore", json!({"token": token, "score": 5, "daily": today}))).await;
         assert_eq!(s, StatusCode::OK);

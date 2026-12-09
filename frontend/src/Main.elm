@@ -206,7 +206,7 @@ type alias Other =
 
 
 type alias Score =
-    { name : String, score : Int }
+    { name : String, score : Int, online : Bool }
 
 
 {-| The sign-in and friends sheets.
@@ -600,6 +600,7 @@ type Msg
     | KnockTick Time.Posix
     | KnockStatus (Result String String)
     | CancelKnock
+    | BoardTick Time.Posix
     | GuestChecked (Result String Bool)
     | Admit String Bool
     | CloseShop
@@ -1052,6 +1053,9 @@ update msg model =
 
         GuestChecked _ ->
             ( model, Cmd.none )
+
+        BoardTick _ ->
+            ( model, Cmd.batch [ fetchScores, fetchDaily model.today ] )
 
         CancelKnock ->
             ( { model | knock = Nothing }, Cmd.none )
@@ -2609,7 +2613,23 @@ scoreList model scores =
             p [ class "muted" ] [ text "No scores yet. Be the first!" ]
 
         Just top ->
-            ol [] (List.map (\sc -> li [] [ span [] [ text sc.name ], b [] [ text (String.fromInt sc.score) ] ]) top)
+            ol []
+                (List.map
+                    (\sc ->
+                        li []
+                            [ span [ class "board-name" ]
+                                [ text sc.name
+                                , if sc.online then
+                                    span [ class "online-now", A.title "Online now" ] [ i [ class "live-dot" ] [], text "online" ]
+
+                                  else
+                                    text ""
+                                ]
+                            , b [] [ text (String.fromInt sc.score) ]
+                            ]
+                    )
+                    top
+                )
 
         Nothing ->
             p [ class "muted" ]
@@ -3130,7 +3150,7 @@ notice model =
 
 scoreDecoder : D.Decoder Score
 scoreDecoder =
-    D.map2 Score (D.field "name" D.string) (D.field "score" D.int)
+    D.map3 Score (D.field "name" D.string) (D.field "score" D.int) (D.oneOf [ D.field "online" D.bool, D.succeed False ])
 
 
 fetchDaily : String -> Cmd Msg
@@ -3197,6 +3217,11 @@ subscriptions model =
     Sub.batch
         [ if model.panel == Just FriendsP then
             Time.every 8000 FriendsTick
+
+          else
+            Sub.none
+        , if model.page == Home && model.online then
+            Time.every 30000 BoardTick
 
           else
             Sub.none
