@@ -1013,8 +1013,18 @@ update msg model =
 
         OpenPanel panel ->
             let
+                -- Claiming or logging in starts from the name you've already
+                -- typed or saved, so you only add a password. Claimed names
+                -- can't have spaces, so those are squeezed out.
+                known =
+                    [ model.form.name, model.draft, model.name ]
+                        |> List.map (String.trim >> String.words >> String.concat >> String.left 16)
+                        |> List.filter ((/=) "")
+                        |> List.head
+                        |> Maybe.withDefault ""
+
                 m =
-                    { model | panel = Just panel, form = { emptyForm | name = model.form.name }, shop = False }
+                    { model | panel = Just panel, form = { emptyForm | name = known }, shop = False }
             in
             if panel == FriendsP then
                 ( m, fetchFriends m )
