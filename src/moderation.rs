@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::db::now;
+use crate::util::oops;
 
 pub const NONE: i64 = 0;
 #[allow(dead_code)] // The admin page sends it as a number.
@@ -185,6 +186,33 @@ pub fn delete_account(conn: &Connection, key: &str) -> Result<bool> {
     conn.execute("DELETE FROM sessions WHERE key = ?1", [key])?;
     conn.execute("DELETE FROM friends WHERE a = ?1 OR b = ?1", [key])?;
     Ok(conn.execute("DELETE FROM accounts WHERE key = ?1", [key])? > 0)
+}
+
+/// Rename a claimed name. Its sign-ins, friends, scores, bans and Jumpbux
+/// all move to the new name. Returns the new name as it shows.
+pub fn rename(conn: &Connection, old: &str, to: &str) -> Result<String> {
+    use crate::accounts::key_of;
+    let shown = crate::util::clean_name(to);
+    if shown.is_empty() || key_of(&shown) != key_of(to) {
+        return Err(oops("That name isn't allowed. Try another."));
+    }
+    let new = key_of(&shown);
+    if new != old && crate::accounts::claimed(conn, &shown)? {
+        return Err(oops(format!("“{shown}” is already taken.")));
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
+    if tx.execute("UPDATE accounts SET key = ?2, name = ?3 WHERE key = ?1", params![old, new, shown])? == 0 {
+        return Err(oops("Nobody has that name."));
+    }
+    if new != old {
+        tx.execute("UPDATE sessions SET key = ?2 WHERE key = ?1", params![old, new])?;
+        tx.execute("UPDATE friends SET a = ?2 WHERE a = ?1", params![old, new])?;
+        tx.execute("UPDATE friends SET b = ?2 WHERE b = ?1", params![old, new])?;
+    }
+    tx.execute("UPDATE scores SET account = ?2, name = ?3 WHERE account = ?1", params![old, new, shown])?;
+    tx.commit()?;
+    Ok(shown)
 }
 
 /// How someone first came, as their page remembers it: a room link or

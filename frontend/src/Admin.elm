@@ -128,6 +128,7 @@ type Tab
 -}
 type Ask
     = Delete String
+    | Rename String
     | Ban String Int
     | BanNet String Int
 
@@ -141,12 +142,13 @@ type alias Model =
     , ask : Maybe Ask
     , busy : Bool
     , toast : Maybe String
+    , renameTo : String
     }
 
 
 init : String -> ( Model, Cmd Msg )
 init token =
-    ( { data = Nothing, denied = False, error = Nothing, tab = Live, search = "", ask = Nothing, busy = False, toast = Nothing }
+    ( { data = Nothing, denied = False, error = Nothing, tab = Live, search = "", ask = Nothing, busy = False, toast = Nothing, renameTo = "" }
     , fetch token
     )
 
@@ -161,6 +163,7 @@ type Msg
     | Confirm
     | Act Ask
     | Done String (Result String ())
+    | RenameTo String
 
 
 fetch : String -> Cmd Msg
@@ -189,8 +192,8 @@ rpc method fields toMsg decoder =
         }
 
 
-send : String -> Ask -> Cmd Msg
-send token ask =
+send : String -> String -> Ask -> Cmd Msg
+send token renameTo ask =
     let
         tok =
             ( "token", JE.string token )
@@ -199,6 +202,9 @@ send token ask =
             case ask of
                 Delete name ->
                     ( "adminDelete", [ tok, ( "name", JE.string name ) ], name ++ " was deleted." )
+
+                Rename name ->
+                    ( "adminRename", [ tok, ( "name", JE.string name ), ( "to", JE.string renameTo ) ], name ++ " is now " ++ String.trim renameTo ++ "." )
 
                 Ban name level ->
                     ( "adminBan", [ tok, ( "name", JE.string name ), ( "ban", JE.int level ) ], name ++ banSaid level )
@@ -260,8 +266,14 @@ update token msg model =
                 BanNet _ 0 ->
                     update token (Act a) model
 
+                Rename name ->
+                    ( { model | ask = Just a, renameTo = name }, Cmd.none )
+
                 _ ->
                     ( { model | ask = Just a }, Cmd.none )
+
+        RenameTo t ->
+            ( { model | renameTo = t }, Cmd.none )
 
         Cancel ->
             ( { model | ask = Nothing }, Cmd.none )
@@ -275,7 +287,7 @@ update token msg model =
                     ( model, Cmd.none )
 
         Act a ->
-            ( { model | busy = True, toast = Nothing }, send token a )
+            ( { model | busy = True, toast = Nothing }, send token model.renameTo a )
 
         Done said (Ok ()) ->
             ( { model | busy = False, toast = Just said }, fetch token )
@@ -336,7 +348,7 @@ view now me model =
                     ]
                 , case model.ask of
                     Just ask ->
-                        confirmSheet ask
+                        confirmSheet model ask
 
                     Nothing ->
                         text ""
@@ -679,6 +691,7 @@ playerView now isMe model d pl =
 
               else
                 text ""
+            , button [ class "btn small", E.onClick (Ask (Rename pl.name)), A.disabled model.busy ] [ text "Rename" ]
             , button [ class "btn small danger", E.onClick (Ask (Delete pl.name)), A.disabled model.busy ] [ text "Delete" ]
             ]
         ]
@@ -763,11 +776,14 @@ levelBadge lvl =
         span [ class "badge warn" ] [ text "Shadow" ]
 
 
-confirmSheet : Ask -> Html Msg
-confirmSheet ask =
+confirmSheet : Model -> Ask -> Html Msg
+confirmSheet model ask =
     let
         ( title, body, yes ) =
             case ask of
+                Rename name ->
+                    ( "Rename " ++ name, "Their friends, scores, Jumpbux and sign-in come along. The old name becomes free to claim.", "Rename" )
+
                 Delete name ->
                     ( "Delete " ++ name ++ "?", "Their scores, friends and Jumpbux go too, and anyone can claim the name again.", "Delete" )
 
@@ -785,9 +801,21 @@ confirmSheet ask =
         [ div [ class "card sheet admin-confirm", E.stopPropagationOn "click" (D.succeed ( Cancel, False )) ]
             [ h2 [] [ text title ]
             , p [] [ text body ]
+            , case ask of
+                Rename _ ->
+                    Html.form [ class "admin-rename", E.onSubmit Confirm ]
+                        [ input [ A.value model.renameTo, E.onInput RenameTo, A.attribute "aria-label" "New name", A.maxlength 16, A.autocomplete False, A.spellcheck False, A.autofocus True ] [] ]
+
+                _ ->
+                    text ""
             , div [ class "actions row" ]
                 [ button [ class "btn", E.onClick Cancel ] [ text "Cancel" ]
-                , button [ class "btn danger-fill", E.onClick Confirm ] [ text yes ]
+                , case ask of
+                    Rename name ->
+                        button [ class "btn primary", E.onClick Confirm, A.disabled (String.trim model.renameTo == "" || String.trim model.renameTo == name) ] [ text yes ]
+
+                    _ ->
+                        button [ class "btn danger-fill", E.onClick Confirm ] [ text yes ]
                 ]
             ]
         ]

@@ -387,6 +387,21 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             app.presence.pulse.bump();
             Ok(json!({}))
         }
+        "adminRename" => {
+            let me = admin(app, body)?;
+            let old = accounts::key_of(body["name"].as_str().unwrap_or(""));
+            if old == me.key {
+                return Err(oops("Renaming yourself would take away your admin access."));
+            }
+            let name = moderation::rename(&app.db.write(), &old, body["to"].as_str().unwrap_or(""))?;
+            app.moderation.reload(&app.db.read())?;
+            // Their room and solo pages reconnect under the new name.
+            app.hub.kick(&old);
+            app.solos.end(&old);
+            app.scores.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            app.presence.pulse.bump();
+            Ok(json!({"name": name}))
+        }
         "adminBanNet" => {
             admin(app, body)?;
             let net = body["net"].as_str().unwrap_or("");

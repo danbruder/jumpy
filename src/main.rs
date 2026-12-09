@@ -928,6 +928,32 @@ mod tests {
         let (_, v) = send(&app, rpc_req("me", json!({"token": ann}))).await;
         assert_eq!(v["account"]["admin"], false);
 
+        // Renaming carries friends, scores and sign-ins along.
+        send(&app, rpc_req("addFriend", json!({"token": ann, "name": "troll"}))).await;
+        let (_, v) = send(&app, rpc_req("login", json!({"name": "troll", "password": "hopper123"}))).await;
+        let troll2 = v["token"].as_str().unwrap().to_string();
+        send(&app, rpc_req("acceptFriend", json!({"token": troll2, "name": "ann"}))).await;
+        send(&app, rpc_req("submitScore", json!({"token": troll2, "score": 77}))).await;
+        let (s, _) = send(&app, rpc_req("adminRename", json!({"token": ann, "name": "troll", "to": "Nice"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "not for players");
+        let (s, v) = send(&app, rpc_req("adminRename", json!({"token": admin, "name": "troll", "to": "Ann"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "taken: {v}");
+        let (s, v) = send(&app, rpc_req("adminRename", json!({"token": admin, "name": "troll", "to": "Nice One"}))).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["name"], "Nice One");
+        let (_, v) = send(&app, rpc_req("me", json!({"token": troll2}))).await;
+        assert_eq!(v["account"]["name"], "Nice One", "still signed in");
+        assert!(accounts::are_friends(&app.db.read(), "ann", "nice one").unwrap());
+        let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
+        assert_eq!(v["top"][0]["name"], "Nice One");
+        let (_, v) = send(&app, rpc_req("cleanName", json!({"name": "troll"}))).await;
+        assert_eq!(v["claimed"], false, "the old name is free");
+        let (s, _) = send(&app, rpc_req("login", json!({"name": "nice one", "password": "hopper123"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = send(&app, rpc_req("adminRename", json!({"token": admin, "name": "nice one", "to": "NICE ONE"}))).await;
+        assert_eq!(s, StatusCode::OK, "case-only change");
+        send(&app, rpc_req("adminRename", json!({"token": admin, "name": "nice one", "to": "Troll"}))).await;
+
         // Deleting a name takes everything with it, and frees the name.
         let (s, _) = send(&app, rpc_req("adminDelete", json!({"token": ann, "name": "troll"}))).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "not for players");
