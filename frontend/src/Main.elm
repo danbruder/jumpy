@@ -293,6 +293,7 @@ type alias Model =
     , onlineNames : List String
     , scoresVersion : Maybe Int
     , explore : Bool
+    , watchers : Int
     }
 
 
@@ -403,6 +404,7 @@ init flags url key =
             , onlineNames = []
             , scoresVersion = Nothing
             , explore = False
+            , watchers = 0
             }
 
         ( routed, cmd ) =
@@ -816,6 +818,7 @@ update msg model =
                             else
                                 model.friends
                         , scoresVersion = Just l.scores
+                        , watchers = l.watchers
                       }
                     , if newScores then
                         Cmd.batch [ fetchScores, fetchDaily model.today ]
@@ -2410,18 +2413,19 @@ panelView panel model =
 
 
 type alias LiveView =
-    { players : Int, rooms : Int, online : List String, friends : List Friend, signedIn : Bool, scores : Int }
+    { players : Int, rooms : Int, online : List String, friends : List Friend, signedIn : Bool, scores : Int, watchers : Int }
 
 
 liveDecoder : D.Decoder LiveView
 liveDecoder =
-    D.map6 LiveView
+    D.map7 LiveView
         (D.field "players" D.int)
         (D.field "rooms" D.int)
         (D.field "online" (D.list D.string))
         (D.field "friends" (D.list friendDecoder))
         (D.field "signedIn" D.bool)
         (D.field "scores" D.int)
+        (D.oneOf [ D.field "watchers" D.int, D.succeed 0 ])
 
 
 {-| Whether a claimed name has the game open (the live view lists their
@@ -3200,6 +3204,11 @@ soloHud model =
                             , text "Explore"
                             , i [ class "switch" ] []
                             ]
+
+                      else
+                        text ""
+                    , if model.watchers > 0 then
+                        div [ class "best-chip watchers" ] [ i [ class "live-dot" ] [], text ("👀 " ++ String.fromInt model.watchers ++ " watching") ]
 
                       else
                         text ""
