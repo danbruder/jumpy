@@ -3302,7 +3302,7 @@ pip p =
                                 []
                         )
                         [ 0, 2, 4, 6 ]
-                        ++ [ ellipse [ A.cx (f cx), A.cy (f by), A.rx (f (rx * 0.45)), A.ry (f (ry * 0.42)), A.fill "#fffafa" ] [] ]
+                        ++ [ ellipse [ A.cx (f cx), A.cy (f by), A.rx (f (rx * 0.26)), A.ry (f (ry * 0.24)), A.fill "#fffafa" ] [] ]
 
                 "parrot" ->
                     [ ellipse [ A.cx (f (cx - rx * 0.88)), A.cy (f (by + ry * 0.2)), A.rx "0.08", A.ry (f (0.17 * squash)), A.fill "#2f7fd6" ] []
