@@ -647,3 +647,6 @@ input {
 .explore-toggle.on .switch { background: #3ccf8e; }
 .explore-toggle.on .switch::after { transform: translateX(14px); }
 .explore-note { font-size: 12px; background: #e6fbf1; color: #1f7a52; }
+.best-chip.watchers .live-dot { display: inline-block; flex: none; }
+.explore-toggle:focus { outline: none; }
+.explore-toggle:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
