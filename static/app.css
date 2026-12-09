@@ -678,3 +678,23 @@ input {
 .zone-banner.z10 { background: linear-gradient(180deg, #3a4a66, #5aa9e6); } .zone-banner.z10 .zone-big { color: #ffd23f; } .zone-banner.z10 .zone-small { color: #e6eefa; }
 .zone-banner.z9 { background: linear-gradient(180deg, #8ee6f0, #fbe6b0); } .zone-banner.z9 .zone-big { color: #ff6b4a; }
 .zone-banner.z8 { background: #2b2236; } .zone-banner.z8 .zone-big { color: #ff9b3d; } .zone-banner.z8 .zone-small { color: #c9b8e0; }
+
+/* Cheers from watchers: emojis that float up the right side and fade.
+   They never catch a tap. */
+.cheers { position: fixed; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.cheer {
+  position: absolute; bottom: 18%; display: flex; flex-direction: column; align-items: center;
+  animation: cheer-up 3s ease-out forwards; pointer-events: none;
+}
+.cheer-e { font-size: 34px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.25)); }
+.cheer-from {
+  margin-top: 2px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(43,36,51,0.55);
+  padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+}
+@keyframes cheer-up {
+  0% { transform: translateY(0) scale(0.4); opacity: 0; }
+  12% { transform: translateY(-20px) scale(1.15); opacity: 1; }
+  25% { transform: translateY(-45px) scale(1); }
+  75% { opacity: 0.9; }
+  100% { transform: translateY(-260px) rotate(-8deg); opacity: 0; }
+}

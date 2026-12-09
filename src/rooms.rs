@@ -99,7 +99,7 @@ pub fn clean_zones(v: &Value) -> Vec<u8> {
 
 pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn", "peppermint", "hotsauce", "astronaut", "starship"];
 /// How many emoji there are to send (the page has the pictures).
-const EMOTES: u8 = 4;
+pub const EMOTES: u8 = 4;
 
 fn skin_or_default(skin: Option<String>) -> String {
     skin.filter(|s| SKINS.contains(&s.as_str())).unwrap_or_else(|| "pip".into())

@@ -184,6 +184,7 @@ async fn send_ping(tx: &mut futures_util::stream::SplitSink<WebSocket, Message>)
 async fn live_loop(app: App, socket: WebSocket) {
     let (mut tx, mut rx) = socket.split();
     let mut pulse = app.presence.pulse.subscribe();
+    let mut cheers = app.solos.cheers.subscribe();
     let tab = app.presence.arrive();
     let mut me: Option<accounts::Account> = None;
     let mut last = String::new();
@@ -243,6 +244,17 @@ async fn live_loop(app: App, socket: WebSocket) {
                     _ => {}
                 }
             }
+            cheer = cheers.recv() => {
+                match cheer {
+                    Ok((key, msg)) => {
+                        if me.as_ref().is_some_and(|a| a.key == key) && tx.send(Message::Text(msg.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
             changed = pulse.changed() => {
                 if changed.is_err() {
                     break;
@@ -279,6 +291,8 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
     let mut events = app.solos.tx.subscribe();
     let id = format!("watch/{them}");
     let mut allowed = false;
+    let mut who = String::new();
+    let mut last_cheer = 0;
     let mut beat = Heartbeat::new();
     loop {
         let out = tokio::select! {
@@ -287,10 +301,20 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                 beat.saw();
                 let Message::Text(text) = msg else { continue };
                 let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+                if v["type"] == "emote" && allowed {
+                    // Cheering them on, at most twice a second.
+                    let now = db::now_ms();
+                    if now - last_cheer >= 500 {
+                        last_cheer = now;
+                        app.solos.cheer(&them, &who, v["e"].as_u64().unwrap_or(99).min(99) as u8);
+                    }
+                    continue;
+                }
                 if v["type"] != "join" || allowed {
                     continue;
                 }
                 let me = accounts::by_token(&app.db.read(), v["token"].as_str().unwrap_or("")).ok().flatten();
+                who = me.as_ref().map(|a| a.name.clone()).unwrap_or_default();
                 allowed = match &me {
                     Some(a) => a.key == them || accounts::are_friends(&app.db.read(), &a.key, &them).unwrap_or(false),
                     None => false,

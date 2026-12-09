@@ -34,11 +34,13 @@ pub struct Solos {
     watchers: Arc<Mutex<HashMap<String, usize>>>,
     /// (whose run, what happened)
     pub tx: broadcast::Sender<(String, Event)>,
+    /// Cheers for a player from their watchers: (whose run, message).
+    pub cheers: broadcast::Sender<(String, String)>,
 }
 
 impl Default for Solos {
     fn default() -> Solos {
-        Solos { runs: Arc::default(), watchers: Arc::default(), tx: broadcast::channel(512).0 }
+        Solos { runs: Arc::default(), watchers: Arc::default(), tx: broadcast::channel(512).0, cheers: broadcast::channel(128).0 }
     }
 }
 
@@ -104,6 +106,18 @@ impl Solos {
             let _ = self.tx.send((key.into(), Event::Changed));
         }
         had
+    }
+
+    /// A watcher cheers: the emoji floats over the hopper for every watcher,
+    /// and across the player's own screen with the watcher's name.
+    pub fn cheer(&self, key: &str, from: &str, e: u8) {
+        if e >= crate::rooms::EMOTES {
+            return;
+        }
+        let bubble = json!({"type": "emote", "slot": 0, "e": e});
+        let _ = self.tx.send((key.into(), Event::Pos(bubble.to_string().into())));
+        let cheer = json!({"type": "cheer", "e": e, "from": from});
+        let _ = self.cheers.send((key.into(), cheer.to_string()));
     }
 
     /// Someone started watching this player.

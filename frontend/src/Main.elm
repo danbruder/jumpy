@@ -302,7 +302,47 @@ type alias Model =
     , scoresVersion : Maybe Int
     , explore : Bool
     , watchers : Int
+    , cheers : List Cheer
     }
+
+
+{-| The live view: counts, friends, who's online, new scores.
+-}
+live : D.Value -> Model -> ( Model, Cmd Msg )
+live v model =
+    case D.decodeValue liveDecoder v of
+        Ok l ->
+            let
+                newScores =
+                    model.scoresVersion /= Nothing && model.scoresVersion /= Just l.scores
+            in
+            ( { model
+                | live = Just ( l.players, l.rooms )
+                , onlineNames = l.online
+                , friends =
+                    if l.signedIn then
+                        l.friends
+
+                    else
+                        model.friends
+                , scoresVersion = Just l.scores
+                , watchers = l.watchers
+              }
+            , if newScores then
+                Cmd.batch [ fetchScores, fetchDaily model.today ]
+
+              else
+                Cmd.none
+            )
+
+        Err _ ->
+            ( model, Cmd.none )
+
+
+{-| An emoji a watcher sent to cheer you on, floating up your screen.
+-}
+type alias Cheer =
+    { e : Int, from : String, at : Float }
 
 
 type alias Emote =
@@ -423,6 +463,7 @@ init flags url key =
             , scoresVersion = Nothing
             , explore = False
             , watchers = 0
+            , cheers = []
             }
 
         ( routed, cmd ) =
@@ -821,33 +862,12 @@ update msg model =
                 ( { model | connected = False, joined = False }, Cmd.none )
 
         Live v ->
-            case D.decodeValue liveDecoder v of
-                Ok l ->
-                    let
-                        newScores =
-                            model.scoresVersion /= Nothing && model.scoresVersion /= Just l.scores
-                    in
-                    ( { model
-                        | live = Just ( l.players, l.rooms )
-                        , onlineNames = l.online
-                        , friends =
-                            if l.signedIn then
-                                l.friends
+            case D.decodeValue (D.map3 Cheer (D.field "e" D.int) (D.field "from" D.string) (D.succeed model.now)) v |> Result.toMaybe |> Maybe.andThen (\c -> if D.decodeValue (D.field "type" D.string) v == Ok "cheer" then Just c else Nothing) of
+                Just c ->
+                    ( { model | cheers = c :: List.filter (\x -> model.now - x.at < 3500) model.cheers |> List.take 12 }, Cmd.none )
 
-                            else
-                                model.friends
-                        , scoresVersion = Just l.scores
-                        , watchers = l.watchers
-                      }
-                    , if newScores then
-                        Cmd.batch [ fetchScores, fetchDaily model.today ]
-
-                      else
-                        Cmd.none
-                    )
-
-                Err _ ->
-                    ( model, Cmd.none )
+                Nothing ->
+                    live v model
 
         NetStatus on ->
             ( { model | online = on }
@@ -2227,6 +2247,11 @@ view model =
 
                 else
                     partyHud id model
+        , if model.page == Solo || model.page == Daily then
+            cheersView model
+
+          else
+            text ""
         , if model.page /= Home then
             zoneBanner model
 
@@ -3442,6 +3467,27 @@ deathLine how =
             "Out!"
 
 
+{-| Cheers from watchers float up the right side of the screen. They never
+catch taps, so they can't get in the way.
+-}
+cheersView : Model -> Html Msg
+cheersView model =
+    div [ class "cheers", A.attribute "aria-hidden" "true" ]
+        (model.cheers
+            |> List.filter (\c -> model.now - c.at < 3000)
+            |> List.map
+                (\c ->
+                    div
+                        [ class "cheer"
+                        , A.style "right" (String.fromInt (4 + modBy 5 (round c.at // 7) * 7) ++ "%")
+                        ]
+                        [ span [ class "cheer-e" ] [ text (emojiAt c.e) ]
+                        , span [ class "cheer-from" ] [ text c.from ]
+                        ]
+                )
+        )
+
+
 {-| Watching a friend's solo run: their name and score up top, and a note
 between runs.
 -}
@@ -3468,6 +3514,12 @@ watchHud model =
     in
     div [ class "hud" ]
         [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
+        , if model.connected && model.notice == Nothing && seat /= Nothing then
+            div [ class "emotes", A.title ("Cheer " ++ who ++ " on") ]
+                (List.indexedMap (\i e -> button [ class "emote-btn", E.onClick (SendEmote i), A.attribute "aria-label" ("Cheer " ++ e) ] [ text e ]) emojis)
+
+          else
+            text ""
         , case seat of
             Just s ->
                 div [ class "watch-pill" ]
