@@ -71,10 +71,35 @@ suite =
                         List.range 0 600 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
                 in
                 Expect.equal [ True, True, True ] [ List.member World.hotDog looks, List.member World.burger looks, List.member World.doubleDecker looks ]
+        , test "specials keep to their own zones, and bacon brings eggs" <|
+            \_ ->
+                let
+                    world =
+                        World.ensure 2000 (World.init 5)
+
+                    rows =
+                        List.range 0 2000 |> List.map (\y -> World.row y world)
+
+                    has look r =
+                        List.any (\m -> m.look == look) r.movers
+
+                    busesInCity =
+                        List.all (\r -> not (has World.doubleDecker r) || World.city r.y) rows
+
+                    sushiInSakura =
+                        List.all (\r -> not (has World.sushi r) || World.zone r.y == 6 && not (World.city r.y)) rows
+
+                    breakfast =
+                        List.filter (has World.bacon) rows
+
+                    paired =
+                        List.all (has World.egg) breakfast && List.all (\r -> has World.bacon r) (List.filter (has World.egg) rows)
+                in
+                Expect.equal [ True, True, True ] [ busesInCity, sushiInSakura, paired ]
         , test "city and nature take turns in stretches" <|
             \_ ->
                 Expect.equal [ False, False, True, True, False, True ] (List.map World.city [ -3, 10, 25, 49, 50, 75 ])
-        , test "zones change every fifty rows" <|
+        , test "zones change every thirty rows" <|
             \_ ->
                 Expect.equal [ 0, 1, 7, 2, 4, 8, 5, 6, 3, 0 ] (List.map World.zone [ 5, 45, 75, 119, 135, 165, 195, 225, 255, 270 ])
         , test "some logs sink deeper in, and you can't stand on one under water" <|

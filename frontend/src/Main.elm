@@ -314,6 +314,7 @@ skins =
     , ( "fox", "Fox", 25 )
     , ( "parrot", "Parrot", 25 )
     , ( "giraffe", "Giraffe", 30 )
+    , ( "peppermint", "Peppermint", 30 )
     , ( "dragon", "Dragon", 35 )
     , ( "lion", "Lion", 35 )
     , ( "frog", "Frog", 40 )

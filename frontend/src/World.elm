@@ -24,6 +24,22 @@ module World exposing
     , bacon
     , egg
     , sushi
+    , tractor
+    , snowplow
+    , sleigh
+    , present
+    , buggy
+    , fireTruck
+    , boulder
+    , pumpkin
+    , ghost
+    , cottonCandy
+    , rainbowTruck
+    , makiRoll
+    , police
+    , pizzaVan
+    , taxi
+    , ladybug
     , cruise
     , raceLane
     , zone
@@ -91,6 +107,87 @@ egg =
 sushi : Int
 sushi =
     13
+
+
+{-| Each zone's own specials. -}
+tractor : Int
+tractor =
+    14
+
+
+snowplow : Int
+snowplow =
+    15
+
+
+sleigh : Int
+sleigh =
+    16
+
+
+present : Int
+present =
+    17
+
+
+buggy : Int
+buggy =
+    18
+
+
+fireTruck : Int
+fireTruck =
+    19
+
+
+boulder : Int
+boulder =
+    20
+
+
+pumpkin : Int
+pumpkin =
+    21
+
+
+ghost : Int
+ghost =
+    22
+
+
+cottonCandy : Int
+cottonCandy =
+    23
+
+
+rainbowTruck : Int
+rainbowTruck =
+    24
+
+
+makiRoll : Int
+makiRoll =
+    25
+
+
+police : Int
+police =
+    26
+
+
+pizzaVan : Int
+pizzaVan =
+    27
+
+
+taxi : Int
+taxi =
+    28
+
+
+ladybug : Int
+ladybug =
+    29
 
 
 {-| A cruise ship on a city river (the look of a floater).
@@ -353,8 +450,83 @@ build seed y kind g prev =
                 n =
                     pick (r 16) 2 (if truck then 3 else 4)
 
-                -- Now and then a lane has a snack on wheels: a hot dog for
-                -- a long vehicle, a burger for a short one.
+                z =
+                    zone y
+
+                -- Each zone has its own specials: a long one for truck
+                -- lanes and a short one for car lanes. City stretches
+                -- have the double-decker and taxis. Hot dogs and burgers
+                -- turn up anywhere.
+                zoneTruck i =
+                    if city y then
+                        doubleDecker
+
+                    else
+                        case z of
+                            0 ->
+                                if r (80 + i) < 0.35 then
+                                    iceCream
+
+                                else
+                                    tractor
+
+                            1 ->
+                                snowplow
+
+                            7 ->
+                                sleigh
+
+                            2 ->
+                                iceCream
+
+                            4 ->
+                                fireTruck
+
+                            8 ->
+                                ghost
+
+                            5 ->
+                                rainbowTruck
+
+                            6 ->
+                                makiRoll
+
+                            _ ->
+                                pizzaVan
+
+                zoneCar =
+                    if city y then
+                        Just taxi
+
+                    else
+                        case z of
+                            0 ->
+                                Just ladybug
+
+                            1 ->
+                                Nothing
+
+                            7 ->
+                                Just present
+
+                            2 ->
+                                Just buggy
+
+                            4 ->
+                                Just boulder
+
+                            8 ->
+                                Just pumpkin
+
+                            5 ->
+                                Just cottonCandy
+
+                            6 ->
+                                Just sushi
+
+                            _ ->
+                                Just police
+
                 look i =
                     let
                         k =
@@ -364,27 +536,24 @@ build seed y kind g prev =
                         hotDog
 
                     else if truck && k < 0.2 then
-                        doubleDecker
-
-                    else if truck && k < 0.245 then
-                        iceCream
-
-                    else if truck && k < 0.26 then
-                        bacon
+                        zoneTruck i
 
                     else if not truck && k < 0.12 then
                         burger
 
-                    else if not truck && k < 0.14 then
-                        egg
-
-                    else if not truck && zone y == 6 && k < 0.24 then
-                        sushi
-
                     else
-                        pick (r (30 + i)) 0 5
+                        case ( truck || k >= 0.22, zoneCar ) of
+                            ( False, Just special ) ->
+                                special
+
+                            _ ->
+                                pick (r (30 + i)) 0 5
             in
-            if y >= 8 && r 19 < 0.045 then
+            if y >= 8 && r 23 < 0.02 then
+                -- Breakfast: very rare, and bacon and eggs come together.
+                { base | speed = speed, movers = spread (r 17) 4 1.3 (cycleFor 1.3) (\i -> if modBy 2 i == 0 then bacon else egg) (\i -> r (40 + i)) }
+
+            else if y >= 8 && r 19 < 0.045 then
                 -- A race lane: empty, until a race car screams through.
                 { base | speed = 13 + d * 3, movers = [ { at = r 17 * f1Cycle, len = 1.9, look = f1, sinks = False } ] }
 

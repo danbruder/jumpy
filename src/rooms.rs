@@ -79,7 +79,7 @@ struct Seat {
 }
 
 /// Hoppers a page may play as; anything else shows as the default.
-pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn"];
+pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn", "peppermint"];
 /// How many emoji there are to send (the page has the pictures).
 const EMOTES: u8 = 4;
 
