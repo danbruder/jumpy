@@ -91,7 +91,7 @@ struct Knock {
 const KNOCK_MS: i64 = 90_000;
 
 /// Hoppers a page may play as; anything else shows as the default.
-pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat"];
+pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion"];
 /// How many emoji there are to send (the page has the pictures).
 const EMOTES: u8 = 4;
 

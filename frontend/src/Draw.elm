@@ -1449,6 +1449,44 @@ pip p =
                 "robot" ->
                     [ rect [ A.x (f (cx - 0.07 + ex)), A.y (f (by + 0.09 + ey)), A.width "0.14", A.height "0.03", A.rx "0.015", A.fill "#4a5568" ] [] ]
 
+                "bunny" ->
+                    [ ellipse [ A.cx (f (cx + ex)), A.cy (f (by + 0.06 + ey)), A.rx "0.035", A.ry "0.025", A.fill "#ff8fa3" ] []
+                    , smile 0.035
+                    ]
+
+                "pig" ->
+                    [ ellipse [ A.cx (f (cx + ex * 1.4)), A.cy (f (by + 0.09 + ey)), A.rx "0.1", A.ry "0.07", A.fill "#f48aa0" ] []
+                    , ellipse [ A.cx (f (cx - 0.035 + ex * 1.4)), A.cy (f (by + 0.09 + ey)), A.rx "0.018", A.ry "0.028", A.fill "#b8566c" ] []
+                    , ellipse [ A.cx (f (cx + 0.035 + ex * 1.4)), A.cy (f (by + 0.09 + ey)), A.rx "0.018", A.ry "0.028", A.fill "#b8566c" ] []
+                    ]
+
+                "panda" ->
+                    [ ellipse [ A.cx (f (cx + ex)), A.cy (f (by + 0.07 + ey)), A.rx "0.04", A.ry "0.025", A.fill "#2b2433" ] [], smile 0.035 ]
+
+                "penguin" ->
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.06 + ex * 1.5) ++ " " ++ f (by + 0.05 + ey) ++ " l0.12 0 l-0.06 0.08 z"), A.fill "#ffa53a" ] [] ]
+
+                "fox" ->
+                    [ ellipse [ A.cx (f (cx + ex * 1.3)), A.cy (f (by + 0.08 + ey)), A.rx "0.035", A.ry "0.025", A.fill "#2b2433" ] [], smile 0.03 ]
+
+                "giraffe" ->
+                    [ ellipse [ A.cx (f (cx + ex * 1.3)), A.cy (f (by + 0.1 + ey)), A.rx "0.12", A.ry "0.065", A.fill "#f5dfa8" ] []
+                    , circle [ A.cx (f (cx - 0.04 + ex * 1.3)), A.cy (f (by + 0.09 + ey)), A.r "0.014", A.fill "#8a5a2b" ] []
+                    , circle [ A.cx (f (cx + 0.04 + ex * 1.3)), A.cy (f (by + 0.09 + ey)), A.r "0.014", A.fill "#8a5a2b" ] []
+                    ]
+
+                "dragon" ->
+                    [ circle [ A.cx (f (cx - 0.04 + ex)), A.cy (f (by + 0.05 + ey)), A.r "0.012", A.fill "#2b6b55" ] []
+                    , circle [ A.cx (f (cx + 0.04 + ex)), A.cy (f (by + 0.05 + ey)), A.r "0.012", A.fill "#2b6b55" ] []
+                    , smile 0.08
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.03 + ex) ++ " " ++ f (by + 0.1 + ey) ++ " l0.02 0.04 l0.02 -0.035 z"), A.fill "#ffffff" ] []
+                    ]
+
+                "lion" ->
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.04 + ex) ++ " " ++ f (by + 0.05 + ey) ++ " l0.08 0 l-0.04 0.045 z"), A.fill "#7a4a2a" ] []
+                    , smile 0.05
+                    ]
+
                 "cat" ->
                     [ Svg.path [ A.d ("M" ++ f (cx - 0.03 + ex) ++ " " ++ f (by + 0.05 + ey) ++ " l0.06 0 l-0.03 0.035 z"), A.fill "#e86b7a" ] []
                     , Svg.path [ A.d ("M" ++ f (cx + ex) ++ " " ++ f (by + 0.085 + ey) ++ " q-0.03 0.04 -0.07 0.01 m0.07 -0.01 q0.03 0.04 0.07 0.01"), A.stroke "#2b2433", A.strokeWidth "0.02", A.fill "none", A.strokeLinecap "round" ] []
@@ -1469,11 +1507,12 @@ pip p =
                             [ rect [ A.x (f (cx - 0.1)), A.y (f (by - 0.02)), A.width "0.2", A.height "0.12", A.rx "0.03", A.fill shade ] [] ]
 
                         else
-                            [ circle [ A.cx (f cx), A.cy (f (by + 0.12)), A.r "0.06", A.fill (if p.skin == "cat" then shade else "#fff7e8") ] [] ]
+                            [ circle [ A.cx (f cx), A.cy (f (by + 0.12)), A.r "0.06", A.fill (if List.member p.skin [ "cat", "dragon", "lion", "giraffe", "pig" ] then shade else "#fff7e8") ] [] ]
 
                     else
-                        [ eye -0.12, eye 0.12 ]
-                            ++ (if p.skin == "pip" || p.skin == "cat" then
+                        underEyes
+                            ++ [ eye -0.12, eye 0.12 ]
+                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox" ] then
                                     cheeks
 
                                 else
@@ -1483,6 +1522,42 @@ pip p =
 
         top =
             by - ry * 0.95
+
+        -- Patches, faces and muzzles that sit under the eyes.
+        underEyes =
+            case p.skin of
+                "panda" ->
+                    [ ellipse [ A.cx (f (cx - 0.12 + ex)), A.cy (f (eyeY + ey + 0.01)), A.rx "0.11", A.ry (f (0.13 * squash)), A.fill "#2b2433", A.transform ("rotate(20 " ++ f (cx - 0.12 + ex) ++ " " ++ f (eyeY + ey) ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + 0.12 + ex)), A.cy (f (eyeY + ey + 0.01)), A.rx "0.11", A.ry (f (0.13 * squash)), A.fill "#2b2433", A.transform ("rotate(-20 " ++ f (cx + 0.12 + ex) ++ " " ++ f (eyeY + ey) ++ ")") ] []
+                    ]
+
+                "penguin" ->
+                    [ ellipse [ A.cx (f (cx + ex)), A.cy (f (by + 0.02 + ey)), A.rx "0.25", A.ry (f (0.2 * squash)), A.fill "#fbfbf8" ] [] ]
+
+                "fox" ->
+                    [ ellipse [ A.cx (f (cx + ex)), A.cy (f (by + 0.1 + ey)), A.rx "0.2", A.ry (f (0.12 * squash)), A.fill "#fff3e6" ] [] ]
+
+                _ ->
+                    []
+
+        -- Body markings, over the body and under the face.
+        markings =
+            case p.skin of
+                "giraffe" ->
+                    [ ellipse [ A.cx (f (cx - 0.22)), A.cy (f (by - 0.02)), A.rx "0.06", A.ry (f (0.05 * squash)), A.fill "#c98a3a" ] []
+                    , ellipse [ A.cx (f (cx + 0.24)), A.cy (f (by + 0.06)), A.rx "0.05", A.ry (f (0.045 * squash)), A.fill "#c98a3a" ] []
+                    , ellipse [ A.cx (f (cx + 0.1)), A.cy (f (by - ry * 0.7)), A.rx "0.05", A.ry (f (0.035 * squash)), A.fill "#c98a3a" ] []
+                    , ellipse [ A.cx (f (cx - 0.15)), A.cy (f (by + ry * 0.6)), A.rx "0.05", A.ry (f (0.04 * squash)), A.fill "#c98a3a" ] []
+                    ]
+
+                "dragon" ->
+                    [ ellipse [ A.cx (f cx), A.cy (f (by + ry * 0.55)), A.rx (f (rx * 0.6)), A.ry (f (ry * 0.4)), A.fill "#bff0c9" ] [] ]
+
+                "penguin" ->
+                    [ ellipse [ A.cx (f cx), A.cy (f (by + ry * 0.55)), A.rx (f (rx * 0.62)), A.ry (f (ry * 0.42)), A.fill "#fbfbf8" ] [] ]
+
+                _ ->
+                    []
 
         ears =
             case p.skin of
@@ -1499,6 +1574,61 @@ pip p =
                 "duck" ->
                     [ Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (top + 0.05) ++ " q-0.02 -0.12 0.06 -0.14 m-0.06 0.14 q0.04 -0.1 0.12 -0.08"), A.stroke shade, A.strokeWidth "0.04", A.fill "none", A.strokeLinecap "round" ] [] ]
 
+                "bunny" ->
+                    [ ellipse [ A.cx (f (cx - 0.1)), A.cy (f (top - 0.12)), A.rx "0.065", A.ry (f (0.2 * squash)), A.fill shade, A.transform ("rotate(-8 " ++ f (cx - 0.1) ++ " " ++ f top ++ ")") ] []
+                    , ellipse [ A.cx (f (cx - 0.1)), A.cy (f (top - 0.12)), A.rx "0.03", A.ry (f (0.14 * squash)), A.fill "#ffc2cc", A.transform ("rotate(-8 " ++ f (cx - 0.1) ++ " " ++ f top ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + 0.1)), A.cy (f (top - 0.12)), A.rx "0.065", A.ry (f (0.2 * squash)), A.fill shade, A.transform ("rotate(8 " ++ f (cx + 0.1) ++ " " ++ f top ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + 0.1)), A.cy (f (top - 0.12)), A.rx "0.03", A.ry (f (0.14 * squash)), A.fill "#ffc2cc", A.transform ("rotate(8 " ++ f (cx + 0.1) ++ " " ++ f top ++ ")") ] []
+                    ]
+
+                "pig" ->
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.24) ++ " " ++ f (top + 0.08) ++ " l0.02 -0.15 l0.13 0.08 z"), A.fill shade ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.24) ++ " " ++ f (top + 0.08) ++ " l-0.02 -0.15 l-0.13 0.08 z"), A.fill shade ] []
+                    ]
+
+                "panda" ->
+                    [ circle [ A.cx (f (cx - 0.2)), A.cy (f (top + 0.04)), A.r "0.085", A.fill "#2b2433" ] []
+                    , circle [ A.cx (f (cx + 0.2)), A.cy (f (top + 0.04)), A.r "0.085", A.fill "#2b2433" ] []
+                    ]
+
+                "fox" ->
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.26) ++ " " ++ f (top + 0.12) ++ " l0.03 -0.27 l0.18 0.16 z"), A.fill shade ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.235) ++ " " ++ f (top + 0.07) ++ " l0.015 -0.14 l0.09 0.08 z"), A.fill "#fff3e6" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.26) ++ " " ++ f (top + 0.12) ++ " l-0.03 -0.27 l-0.18 0.16 z"), A.fill shade ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.235) ++ " " ++ f (top + 0.07) ++ " l-0.015 -0.14 l-0.09 0.08 z"), A.fill "#fff3e6" ] []
+                    ]
+
+                "giraffe" ->
+                    [ rect [ A.x (f (cx - 0.11)), A.y (f (top - 0.14)), A.width "0.04", A.height "0.2", A.rx "0.02", A.fill shade ] []
+                    , circle [ A.cx (f (cx - 0.09)), A.cy (f (top - 0.15)), A.r "0.04", A.fill "#8a5a2b" ] []
+                    , rect [ A.x (f (cx + 0.07)), A.y (f (top - 0.14)), A.width "0.04", A.height "0.2", A.rx "0.02", A.fill shade ] []
+                    , circle [ A.cx (f (cx + 0.09)), A.cy (f (top - 0.15)), A.r "0.04", A.fill "#8a5a2b" ] []
+                    , ellipse [ A.cx (f (cx - 0.27)), A.cy (f (top + 0.06)), A.rx "0.08", A.ry "0.04", A.fill shade, A.transform ("rotate(-25 " ++ f (cx - 0.27) ++ " " ++ f (top + 0.06) ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + 0.27)), A.cy (f (top + 0.06)), A.rx "0.08", A.ry "0.04", A.fill shade, A.transform ("rotate(25 " ++ f (cx + 0.27) ++ " " ++ f (top + 0.06) ++ ")") ] []
+                    ]
+
+                "dragon" ->
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.16) ++ " " ++ f (top + 0.06) ++ " l-0.06 -0.2 l0.14 0.13 z"), A.fill "#fff1c1" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.16) ++ " " ++ f (top + 0.06) ++ " l0.06 -0.2 l-0.14 0.13 z"), A.fill "#fff1c1" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.07) ++ " " ++ f (top + 0.02) ++ " l0.07 -0.13 l0.07 0.13 z"), A.fill "#ff8f6b" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.3) ++ " " ++ f (by - 0.02) ++ " l-0.14 -0.12 l0.02 0.2 z"), A.fill "#3fa583" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + 0.3) ++ " " ++ f (by - 0.02) ++ " l0.14 -0.12 l-0.02 0.2 z"), A.fill "#3fa583" ] []
+                    ]
+
+                "lion" ->
+                    List.map
+                        (\k ->
+                            let
+                                a =
+                                    toFloat k * pi / 5
+                            in
+                            circle [ A.cx (f (cx + cos a * rx * 0.95)), A.cy (f (by + sin a * ry * 0.95)), A.r (f (0.12 * squash + 0.02)), A.fill "#c77a2e" ] []
+                        )
+                        (List.range 0 9)
+                        ++ [ circle [ A.cx (f (cx - 0.2)), A.cy (f (top + 0.05)), A.r "0.06", A.fill shade ] []
+                           , circle [ A.cx (f (cx + 0.2)), A.cy (f (top + 0.05)), A.r "0.06", A.fill shade ] []
+                           ]
+
                 "robot" ->
                     [ rect [ A.x (f (cx - 0.012)), A.y (f (top - 0.12)), A.width "0.024", A.height "0.16", A.fill "#7b8799" ] []
                     , circle [ A.cx (f cx), A.cy (f (top - 0.13)), A.r "0.045", A.fill "#ff5c5c" ] []
@@ -1511,6 +1641,12 @@ pip p =
             case p.skin of
                 "duck" ->
                     "#f39a2b"
+
+                "penguin" ->
+                    "#ffa53a"
+
+                "panda" ->
+                    "#2b2433"
 
                 _ ->
                     shade
@@ -1571,6 +1707,7 @@ pip p =
                  ]
                     ++ ears
                     ++ torso
+                    ++ markings
                     ++ collar
                     ++ face
                     ++ tag
@@ -1593,6 +1730,30 @@ skinColors p =
 
         "cat" ->
             ( "#f5a35a", "#d9823a" )
+
+        "bunny" ->
+            ( "#f6f2ec", "#dcd3c7" )
+
+        "pig" ->
+            ( "#ffb8c6", "#f08ca0" )
+
+        "panda" ->
+            ( "#fbfbf8", "#d9d9d2" )
+
+        "penguin" ->
+            ( "#3d4458", "#2a2f3f" )
+
+        "fox" ->
+            ( "#f2843a", "#cf6526" )
+
+        "giraffe" ->
+            ( "#ffd36b", "#e6b04a" )
+
+        "dragon" ->
+            ( "#5cc8a0", "#3fa583" )
+
+        "lion" ->
+            ( "#f6c25b", "#d99f3e" )
 
         _ ->
             colorOf p.color

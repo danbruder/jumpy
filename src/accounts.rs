@@ -227,6 +227,22 @@ pub fn friends(conn: &Connection, me: &str) -> Result<Vec<Friend>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Claimed names matching what someone's typed: names starting with it
+/// first, then names containing it. Never you.
+pub fn search(conn: &Connection, me: &str, typed: &str, limit: i64) -> Result<Vec<String>> {
+    let q = key_of(typed);
+    if q.is_empty() {
+        return Ok(vec![]);
+    }
+    let esc = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    let mut st = conn.prepare(
+        "SELECT name FROM accounts WHERE key != ?1 AND key LIKE ?2 ESCAPE '\\'
+         ORDER BY (key LIKE ?3 ESCAPE '\\') DESC, length(key), key LIMIT ?4",
+    )?;
+    let rows = st.query_map(params![me, format!("%{esc}%"), format!("{esc}%"), limit], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Whether two accounts are friends.
 pub fn are_friends(conn: &Connection, a: &str, b: &str) -> Result<bool> {
     Ok(conn.query_row(
@@ -277,6 +293,11 @@ mod tests {
         accept(&w, "bo", "Ann").unwrap();
         assert!(are_friends(&w, "bo", "ann").unwrap());
         assert_eq!(friends(&w, "ann").unwrap()[0].status, "friend");
+        claim(&w, "Annabel", "hopper123", wallet()).unwrap();
+        claim(&w, "Joanna", "hopper123", wallet()).unwrap();
+        assert_eq!(search(&w, "bo", "an", 10).unwrap(), vec!["Ann", "Annabel", "Joanna"]);
+        assert_eq!(search(&w, "ann", "an", 10).unwrap(), vec!["Annabel", "Joanna"], "not yourself");
+        assert!(search(&w, "ann", "%", 10).unwrap().is_empty());
         unfriend(&w, "ann", "bo").unwrap();
         assert!(friends(&w, "bo").unwrap().is_empty());
         // Asking someone who already asked you makes you friends.

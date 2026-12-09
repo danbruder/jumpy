@@ -591,3 +591,9 @@ input {
 .mode.on { border-color: var(--sun); background: #fff4cf; }
 .mode:disabled { cursor: default; }
 .mode:disabled:not(.on) { opacity: 0.55; }
+
+.suggest { list-style: none; margin: 8px 0 0; padding: 4px; border-radius: 14px; background: #fff; border: 2px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.suggest li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 10px; font-weight: 800; border-radius: 10px; }
+.suggest li:hover { background: var(--paper-2); }
+.suggest-note { font-size: 12px; font-weight: 800; color: var(--muted); padding-right: 8px; }
+.suggest-none { margin: 8px 0 0; font-size: 13px; }

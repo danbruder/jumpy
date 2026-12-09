@@ -288,6 +288,7 @@ type alias Model =
     , form : Form
     , friends : List Friend
     , friendDraft : String
+    , suggest : List String
     , knock : Maybe Knock
     }
 
@@ -300,7 +301,20 @@ type alias Emote =
 -}
 skins : List ( String, String, Int )
 skins =
-    [ ( "pip", "Pip", 0 ), ( "frog", "Frog", 40 ), ( "duck", "Duck", 80 ), ( "cat", "Cat", 120 ), ( "robot", "Robot", 200 ) ]
+    [ ( "pip", "Pip", 0 )
+    , ( "bunny", "Bunny", 10 )
+    , ( "pig", "Pig", 15 )
+    , ( "panda", "Panda", 20 )
+    , ( "penguin", "Penguin", 20 )
+    , ( "fox", "Fox", 25 )
+    , ( "giraffe", "Giraffe", 30 )
+    , ( "dragon", "Dragon", 35 )
+    , ( "lion", "Lion", 35 )
+    , ( "frog", "Frog", 40 )
+    , ( "duck", "Duck", 80 )
+    , ( "cat", "Cat", 120 )
+    , ( "robot", "Robot", 200 )
+    ]
 
 
 emojis : List String
@@ -378,6 +392,7 @@ init flags url key =
             , form = emptyForm
             , friends = []
             , friendDraft = ""
+            , suggest = []
             , knock = Nothing
             }
 
@@ -595,6 +610,8 @@ type Msg
     | GotMe (Result String Account)
     | LogOut
     | FriendDraft String
+    | GotSuggest String (Result String (List String))
+    | AddNamed String
     | AddFriend
     | FriendAction String String
     | GotFriends (Result String (List Friend))
@@ -990,14 +1007,37 @@ update msg model =
             )
 
         FriendDraft v ->
-            ( { model | friendDraft = String.left 16 v }, Cmd.none )
+            let
+                typed =
+                    String.left 16 v
+            in
+            if String.trim typed == "" then
+                ( { model | friendDraft = typed, suggest = [] }, Cmd.none )
+
+            else
+                ( { model | friendDraft = typed }
+                , rpc "searchNames" [ ( "token", JE.string model.token ), ( "name", JE.string typed ) ] (GotSuggest typed) (D.field "names" (D.list D.string))
+                )
+
+        GotSuggest typed (Ok names) ->
+            if typed == model.friendDraft then
+                ( { model | suggest = names }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        GotSuggest _ (Err _) ->
+            ( model, Cmd.none )
+
+        AddNamed who ->
+            ( { model | friendDraft = "", suggest = [] }, rpc "addFriend" [ ( "token", JE.string model.token ), ( "name", JE.string who ) ] FriendDone (D.succeed ()) )
 
         AddFriend ->
             if String.trim model.friendDraft == "" then
                 ( model, Cmd.none )
 
             else
-                ( { model | friendDraft = "" }, rpc "addFriend" [ ( "token", JE.string model.token ), ( "name", JE.string model.friendDraft ) ] FriendDone (D.succeed ()) )
+                ( { model | friendDraft = "", suggest = [] }, rpc "addFriend" [ ( "token", JE.string model.token ), ( "name", JE.string model.friendDraft ) ] FriendDone (D.succeed ()) )
 
         FriendAction method who ->
             ( model, rpc method [ ( "token", JE.string model.token ), ( "name", JE.string who ) ] FriendDone (D.succeed ()) )
@@ -2248,9 +2288,42 @@ panelView panel model =
             in
             sheet "Friends"
                 [ Html.form [ class "name-form", E.onSubmit AddFriend ]
-                    [ input [ A.value model.friendDraft, E.onInput FriendDraft, A.placeholder "Add a friend by name", A.attribute "aria-label" "Friend's name", A.autocomplete False, A.spellcheck False ] []
+                    [ input [ A.value model.friendDraft, E.onInput FriendDraft, A.placeholder "Search for a name", A.attribute "aria-label" "Friend's name", A.autocomplete False, A.spellcheck False, A.attribute "autocapitalize" "off" ] []
                     , button [ class "btn small", A.type_ "submit", A.disabled (String.trim model.friendDraft == "") ] [ text "Add" ]
                     ]
+                , if String.trim model.friendDraft /= "" then
+                    if List.isEmpty model.suggest then
+                        p [ class "muted suggest-none" ] [ text "Nobody by that name yet." ]
+
+                    else
+                        ul [ class "suggest" ]
+                            (List.map
+                                (\n ->
+                                    let
+                                        known =
+                                            model.friends |> List.filter (\fr -> String.toLower fr.name == String.toLower n) |> List.head |> Maybe.map .status
+                                    in
+                                    li []
+                                        [ span [] [ text n ]
+                                        , case known of
+                                            Just "friend" ->
+                                                span [ class "suggest-note" ] [ text "Friends" ]
+
+                                            Just "outgoing" ->
+                                                span [ class "suggest-note" ] [ text "Asked" ]
+
+                                            Just _ ->
+                                                button [ class "btn small primary", E.onClick (FriendAction "acceptFriend" n) ] [ text "Accept" ]
+
+                                            Nothing ->
+                                                button [ class "btn small primary", E.onClick (AddNamed n) ] [ text "Add" ]
+                                        ]
+                                )
+                                model.suggest
+                            )
+
+                  else
+                    text ""
                 , errorLine
                 , if List.isEmpty model.friends then
                     p [ class "muted" ] [ text "No friends yet. Add someone by the name they claimed." ]

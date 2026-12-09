@@ -186,6 +186,12 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
             let name = accounts::befriend(&app.db.write(), &me.key, &b.name)?;
             Ok(json!({"name": name}))
         }
+        // Names to add as you type one.
+        "searchNames" => {
+            let b: FriendIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            Ok(json!({"names": accounts::search(&app.db.read(), &me.key, &b.name, 8)?}))
+        }
         "acceptFriend" => {
             let b: FriendIn = parse(body)?;
             let me = signed_in(app, &b.token)?;
