@@ -103,7 +103,7 @@ pub fn clean_zones(v: &Value) -> Vec<u8> {
     }
 }
 
-pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn", "peppermint", "hotsauce", "astronaut", "starship"];
+pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn", "peppermint", "hotsauce", "astronaut", "starship", "dolphin", "fish"];
 /// How many emoji there are to send (the page has the pictures).
 pub const EMOTES: u8 = 4;
 
