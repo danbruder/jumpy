@@ -1521,7 +1521,7 @@ frame now model0 =
 
                 -- First time over a zone's edge this run.
                 arrived =
-                    run2.me.y >= 50
+                    run2.me.y >= 30
                         && run2.me.y > run.me.best
                         && World.zone run2.me.y /= World.zone run.me.best
                         && run2.me.dead == Nothing

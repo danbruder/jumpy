@@ -76,7 +76,7 @@ suite =
                 Expect.equal [ False, False, True, True, False, True ] (List.map World.city [ -3, 10, 25, 49, 50, 75 ])
         , test "zones change every fifty rows" <|
             \_ ->
-                Expect.equal [ 0, 1, 7, 2, 4, 8, 5, 6, 3, 0 ] (List.map World.zone [ 5, 75, 125, 199, 225, 275, 325, 375, 425, 450 ])
+                Expect.equal [ 0, 1, 7, 2, 4, 8, 5, 6, 3, 0 ] (List.map World.zone [ 5, 45, 75, 119, 135, 165, 195, 225, 255, 270 ])
         , test "some logs sink deeper in, and you can't stand on one under water" <|
             \_ ->
                 let

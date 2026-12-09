@@ -465,7 +465,7 @@ withCoins chance where_ r =
         r
 
 
-{-| Which part of the world row y is in. Every 50 rows the look moves
+{-| Which part of the world row y is in. Every 30 rows the look moves
 on: meadow (0), snow (1), North Pole (7), desert (2), volcano (4),
 Halloween (8), rainbow (5), sakura (6), night (3), then round again.
 -}
@@ -475,7 +475,7 @@ zone y =
         0
 
     else
-        case modBy 9 (y // 50) of
+        case modBy 9 (y // 30) of
             0 ->
                 0
 
