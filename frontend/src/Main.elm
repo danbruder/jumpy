@@ -248,7 +248,7 @@ type alias Friend =
 
 
 type alias Account =
-    { name : String, coins : Int, owned : List String, skin : String }
+    { name : String, coins : Int, owned : List String, skin : String, zones : Maybe (List Int) }
 
 
 type alias Model =
@@ -389,7 +389,7 @@ init flags url key =
             , skin = flags.skin
             , biomes =
                 if List.isEmpty (List.filter (\z -> List.member z flags.biomes) World.allZones) then
-                    World.allZones
+                    World.defaultZones
 
                 else
                     List.filter (\z -> List.member z flags.biomes) World.allZones
@@ -1046,8 +1046,12 @@ update msg model =
                         , form = emptyForm
                         , notice = Nothing
                     }
+
+
+                ( m2, zonesCmd ) =
+                    adoptZones acc m
             in
-            join m |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m ])
+            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd ])
 
         GotAuth _ (Err e) ->
             let
@@ -1060,8 +1064,12 @@ update msg model =
             let
                 m =
                     { model | account = Just acc.name, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = acc.skin }
+
+
+                ( m2, zonesCmd ) =
+                    adoptZones acc m
             in
-            ( m, Cmd.batch [ saveName acc.name, wallet m, fetchFriends m ] )
+            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd ] )
 
         GotMe (Err e) ->
             if e == "Please sign in again." then
@@ -1165,7 +1173,11 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | biomes = next }, saveBiomes next )
+                let
+                    m =
+                        { model | biomes = next }
+                in
+                ( m, Cmd.batch [ saveBiomes next, syncZones m ] )
 
         Wear skin ->
             if List.member skin model.owned || skin == "pip" then
@@ -1732,7 +1744,36 @@ friendDecoder =
 
 accountDecoder : D.Decoder Account
 accountDecoder =
-    D.map4 Account (D.field "name" D.string) (D.field "coins" D.int) (D.field "owned" (D.list D.string)) (D.field "skin" D.string)
+    D.map5 Account
+        (D.field "name" D.string)
+        (D.field "coins" D.int)
+        (D.field "owned" (D.list D.string))
+        (D.field "skin" D.string)
+        (D.oneOf [ D.field "zones" (D.nullable (D.list D.int)), D.succeed Nothing ])
+
+
+{-| Signed in: the account's world picks win if it has any; otherwise this
+device's picks become the account's.
+-}
+adoptZones : Account -> Model -> ( Model, Cmd Msg )
+adoptZones acc model =
+    case acc.zones |> Maybe.map (\zs -> List.filter (\z -> List.member z zs) World.allZones) of
+        Just (z :: rest) ->
+            ( { model | biomes = z :: rest }, saveBiomes (z :: rest) )
+
+        _ ->
+            ( model, syncZones model )
+
+
+{-| Save the world picks to the account, when signed in.
+-}
+syncZones : Model -> Cmd Msg
+syncZones model =
+    if model.token /= "" && model.online then
+        rpc "saveZones" [ ( "token", JE.string model.token ), ( "zones", JE.list JE.int model.biomes ) ] (\_ -> NoOp) (D.succeed ())
+
+    else
+        Cmd.none
 
 
 {-| A crossing near you just started flashing: a train is on its way.
@@ -2663,6 +2704,9 @@ friendsCard model =
 zoneName : Int -> String
 zoneName z =
     case z of
+        11 ->
+            "🍁 Crimson Forest"
+
         10 ->
             "🏙️ The Big City"
 

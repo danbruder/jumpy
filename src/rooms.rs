@@ -80,7 +80,10 @@ struct Seat {
 
 /// Hoppers a page may play as; anything else shows as the default.
 /// Every zone, in the order a world goes through them.
-pub const ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 6, 7, 5];
+pub const ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 5];
+
+/// The zones a world uses until someone picks: all but the Crimson Forest.
+pub const DEFAULT_ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 6, 7, 5];
 
 /// The zones a page asked for, in world order. None (or nothing valid)
 /// means all of them.
@@ -88,7 +91,7 @@ pub fn clean_zones(v: &Value) -> Vec<u8> {
     let asked: Vec<u8> = v.as_array().map(|a| a.iter().filter_map(|z| z.as_u64()).filter_map(|z| u8::try_from(z).ok()).collect()).unwrap_or_default();
     let picked: Vec<u8> = ZONES.iter().copied().filter(|z| asked.contains(z)).collect();
     if picked.is_empty() {
-        ZONES.to_vec()
+        DEFAULT_ZONES.to_vec()
     } else {
         picked
     }
@@ -179,7 +182,7 @@ impl Hub {
         let room = rooms.entry(id.to_string()).or_insert_with(|| {
             Arc::new(Room {
                 id: id.to_string(),
-                state: Mutex::new(State { seats: vec![], phase: Phase::Lobby, round: 0, seed: 0, start_at: 0, empty_since: Some(now_ms()), race: false, zones: ZONES.to_vec() }),
+                state: Mutex::new(State { seats: vec![], phase: Phase::Lobby, round: 0, seed: 0, start_at: 0, empty_since: Some(now_ms()), race: false, zones: DEFAULT_ZONES.to_vec() }),
                 tx: broadcast::channel(256).0,
             })
         });
@@ -445,8 +448,9 @@ mod tests {
     #[test]
     fn zones_are_cleaned_into_world_order() {
         assert_eq!(clean_zones(&json!([3, 0, 99, 10])), vec![0, 10, 3]);
-        assert_eq!(clean_zones(&json!([])), ZONES.to_vec());
-        assert_eq!(clean_zones(&Value::Null), ZONES.to_vec());
+        assert_eq!(clean_zones(&json!([])), DEFAULT_ZONES.to_vec());
+        assert_eq!(clean_zones(&Value::Null), DEFAULT_ZONES.to_vec());
+        assert_eq!(clean_zones(&json!([11, 0])), vec![0, 11]);
     }
 
     use super::*;

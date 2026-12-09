@@ -54,6 +54,9 @@ module World exposing
     , scooter
     , waterTaxi
     , dino
+    , shroomCar
+    , logTruck
+    , defaultZones
     , submerged
     , sinkingSoon
     )
@@ -225,6 +228,16 @@ dino =
     35
 
 
+shroomCar : Int
+shroomCar =
+    36
+
+
+logTruck : Int
+logTruck =
+    37
+
+
 scooter : Int
 scooter =
     34
@@ -363,7 +376,7 @@ difficulty y =
 
 init : Int -> World
 init seed =
-    initWith allZones seed
+    initWith defaultZones seed
 
 
 {-| A world that goes through only these zones (in world order). An empty
@@ -379,7 +392,7 @@ initWith zs seed =
         { seed = seed
         , zones =
             if List.isEmpty picked then
-                allZones
+                defaultZones
 
             else
                 picked
@@ -390,11 +403,19 @@ initWith zs seed =
 
 {-| Every zone, in the order a world goes through them: meadow (0), beach
 (9), city (10), desert (2), volcano (4), snow (1), night (3), sakura (6),
-North Pole (7), Rainbow Realm (5).
+Crimson Forest (11), North Pole (7), Rainbow Realm (5).
 -}
 allZones : List Int
 allZones =
-    [ 0, 9, 10, 2, 4, 1, 3, 6, 7, 5 ]
+    [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 5 ]
+
+
+{-| The zones on until someone picks their own: everything but the
+Crimson Forest, which you turn on yourself.
+-}
+defaultZones : List Int
+defaultZones =
+    List.filter ((/=) 11) allZones
 
 
 {-| The daily challenge keeps to the basics, so it's the same for everyone.
@@ -627,6 +648,9 @@ build seed zones y kind g prev =
                             8 ->
                                 ghost
 
+                            11 ->
+                                logTruck
+
                             9 ->
                                 surfVan
 
@@ -671,6 +695,9 @@ build seed zones y kind g prev =
 
                             8 ->
                                 Just pumpkin
+
+                            11 ->
+                                Just shroomCar
 
                             9 ->
                                 Just crab

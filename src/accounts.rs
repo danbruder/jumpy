@@ -30,11 +30,13 @@ pub struct Account {
     pub coins: i64,
     pub owned: Vec<String>,
     pub skin: String,
+    /// The worlds they've picked, once they have.
+    pub zones: Option<Vec<u8>>,
 }
 
 impl Account {
     pub fn json(&self) -> Value {
-        json!({"name": self.name, "coins": self.coins, "owned": self.owned, "skin": self.skin})
+        json!({"name": self.name, "coins": self.coins, "owned": self.owned, "skin": self.skin, "zones": self.zones})
     }
 }
 
@@ -133,13 +135,14 @@ pub fn logout(conn: &Connection, token: &str) -> Result<()> {
 
 fn by_key(conn: &Connection, key: &str) -> Result<Option<Account>> {
     Ok(conn
-        .query_row("SELECT key, name, coins, owned, skin FROM accounts WHERE key = ?1", [key], |r| {
+        .query_row("SELECT key, name, coins, owned, skin, zones FROM accounts WHERE key = ?1", [key], |r| {
             Ok(Account {
                 key: r.get(0)?,
                 name: r.get(1)?,
                 coins: r.get(2)?,
                 owned: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
                 skin: r.get(4)?,
+                zones: serde_json::from_str(&r.get::<_, String>(5)?).ok(),
             })
         })
         .optional()?)
@@ -164,6 +167,12 @@ pub fn save_wallet(conn: &Connection, key: &str, wallet: Wallet) -> Result<()> {
         "UPDATE accounts SET coins = ?2, owned = ?3, skin = ?4 WHERE key = ?1",
         params![key, wallet.coins.clamp(0, MAX_COINS), serde_json::to_string(&owned)?, skin],
     )?;
+    Ok(())
+}
+
+/// Save the worlds they've picked (already cleaned).
+pub fn save_zones(conn: &Connection, key: &str, zones: &[u8]) -> Result<()> {
+    conn.execute("UPDATE accounts SET zones = ?2 WHERE key = ?1", params![key, serde_json::to_string(zones)?])?;
     Ok(())
 }
 
@@ -266,6 +275,9 @@ mod tests {
         let w = db.write();
         assert!(claim(&w, "Dan", "short", wallet()).is_err(), "password too short");
         let (acc, token) = claim(&w, "  Dan ", "hopper123", wallet()).unwrap();
+        assert_eq!(acc.zones, None, "no worlds picked yet");
+        save_zones(&w, &acc.key, &[0, 3]).unwrap();
+        assert_eq!(by_token(&w, &token).unwrap().unwrap().zones, Some(vec![0, 3]));
         assert_eq!(acc.name, "Dan");
         assert_eq!(acc.coins, 50);
         assert!(claimed(&w, "DAN").unwrap());

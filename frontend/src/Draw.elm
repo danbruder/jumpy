@@ -158,6 +158,9 @@ palette z =
         6 ->
             { grassA = "#bfe39a", grassB = "#b5da8e", road = "#5b5866", roadEdge = "#4c4957", dash = "#f4efe6", water = "#5fc3cf", waterEdge = "#4aaebb", streak = "#c9f1f4", rail = "#cdbca6" }
 
+        11 ->
+            { grassA = "#7d3438", grassB = "#743034", road = "#3d3438", roadEdge = "#332b2f", dash = "#e8a06b", water = "#2f6f7a", waterEdge = "#265c66", streak = "#7fb8bf", rail = "#5e4440" }
+
         10 ->
             { grassA = "#dfe2e8", grassB = "#d6dae1", road = "#4f5462", roadEdge = "#434755", dash = "#f2f2f2", water = "#3f86b8", waterEdge = "#336f9a", streak = "#8cc3e6", rail = "#b4b0aa" }
 
@@ -453,6 +456,21 @@ tuft r c =
                 Nothing
 
 
+    else if zone == 11 then
+        -- Crimson Forest: fallen leaves and tiny toadstools.
+        case modBy 6 h of
+            0 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.07", A.ry "0.04", A.fill "#e8573a", A.transform ("rotate(" ++ String.fromInt (modBy 180 h) ++ " " ++ f x ++ " " ++ f y ++ ")") ] [])
+
+            1 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.06", A.ry "0.035", A.fill "#f2a03d", A.transform ("rotate(" ++ String.fromInt (modBy 180 (h // 3)) ++ " " ++ f x ++ " " ++ f y ++ ")") ] [])
+
+            2 ->
+                Just (g [] [ rect [ A.x (f (x - 0.015)), A.y (f y), A.width "0.03", A.height "0.06", A.fill "#f4ead8" ] [], ellipse [ A.cx (f x), A.cy (f y), A.rx "0.05", A.ry "0.03", A.fill "#d8323f" ] [] ])
+
+            _ ->
+                Nothing
+
     else if zone == 9 then
         -- Beach: shells, starfish and footprints.
         case modBy 8 h of
@@ -564,6 +582,14 @@ pad zone y c =
             , rect [ A.x (f (cx - 0.04)), A.y (f (y + 0.16)), A.width "0.08", A.height "0.12", A.rx "0.02", A.fill "#5a7a2e" ] []
             ]
 
+
+    else if zone == 11 then
+        -- A giant fallen maple leaf, floating.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.58)), A.rx "0.42", A.ry "0.32", A.fill "rgba(0,0,0,0.15)" ] []
+            , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (y + 0.18) ++ " l0.12 0.18 l0.26 -0.06 l-0.06 0.22 l0.12 0.12 l-0.2 0.06 l0.02 0.18 l-0.26 -0.1 l-0.26 0.1 l0.02 -0.18 l-0.2 -0.06 l0.12 -0.12 l-0.06 -0.22 l0.26 0.06 z"), A.fill "#d8323f", A.strokeLinejoin "round" ] []
+            , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (y + 0.3) ++ " l0 0.46 m0 -0.2 l-0.16 -0.12 m0.16 0.12 l0.16 -0.12"), A.stroke "#a3222d", A.strokeWidth "0.025", A.fill "none" ] []
+            ]
 
     else if zone == 9 then
         -- A big floating swim ring to stand on.
@@ -1035,6 +1061,9 @@ tree zone x y h =
         9 ->
             beach x y h
 
+        11 ->
+            crimson x y h
+
         3 ->
             leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
 
@@ -1281,6 +1310,9 @@ bunting zone y =
     let
         flags =
             case zone of
+                11 ->
+                    [ "#d8323f", "#f2a03d", "#efe2c8" ]
+
                 9 ->
                     [ "#ff7f6b", "#3fc1d6", "#ffd65c" ]
 
@@ -1763,6 +1795,163 @@ lavaBubble t r y i =
             , circle [ A.cx (f (x - 0.12)), A.cy (f (by - 0.14)), A.r "0.03", A.fill "#ffc94d" ] []
             , circle [ A.cx (f (x + 0.14)), A.cy (f (by - 0.1)), A.r "0.025", A.fill "#ffc94d" ] []
             ]
+
+
+{-| The Crimson Forest: maples in deep reds, giant spotted toadstools and
+mossy stumps.
+-}
+crimson : Float -> Float -> Int -> Svg msg
+crimson x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.05)), A.cy (f (y + 0.8)), A.rx "0.42", A.ry "0.15", A.fill "rgba(40,10,15,0.3)" ] []
+    in
+    case modBy 7 h of
+        0 ->
+            -- A giant toadstool.
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.1)), A.y (f (base - 0.5)), A.width "0.2", A.height "0.5", A.rx "0.08", A.fill "#f4ead8" ] []
+                , Svg.path [ A.d ("M" ++ f (cx - 0.42) ++ " " ++ f (base - 0.46) ++ " Q" ++ f (cx - 0.4) ++ " " ++ f (base - 0.96) ++ " " ++ f cx ++ " " ++ f (base - 0.96) ++ " Q" ++ f (cx + 0.4) ++ " " ++ f (base - 0.96) ++ " " ++ f (cx + 0.42) ++ " " ++ f (base - 0.46) ++ " Z"), A.fill "#d8323f" ] []
+                , rect [ A.x (f (cx - 0.42)), A.y (f (base - 0.5)), A.width "0.84", A.height "0.06", A.rx "0.03", A.fill "#a3222d" ] []
+                , circle [ A.cx (f (cx - 0.18)), A.cy (f (base - 0.7)), A.r "0.07", A.fill "#fff6ea" ] []
+                , circle [ A.cx (f (cx + 0.12)), A.cy (f (base - 0.82)), A.r "0.06", A.fill "#fff6ea" ] []
+                , circle [ A.cx (f (cx + 0.24)), A.cy (f (base - 0.6)), A.r "0.05", A.fill "#fff6ea" ] []
+                , circle [ A.cx (f (cx - 0.02)), A.cy (f (base - 0.6)), A.r "0.04", A.fill "#fff6ea" ] []
+                ]
+
+        1 ->
+            -- A mossy stump.
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.3)), A.y (f (base - 0.42)), A.width "0.6", A.height "0.42", A.rx "0.06", A.fill "#6b3f2c" ] []
+                , ellipse [ A.cx (f cx), A.cy (f (base - 0.42)), A.rx "0.3", A.ry "0.1", A.fill "#c9915c" ] []
+                , ellipse [ A.cx (f cx), A.cy (f (base - 0.42)), A.rx "0.16", A.ry "0.05", A.fill "none", A.stroke "#a5703f", A.strokeWidth "0.025" ] []
+                , ellipse [ A.cx (f (cx - 0.18)), A.cy (f (base - 0.06)), A.rx "0.2", A.ry "0.08", A.fill "#5f8a3e" ] []
+                , circle [ A.cx (f (cx + 0.22)), A.cy (f (base - 0.24)), A.r "0.06", A.fill "#ff9b3d" ] []
+                ]
+
+        _ ->
+            -- A maple in full crimson.
+            let
+                ( leafA, leafB ) =
+                    case modBy 3 (h // 7) of
+                        0 ->
+                            ( "#d8323f", "#a3222d" )
+
+                        1 ->
+                            ( "#e8573a", "#b83e26" )
+
+                        _ ->
+                            ( "#b8243f", "#86182c" )
+
+                tall =
+                    modBy 2 (h // 11) == 0
+
+                lift =
+                    if tall then
+                        0.25
+
+                    else
+                        0
+            in
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.07)), A.y (f (base - 0.45 - lift)), A.width "0.14", A.height (f (0.45 + lift)), A.fill "#4a2a24" ] []
+                , circle [ A.cx (f (cx - 0.2)), A.cy (f (base - 0.62 - lift)), A.r "0.26", A.fill leafB ] []
+                , circle [ A.cx (f (cx + 0.2)), A.cy (f (base - 0.62 - lift)), A.r "0.26", A.fill leafB ] []
+                , circle [ A.cx (f cx), A.cy (f (base - 0.86 - lift)), A.r "0.3", A.fill leafB ] []
+                , circle [ A.cx (f (cx - 0.16)), A.cy (f (base - 0.68 - lift)), A.r "0.22", A.fill leafA ] []
+                , circle [ A.cx (f (cx + 0.16)), A.cy (f (base - 0.68 - lift)), A.r "0.22", A.fill leafA ] []
+                , circle [ A.cx (f cx), A.cy (f (base - 0.9 - lift)), A.r "0.25", A.fill leafA ] []
+                , circle [ A.cx (f (cx - 0.1)), A.cy (f (base - 1.0 - lift)), A.r "0.07", A.fill "rgba(255,255,255,0.22)" ] []
+                ]
+
+
+{-| A mushroom car: a spotted red cap on a little cream body.
+-}
+shroomCar : Float -> Float -> Float -> List (Svg msg)
+shroomCar x y len =
+    let
+        cx =
+            x + len / 2
+    in
+    [ rect [ A.x (f (x + 0.12)), A.y (f (y + 0.34)), A.width (f (len - 0.24)), A.height "0.46", A.rx "0.14", A.fill "#e6d8bf" ] []
+    , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.34)), A.width (f (len - 0.24)), A.height "0.34", A.rx "0.14", A.fill "#f6ecda" ] []
+    , rect [ A.x (f (cx - 0.12)), A.y (f (y + 0.42)), A.width "0.24", A.height "0.2", A.rx "0.05", A.fill "#4a2a24" ] []
+    , Svg.path [ A.d ("M" ++ f x ++ " " ++ f (y + 0.38) ++ " Q" ++ f x ++ " " ++ f (y - 0.2) ++ " " ++ f cx ++ " " ++ f (y - 0.2) ++ " Q" ++ f (x + len) ++ " " ++ f (y - 0.2) ++ " " ++ f (x + len) ++ " " ++ f (y + 0.38) ++ " Z"), A.fill "#d8323f" ] []
+    , circle [ A.cx (f (cx - 0.3)), A.cy (f (y + 0.12)), A.r "0.07", A.fill "#fff6ea" ] []
+    , circle [ A.cx (f (cx + 0.05)), A.cy (f (y - 0.04)), A.r "0.08", A.fill "#fff6ea" ] []
+    , circle [ A.cx (f (cx + 0.36)), A.cy (f (y + 0.14)), A.r "0.06", A.fill "#fff6ea" ] []
+    ]
+
+
+{-| A log truck hauling red-barked timber.
+-}
+logTruck : Bool -> Float -> Float -> Float -> List (Svg msg)
+logTruck right x y len =
+    let
+        cab =
+            if right then
+                x + len - 0.66
+
+            else
+                x
+
+        bedX =
+            if right then
+                x
+
+            else
+                x + 0.72
+
+        bedW =
+            len - 0.72
+
+        logRow dy =
+            [ rect [ A.x (f bedX), A.y (f (y + dy)), A.width (f bedW), A.height "0.24", A.rx "0.12", A.fill "#8a3a2c" ] []
+            , ellipse [ A.cx (f (if right then bedX + 0.08 else bedX + bedW - 0.08)), A.cy (f (y + dy + 0.12)), A.rx "0.08", A.ry "0.11", A.fill "#e0b07c" ] []
+            ]
+    in
+    [ rect [ A.x (f bedX), A.y (f (y + 0.56)), A.width (f bedW), A.height "0.2", A.rx "0.04", A.fill "#3b3b44" ] [] ]
+        ++ logRow 0.36
+        ++ logRow 0.12
+        ++ logRow -0.12
+        ++ [ rect [ A.x (f (bedX + 0.3)), A.y (f (y - 0.14)), A.width "0.05", A.height "0.9", A.fill "#3b3b44" ] []
+           , rect [ A.x (f (bedX + bedW - 0.35)), A.y (f (y - 0.14)), A.width "0.05", A.height "0.9", A.fill "#3b3b44" ] []
+           , rect [ A.x (f cab), A.y (f (y + 0.06)), A.width "0.66", A.height "0.76", A.rx "0.16", A.fill "#2f6b48" ] []
+           , rect [ A.x (f cab), A.y (f (y + 0.06)), A.width "0.66", A.height "0.58", A.rx "0.16", A.fill "#3f8a5e" ] []
+           , rect [ A.x (f (if right then cab + 0.36 else cab + 0.1)), A.y (f (y + 0.14)), A.width "0.2", A.height "0.32", A.rx "0.05", A.fill "#cfe8ff" ] []
+           ]
+
+
+{-| A mossy log with toadstools sprouting from it, for crimson rivers.
+-}
+shroomLog : Float -> Float -> World.Mover -> Svg msg
+shroomLog x y m =
+    let
+        cap dx s =
+            g []
+                [ rect [ A.x (f (x + dx - 0.025)), A.y (f (y + 0.12)), A.width "0.05", A.height "0.12", A.fill "#f4ead8" ] []
+                , ellipse [ A.cx (f (x + dx)), A.cy (f (y + 0.12)), A.rx (f s), A.ry (f (s * 0.6)), A.fill "#d8323f" ] []
+                , circle [ A.cx (f (x + dx - s * 0.3)), A.cy (f (y + 0.1)), A.r "0.02", A.fill "#fff6ea" ] []
+                ]
+    in
+    g []
+        [ rect [ A.x (f x), A.y (f (y + 0.22)), A.width (f m.len), A.height "0.68", A.rx "0.3", A.fill "#4a2a24" ] []
+        , rect [ A.x (f x), A.y (f (y + 0.14)), A.width (f m.len), A.height "0.62", A.rx "0.3", A.fill "#7a3f2e" ] []
+        , rect [ A.x (f (x + 0.2)), A.y (f (y + 0.14)), A.width (f (m.len - 0.5)), A.height "0.14", A.rx "0.07", A.fill "#5f8a3e" ] []
+        , ellipse [ A.cx (f (x + m.len - 0.2)), A.cy (f (y + 0.45)), A.rx "0.16", A.ry "0.27", A.fill "#c9915c" ] []
+        , cap (m.len * 0.3) 0.11
+        , cap (m.len * 0.38) 0.07
+        , cap (m.len * 0.7) 0.09
+        ]
 
 
 {-| The North Pole's scenery: decorated fir trees, candy canes, stacks of
@@ -2260,6 +2449,9 @@ zoneCarColors zone city =
 
             5 ->
                 [ ( "#ffb3c7", "#e891a8" ), ( "#ffe08a", "#e6c266" ), ( "#a8e6cf", "#86c9b1" ), ( "#c7b8ff", "#a796e6" ), ( "#9fd8ff", "#7bb8e6" ), ( "#ffcfa1", "#e6af80" ) ]
+
+            11 ->
+                [ ( "#8e2f3a", "#6f2230" ), ( "#c4572f", "#a24423" ), ( "#e8a23d", "#c4832a" ), ( "#3f6b4e", "#2f5240" ), ( "#efe2c8", "#d2c3a5" ), ( "#6b4a6b", "#523852" ) ]
 
             9 ->
                 [ ( "#ff7f6b", "#e0604d" ), ( "#3fc1d6", "#2aa0b4" ), ( "#ffd65c", "#e6b83a" ), ( "#7ed9b0", "#5cbb91" ), ( "#ffffff", "#dfe4ea" ), ( "#ff9fc4", "#e57ea4" ) ]
@@ -2953,6 +3145,12 @@ vehicle r x y m =
                     else if m.look == World.surfVan then
                         surfVan right x y len
 
+                    else if m.look == World.shroomCar then
+                        shroomCar x y len
+
+                    else if m.look == World.logTruck then
+                        logTruck right x y len
+
                     else if m.look == World.tanker then
                         tanker right x y len
 
@@ -3372,6 +3570,9 @@ floater zone city right t x y m =
 
             else if zone == 2 && not city then
                 g [ A.class "plank-raft" ] [ plankRaft (x + dx) y m ]
+
+            else if zone == 11 && not city then
+                shroomLog (x + dx) y m
 
             else if zone == 9 && not city then
                 g [ A.class "swim-rings" ] [ swimRings (x + dx) y m ]

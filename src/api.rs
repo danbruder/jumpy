@@ -181,6 +181,12 @@ pub async fn dispatch(app: &App, method: &str, body: &Value) -> Result<Value> {
             let b: TokenIn = parse(body)?;
             Ok(json!({"account": signed_in(app, &b.token)?.json()}))
         }
+        "saveZones" => {
+            let acc = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            let zones = crate::rooms::clean_zones(&body["zones"]);
+            accounts::save_zones(&app.db.write(), &acc.key, &zones)?;
+            Ok(json!({"zones": zones}))
+        }
         "saveWallet" => {
             let b: SaveWalletIn = parse(body)?;
             let acc = signed_in(app, &b.token)?;

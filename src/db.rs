@@ -14,6 +14,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("0001_init", include_str!("migrations/0001_init.sql")),
     ("0002_accounts", include_str!("migrations/0002_accounts.sql")),
     ("0003_no_recovery", include_str!("migrations/0003_no_recovery.sql")),
+    ("0004_account_zones", include_str!("migrations/0004_account_zones.sql")),
 ];
 
 fn configure(conn: &Connection) -> rusqlite::Result<()> {
