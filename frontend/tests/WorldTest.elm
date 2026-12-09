@@ -87,7 +87,7 @@ suite =
                         List.all (\r -> not (has World.doubleDecker r) || World.city r.y) rows
 
                     sushiInSakura =
-                        List.all (\r -> not (has World.sushi r) || World.zone r.y == 6 && not (World.city r.y)) rows
+                        List.all (\r -> not (has World.sushi r) || r.zone == 6 && not (World.city r.y)) rows
 
                     breakfast =
                         List.filter (has World.bacon) rows
@@ -99,9 +99,40 @@ suite =
         , test "city and nature take turns in stretches" <|
             \_ ->
                 Expect.equal [ False, False, True, True, False, True ] (List.map World.city [ -3, 10, 25, 49, 50, 75 ])
-        , test "zones change every thirty rows" <|
+        , test "zones come in a fixed order and last 20 to 40 rows" <|
             \_ ->
-                Expect.equal [ 0, 1, 7, 2, 4, 8, 5, 6, 3, 0 ] (List.map World.zone [ 5, 45, 75, 119, 135, 165, 195, 225, 255, 270 ])
+                let
+                    zones =
+                        List.map (World.zone 42) (List.range 0 600)
+
+                    runs =
+                        List.foldr
+                            (\z acc ->
+                                case acc of
+                                    ( z2, n ) :: rest ->
+                                        if z == z2 then
+                                            ( z2, n + 1 ) :: rest
+
+                                        else
+                                            ( z, 1 ) :: acc
+
+                                    [] ->
+                                        [ ( z, 1 ) ]
+                            )
+                            []
+                            zones
+
+                    middle =
+                        runs |> List.drop 1 |> List.reverse |> List.drop 1
+
+                    lengthsOk =
+                        List.all (\( _, n ) -> n >= 20 && n <= 40) middle && List.length middle > 10
+                in
+                Expect.equal ( [ 0, 1, 7, 2, 4, 8, 5, 6, 3, 0 ], True, True )
+                    ( List.map Tuple.first runs |> List.take 10
+                    , lengthsOk
+                    , World.zone 1 300 /= World.zone 2 300 || World.zone 1 100 /= World.zone 2 100 || World.zone 1 500 /= World.zone 2 500
+                    )
         , test "some logs sink deeper in, and you can't stand on one under water" <|
             \_ ->
                 let

@@ -1522,9 +1522,9 @@ frame now model0 =
 
                 -- First time over a zone's edge this run.
                 arrived =
-                    run2.me.y >= 30
+                    run2.me.y >= 20
                         && run2.me.y > run.me.best
-                        && World.zone run2.me.y /= World.zone run.me.best
+                        && World.zone run2.world.seed run2.me.y /= World.zone run2.world.seed run.me.best
                         && run2.me.dead == Nothing
                         && not run2.watching
 
@@ -1570,7 +1570,7 @@ frame now model0 =
                         , emotes = List.filter (\e -> now - e.at < 2500) model.emotes
                         , banner =
                             if arrived then
-                                Just ( World.zone run2.me.y, now )
+                                Just ( World.zone run2.world.seed run2.me.y, now )
 
                             else
                                 model.banner

@@ -188,7 +188,7 @@ ground r =
             modBy 2 r.y == 0
 
         pal =
-            palette (World.zone r.y)
+            palette (r.zone)
     in
     case r.kind of
         Grass ->
@@ -240,7 +240,7 @@ ground r =
             g []
                 [ band pal.water
                 , rect [ A.x "-30", A.y (f y), A.width "71", A.height "0.12", A.fill pal.waterEdge ] []
-                , g [] (List.map (pad (World.zone r.y) y) r.pads)
+                , g [] (List.map (pad (r.zone) y) r.pads)
                 ]
 
         Rail ->
@@ -258,7 +258,7 @@ pavement : Row -> Float -> Svg msg
 pavement r y =
     let
         zone =
-            World.zone r.y
+            r.zone
 
         ( slab, seam, kerb ) =
             case zone of
@@ -332,7 +332,7 @@ tuft r c =
         y =
             toFloat -r.y + 0.25 + toFloat (modBy 50 (h // 64)) / 100
         zone =
-            World.zone r.y
+            r.zone
     in
     if zone == 1 then
         -- Snow: little drifts and sparkles.
@@ -557,10 +557,10 @@ water t r =
                         x =
                             World.moverX { r | speed = r.speed * 0.6 } t m
                     in
-                    rect [ A.x (f x), A.y (f (y + 0.3 + toFloat (modBy 3 (i + r.look)) * 0.18)), A.width "0.55", A.height "0.05", A.rx "0.025", A.fill (palette (World.zone r.y)).streak, A.opacity "0.8" ] []
+                    rect [ A.x (f x), A.y (f (y + 0.3 + toFloat (modBy 3 (i + r.look)) * 0.18)), A.width "0.55", A.height "0.05", A.rx "0.025", A.fill (palette (r.zone)).streak, A.opacity "0.8" ] []
                 )
                 (List.range 0 7)
-                ++ (if World.zone r.y == 6 then
+                ++ (if r.zone == 6 then
                         List.map (koi t r y) (List.range 0 2)
 
                     else
@@ -622,7 +622,7 @@ layer t taken r pips fx =
             toFloat -r.y
 
         zone =
-            World.zone r.y
+            r.zone
 
         movers =
             case r.kind of
@@ -725,12 +725,12 @@ trees _ r =
     in
     if World.city r.y then
         g []
-            (List.map (\( c, h ) -> tower (World.zone r.y) (c < 0 || c >= World.cols) (toFloat c) y h) border
-                ++ List.map (\( c, h ) -> tower (World.zone r.y) False (toFloat c) y h) playable
+            (List.map (\( c, h ) -> tower (r.zone) (c < 0 || c >= World.cols) (toFloat c) y h) border
+                ++ List.map (\( c, h ) -> tower (r.zone) False (toFloat c) y h) playable
             )
 
     else
-        g [] (List.map (\( c, h ) -> tree (World.zone r.y) (toFloat c) y h) (border ++ playable))
+        g [] (List.map (\( c, h ) -> tree (r.zone) (toFloat c) y h) (border ++ playable))
 
 
 {-| A little skyscraper, the city's answer to a tree. Ones beside the
@@ -2018,7 +2018,7 @@ vehicle : Row -> Float -> Float -> World.Mover -> Svg msg
 vehicle r x y m =
     let
         ( body, dark ) =
-            List.drop m.look (zoneCarColors (World.zone r.y) (World.city r.y)) |> List.head |> Maybe.withDefault ( "#ff6b6b", "#d94848" )
+            List.drop m.look (zoneCarColors (r.zone) (World.city r.y)) |> List.head |> Maybe.withDefault ( "#ff6b6b", "#d94848" )
 
         len =
             m.len

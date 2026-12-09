@@ -236,6 +236,7 @@ type alias Row =
     , phase : Float
     , look : Int
     , coins : List Int
+    , zone : Int
     }
 
 
@@ -398,7 +399,7 @@ build seed y kind g prev =
                 -1
 
         base =
-            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999, coins = [] }
+            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999, coins = [], zone = zone seed y }
     in
     case kind of
         Grass ->
@@ -451,7 +452,7 @@ build seed y kind g prev =
                     pick (r 16) 2 (if truck then 3 else 4)
 
                 z =
-                    zone y
+                    zone seed y
 
                 -- Each zone has its own specials: a long one for truck
                 -- lanes and a short one for car lanes. City stretches
@@ -634,43 +635,70 @@ withCoins chance where_ r =
         r
 
 
-{-| Which part of the world row y is in. Every 30 rows the look moves
-on: meadow (0), snow (1), North Pole (7), desert (2), volcano (4),
-Halloween (8), rainbow (5), sakura (6), night (3), then round again.
+{-| Which part of the world row y is in, for a world's seed. The look
+moves on in a fixed order: meadow (0), snow (1), North Pole (7), desert
+(2), volcano (4), Halloween (8), rainbow (5), sakura (6), night (3), then
+round again. Each zone lasts 20 to 40 rows, picked from the seed, so
+everyone on the same seed sees the same changes.
 -}
-zone : Int -> Int
-zone y =
+zone : Int -> Int -> Int
+zone seed y =
     if y < 0 then
         0
 
     else
-        case modBy 9 (y // 30) of
-            0 ->
-                0
+        zoneFrom seed y 0 0
 
-            1 ->
-                1
 
-            2 ->
-                7
+zoneFrom : Int -> Int -> Int -> Int -> Int
+zoneFrom seed y start i =
+    let
+        len =
+            zoneLength seed i
+    in
+    if y < start + len then
+        zoneOrder (modBy 9 i)
 
-            3 ->
-                2
+    else
+        zoneFrom seed y (start + len) (i + 1)
 
-            4 ->
-                4
 
-            5 ->
-                8
+{-| How many rows the i-th zone of a run lasts: 20 to 40.
+-}
+zoneLength : Int -> Int -> Int
+zoneLength seed i =
+    20 + modBy 21 (hash (hash seed 4241) i)
 
-            6 ->
-                5
 
-            7 ->
-                6
+zoneOrder : Int -> Int
+zoneOrder k =
+    case k of
+        0 ->
+            0
 
-            _ ->
-                3
+        1 ->
+            1
+
+        2 ->
+            7
+
+        3 ->
+            2
+
+        4 ->
+            4
+
+        5 ->
+            8
+
+        6 ->
+            5
+
+        7 ->
+            6
+
+        _ ->
+            3
 
 
 {-| Whether row y is in a city stretch. The road alternates between
@@ -760,7 +788,7 @@ row y world =
 
         Nothing ->
             -- Behind the start: a hedge of trees.
-            { y = y, kind = Grass, trees = List.range 0 (cols - 1), pads = [], dir = 1, speed = 0, movers = [], period = 0, phase = 0, look = abs y * 37, coins = [] }
+            { y = y, kind = Grass, trees = List.range 0 (cols - 1), pads = [], dir = 1, speed = 0, movers = [], period = 0, phase = 0, look = abs y * 37, coins = [], zone = 0 }
 
 
 loop : Float -> Float -> Float
