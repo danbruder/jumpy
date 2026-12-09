@@ -327,6 +327,38 @@ pavement r y =
 
             else
                 Nothing
+
+        -- Manhole covers, and pigeons pecking about.
+        street c =
+            let
+                h =
+                    World.hash (r.look + 404) c
+
+                x =
+                    toFloat c + 0.25 + toFloat (modBy 50 h) / 100
+            in
+            if List.member c r.trees then
+                Nothing
+
+            else if modBy 23 h == 0 then
+                Just
+                    (g []
+                        [ ellipse [ A.cx (f x), A.cy (f (y + 0.3)), A.rx "0.18", A.ry "0.1", A.fill "#8a8f9c" ] []
+                        , ellipse [ A.cx (f x), A.cy (f (y + 0.3)), A.rx "0.13", A.ry "0.07", A.fill "none", A.stroke "#a3a7b0", A.strokeWidth "0.02" ] []
+                        ]
+                    )
+
+            else if modBy 29 h == 1 then
+                Just
+                    (g []
+                        [ ellipse [ A.cx (f x), A.cy (f (y + 0.72)), A.rx "0.09", A.ry "0.06", A.fill "#8d93a3" ] []
+                        , circle [ A.cx (f (x + 0.08)), A.cy (f (y + 0.66)), A.r "0.04", A.fill "#6b7385" ] []
+                        , circle [ A.cx (f (x + 0.1)), A.cy (f (y + 0.65)), A.r "0.01", A.fill "#ff9b3d" ] []
+                        ]
+                    )
+
+            else
+                Nothing
     in
     g []
         (rect [ A.x "-30", A.y (f y), A.width "71", A.height "1.02", A.fill slab ] []
@@ -334,6 +366,7 @@ pavement r y =
             :: rect [ A.x "-30", A.y (f (y + 0.94)), A.width "71", A.height "0.08", A.fill kerb ] []
             :: List.map (\c -> rect [ A.x (f (toFloat c)), A.y (f y), A.width "0.03", A.height "0.94", A.fill seam ] []) (List.range -8 18)
             ++ List.filterMap hydrant (List.range -2 (World.cols + 1))
+            ++ List.filterMap street (List.range -2 (World.cols + 1))
         )
 
 
@@ -782,7 +815,10 @@ behind them still shows.
 -}
 tower : Int -> Bool -> Float -> Float -> Int -> Svg msg
 tower zone tall x y h =
-    if zone == 6 then
+    if zone == 10 then
+        cityProp tall x y h
+
+    else if zone == 6 then
         pagoda tall x y h
 
     else
@@ -1292,6 +1328,313 @@ bunting zone y =
         (Svg.path [ A.d ("M-30 " ++ f top ++ " L41 " ++ f top), A.stroke "rgba(80,60,40,0.45)", A.strokeWidth "0.03" ] []
             :: List.map flag (List.range -24 46)
         )
+
+
+{-| The city's props. Beside the road: tall buildings, glass towers and the
+odd clock tower. Where you hop: low buildings, little shops with striped
+awnings, street trees in planters and food carts.
+-}
+cityProp : Bool -> Float -> Float -> Int -> Svg msg
+cityProp tall x y h =
+    if tall then
+        case modBy 5 (h // 3) of
+            0 ->
+                glassTower x y h
+
+            1 ->
+                if modBy 4 (h // 17) == 0 then
+                    clockTower x y h
+
+                else
+                    building 10 True x y h
+
+            _ ->
+                building 10 True x y h
+
+    else
+        case modBy 6 (h // 5) of
+            0 ->
+                shop x y h
+
+            1 ->
+                streetTree x y h
+
+            2 ->
+                foodCart x y h
+
+            3 ->
+                shop x y (h + 1)
+
+            _ ->
+                building 10 False x y h
+
+
+citySha : Float -> Float -> Svg msg
+citySha x y =
+    ellipse [ A.cx (f (x + 0.56)), A.cy (f (y + 0.84)), A.rx "0.46", A.ry "0.14", A.fill "rgba(30,40,60,0.22)" ] []
+
+
+{-| A glass tower: tall blue panes with a sheen running across them.
+-}
+glassTower : Float -> Float -> Int -> Svg msg
+glassTower x y h =
+    let
+        base =
+            y + 0.84
+
+        hgt =
+            2.2 + toFloat (modBy 4 (h // 11)) * 0.3
+
+        left =
+            x + 0.1
+
+        roofY =
+            base - hgt
+
+        ( glass, frame ) =
+            if modBy 2 (h // 13) == 0 then
+                ( "#7ec3e8", "#4f8fb8" )
+
+            else
+                ( "#8fd6c9", "#53a596" )
+
+        band i =
+            rect [ A.x (f left), A.y (f (roofY + 0.2 + toFloat i * 0.25)), A.width "0.8", A.height "0.03", A.fill frame ] []
+    in
+    g []
+        ([ citySha x y
+         , rect [ A.x (f left), A.y (f roofY), A.width "0.8", A.height (f hgt), A.rx "0.05", A.fill glass ] []
+         , rect [ A.x (f (left + 0.38)), A.y (f roofY), A.width "0.04", A.height (f hgt), A.fill frame ] []
+         ]
+            ++ List.map band (List.range 0 (floor ((hgt - 0.3) / 0.25)))
+            ++ [ Svg.polygon [ A.points (f (left + 0.08) ++ "," ++ f (roofY + 0.5) ++ " " ++ f (left + 0.3) ++ "," ++ f (roofY + 0.2) ++ " " ++ f (left + 0.3) ++ "," ++ f (roofY + 0.5) ++ " " ++ f (left + 0.08) ++ "," ++ f (roofY + 0.8)), A.fill "rgba(255,255,255,0.35)" ] []
+               , rect [ A.x (f (left + 0.06)), A.y (f (roofY - 0.08)), A.width "0.68", A.height "0.1", A.rx "0.03", A.fill frame ] []
+               , rect [ A.x (f (left + 0.3)), A.y (f (base - 0.22)), A.width "0.2", A.height "0.22", A.rx "0.03", A.fill "#2f4a66" ] []
+               ]
+        )
+
+
+{-| A brick clock tower, the city's landmark.
+-}
+clockTower : Float -> Float -> Int -> Svg msg
+clockTower x y _ =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.84
+
+        top =
+            base - 2.4
+    in
+    g []
+        [ citySha x y
+        , rect [ A.x (f (cx - 0.3)), A.y (f (top + 0.5)), A.width "0.6", A.height "1.9", A.fill "#b5654a" ] []
+        , rect [ A.x (f (cx - 0.3)), A.y (f (top + 0.5)), A.width "0.12", A.height "1.9", A.fill "rgba(0,0,0,0.12)" ] []
+        , rect [ A.x (f (cx - 0.36)), A.y (f (top + 0.42)), A.width "0.72", A.height "0.12", A.fill "#d9c9a3" ] []
+        , Svg.polygon [ A.points (f (cx - 0.36) ++ "," ++ f (top + 0.42) ++ " " ++ f (cx + 0.36) ++ "," ++ f (top + 0.42) ++ " " ++ f cx ++ "," ++ f top), A.fill "#3f6b5a" ] []
+        , circle [ A.cx (f cx), A.cy (f (top + 0.84)), A.r "0.22", A.fill "#fff8e6" ] []
+        , circle [ A.cx (f cx), A.cy (f (top + 0.84)), A.r "0.22", A.fill "none", A.stroke "#d9c9a3", A.strokeWidth "0.04" ] []
+        , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (top + 0.84) ++ " l0 -0.14 M" ++ f cx ++ " " ++ f (top + 0.84) ++ " l0.1 0.04"), A.stroke "#2b2433", A.strokeWidth "0.035", A.strokeLinecap "round" ] []
+        , rect [ A.x (f (cx - 0.1)), A.y (f (top + 1.3)), A.width "0.2", A.height "0.3", A.rx "0.1", A.fill "#6b3a2c" ] []
+        , rect [ A.x (f (cx - 0.12)), A.y (f (base - 0.3)), A.width "0.24", A.height "0.3", A.rx "0.12", A.fill "#4a2a20" ] []
+        ]
+
+
+{-| A corner shop with a striped awning and a lit window.
+-}
+shop : Float -> Float -> Int -> Svg msg
+shop x y h =
+    let
+        left =
+            x + 0.08
+
+        base =
+            y + 0.84
+
+        ( wall, awn ) =
+            case modBy 4 (h // 7) of
+                0 ->
+                    ( "#f4c3a1", "#e94b3c" )
+
+                1 ->
+                    ( "#c8e6d0", "#2f8f5b" )
+
+                2 ->
+                    ( "#f2e6c8", "#3f86b8" )
+
+                _ ->
+                    ( "#e6d4f0", "#8a5ac8" )
+
+        stripe i =
+            rect [ A.x (f (left - 0.04 + toFloat i * 0.18)), A.y (f (base - 0.66)), A.width "0.09", A.height "0.2", A.fill "#ffffff" ] []
+    in
+    g []
+        ([ citySha x y
+         , rect [ A.x (f left), A.y (f (base - 0.9)), A.width "0.84", A.height "0.9", A.rx "0.04", A.fill wall ] []
+         , rect [ A.x (f left), A.y (f (base - 0.94)), A.width "0.84", A.height "0.1", A.rx "0.03", A.fill "rgba(0,0,0,0.12)" ] []
+         , rect [ A.x (f (left + 0.08)), A.y (f (base - 0.44)), A.width "0.42", A.height "0.3", A.rx "0.03", A.fill "#fff3c4" ] []
+         , rect [ A.x (f (left + 0.58)), A.y (f (base - 0.44)), A.width "0.18", A.height "0.44", A.rx "0.03", A.fill "#4a3a30" ] []
+         , rect [ A.x (f (left - 0.04)), A.y (f (base - 0.66)), A.width "0.92", A.height "0.2", A.rx "0.03", A.fill awn ] []
+         ]
+            ++ List.map stripe [ 0, 2, 4 ]
+            ++ [ Svg.path [ A.d ("M" ++ f (left - 0.04) ++ " " ++ f (base - 0.46) ++ String.concat (List.repeat 5 " q0.092 0.08 0.184 0")), A.fill awn ] [] ]
+        )
+
+
+{-| A street tree growing out of a round stone planter.
+-}
+streetTree : Float -> Float -> Int -> Svg msg
+streetTree x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.84
+
+        leaf =
+            if modBy 2 h == 0 then
+                ( "#5dbb63", "#46994d" )
+
+            else
+                ( "#7fc96b", "#5ea84d" )
+    in
+    g []
+        [ citySha x y
+        , rect [ A.x (f (cx - 0.3)), A.y (f (base - 0.26)), A.width "0.6", A.height "0.26", A.rx "0.08", A.fill "#9a9da6" ] []
+        , rect [ A.x (f (cx - 0.3)), A.y (f (base - 0.26)), A.width "0.6", A.height "0.08", A.rx "0.04", A.fill "#b8bbc3" ] []
+        , rect [ A.x (f (cx - 0.05)), A.y (f (base - 0.6)), A.width "0.1", A.height "0.36", A.fill "#7a5a3a" ] []
+        , circle [ A.cx (f cx), A.cy (f (base - 0.78)), A.r "0.34", A.fill (Tuple.second leaf) ] []
+        , circle [ A.cx (f (cx - 0.04)), A.cy (f (base - 0.84)), A.r "0.3", A.fill (Tuple.first leaf) ] []
+        , circle [ A.cx (f (cx - 0.12)), A.cy (f (base - 0.94)), A.r "0.08", A.fill "rgba(255,255,255,0.25)" ] []
+        ]
+
+
+{-| A street food cart with an umbrella: pretzels, or ice lollies.
+-}
+foodCart : Float -> Float -> Int -> Svg msg
+foodCart x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.84
+
+        ( body, brolly ) =
+            if modBy 2 (h // 3) == 0 then
+                ( "#e94b3c", "#ffd23f" )
+
+            else
+                ( "#3f86b8", "#ff8fb1" )
+    in
+    g []
+        [ citySha x y
+        , rect [ A.x (f (cx - 0.02)), A.y (f (base - 1.0)), A.width "0.04", A.height "0.6", A.fill "#8a8f9c" ] []
+        , Svg.path [ A.d ("M" ++ f (cx - 0.42) ++ " " ++ f (base - 0.86) ++ " Q" ++ f cx ++ " " ++ f (base - 1.22) ++ " " ++ f (cx + 0.42) ++ " " ++ f (base - 0.86) ++ " Z"), A.fill brolly ] []
+        , rect [ A.x (f (cx - 0.34)), A.y (f (base - 0.48)), A.width "0.68", A.height "0.36", A.rx "0.06", A.fill body ] []
+        , rect [ A.x (f (cx - 0.34)), A.y (f (base - 0.48)), A.width "0.68", A.height "0.08", A.rx "0.04", A.fill "#f4f5f8" ] []
+        , circle [ A.cx (f (cx - 0.2)), A.cy (f (base - 0.08)), A.r "0.09", A.fill "#2c2f3a" ] []
+        , circle [ A.cx (f (cx + 0.2)), A.cy (f (base - 0.08)), A.r "0.09", A.fill "#2c2f3a" ] []
+        , circle [ A.cx (f (cx - 0.1)), A.cy (f (base - 0.56)), A.r "0.07", A.fill "#c98a45" ] []
+        , circle [ A.cx (f (cx + 0.08)), A.cy (f (base - 0.56)), A.r "0.07", A.fill "#c98a45" ] []
+        ]
+
+
+{-| A yellow school bus.
+-}
+schoolBus : Bool -> Float -> Float -> Float -> List (Svg msg)
+schoolBus right x y len =
+    let
+        hood =
+            if right then
+                x + len - 0.36
+
+            else
+                x
+
+        bodyX =
+            if right then
+                x
+
+            else
+                x + 0.3
+
+        bodyW =
+            len - 0.3
+
+        win i =
+            rect [ A.x (f (bodyX + 0.14 + toFloat i * 0.34)), A.y (f (y + 0.02)), A.width "0.24", A.height "0.22", A.rx "0.04", A.fill "#cfe8ff" ] []
+    in
+    [ rect [ A.x (f hood), A.y (f (y + 0.24)), A.width "0.36", A.height "0.58", A.rx "0.1", A.fill "#e0a316" ] []
+    , rect [ A.x (f bodyX), A.y (f (y - 0.1)), A.width (f bodyW), A.height "0.92", A.rx "0.1", A.fill "#e0a316" ] []
+    , rect [ A.x (f bodyX), A.y (f (y - 0.1)), A.width (f bodyW), A.height "0.74", A.rx "0.1", A.fill "#ffc72c" ] []
+    , rect [ A.x (f bodyX), A.y (f (y + 0.36)), A.width (f bodyW), A.height "0.05", A.fill "#2b2433" ] []
+    , rect [ A.x (f bodyX), A.y (f (y + 0.48)), A.width (f bodyW), A.height "0.05", A.fill "#2b2433" ] []
+    ]
+        ++ List.map win (List.range 0 (floor ((bodyW - 0.2) / 0.34) - 1))
+
+
+{-| A delivery scooter with a box on the back.
+-}
+scooter : Bool -> Float -> Float -> Float -> List (Svg msg)
+scooter right x y len =
+    let
+        cx =
+            x + len / 2
+
+        dir =
+            if right then
+                1
+
+            else
+                -1
+
+        boxX =
+            cx - dir * 0.3 - 0.2
+    in
+    [ circle [ A.cx (f (cx - dir * 0.36)), A.cy (f (y + 0.66)), A.r "0.16", A.fill "#2c2f3a" ] []
+    , circle [ A.cx (f (cx + dir * 0.36)), A.cy (f (y + 0.66)), A.r "0.16", A.fill "#2c2f3a" ] []
+    , Svg.path [ A.d ("M" ++ f (cx - dir * 0.42) ++ " " ++ f (y + 0.56) ++ " L" ++ f (cx + dir * 0.26) ++ " " ++ f (y + 0.56) ++ " L" ++ f (cx + dir * 0.36) ++ " " ++ f (y + 0.2)), A.stroke "#e94b3c", A.strokeWidth "0.16", A.fill "none", A.strokeLinecap "round", A.strokeLinejoin "round" ] []
+    , rect [ A.x (f boxX), A.y (f (y + 0.06)), A.width "0.4", A.height "0.36", A.rx "0.05", A.fill "#ff8a2b" ] []
+    , rect [ A.x (f (boxX + 0.06)), A.y (f (y + 0.18)), A.width "0.28", A.height "0.06", A.fill "#ffffff" ] []
+    , circle [ A.cx (f (cx + dir * 0.04)), A.cy (f (y + 0.02)), A.r "0.14", A.fill "#3f86b8" ] []
+    , rect [ A.x (f (cx + dir * 0.04 - 0.1)), A.y (f (y + 0.12)), A.width "0.2", A.height "0.34", A.rx "0.08", A.fill "#5a6070" ] []
+    ]
+
+
+{-| A yellow water taxi on a city river.
+-}
+waterTaxi : Bool -> Float -> Float -> World.Mover -> Svg msg
+waterTaxi right x y m =
+    let
+        len =
+            m.len
+
+        cabX =
+            if right then
+                x + len * 0.45
+
+            else
+                x + len * 0.15
+
+        hull =
+            if right then
+                "M" ++ f x ++ " " ++ f (y + 0.4) ++ " L" ++ f (x + len - 0.3) ++ " " ++ f (y + 0.4) ++ " L" ++ f (x + len) ++ " " ++ f (y + 0.3) ++ " L" ++ f (x + len - 0.2) ++ " " ++ f (y + 0.84) ++ " L" ++ f (x + 0.08) ++ " " ++ f (y + 0.84) ++ " Z"
+
+            else
+                "M" ++ f (x + len) ++ " " ++ f (y + 0.4) ++ " L" ++ f (x + 0.3) ++ " " ++ f (y + 0.4) ++ " L" ++ f x ++ " " ++ f (y + 0.3) ++ " L" ++ f (x + 0.2) ++ " " ++ f (y + 0.84) ++ " L" ++ f (x + len - 0.08) ++ " " ++ f (y + 0.84) ++ " Z"
+    in
+    g []
+        [ ellipse [ A.cx (f (x + len / 2)), A.cy (f (y + 0.86)), A.rx (f (len * 0.5)), A.ry "0.07", A.fill "rgba(255,255,255,0.35)" ] []
+        , Svg.path [ A.d hull, A.fill "#ffc72c" ] []
+        , rect [ A.x (f x), A.y (f (y + 0.58)), A.width (f len), A.height "0.06", A.fill "#2b2433" ] []
+        , rect [ A.x (f cabX), A.y (f (y + 0.06)), A.width (f (len * 0.4)), A.height "0.38", A.rx "0.08", A.fill "#ffffff" ] []
+        , rect [ A.x (f (cabX + 0.08)), A.y (f (y + 0.12)), A.width (f (len * 0.4 - 0.16)), A.height "0.16", A.rx "0.04", A.fill "#5a9bd5" ] []
+        , rect [ A.x (f (x + 0.25)), A.y (f (y + 0.45)), A.width (f (len - 0.5)), A.height "0.06", A.fill "rgba(43,36,51,0.6)", A.strokeDasharray "0.1 0.1" ] []
+        ]
 
 
 {-| The North Pole's scenery: decorated fir trees, candy canes, stacks of
@@ -2301,29 +2644,28 @@ ladybug right x y len =
         ++ [ ellipse [ A.cx (f (shellX + 0.3)), A.cy (f (y + 0.12)), A.rx "0.12", A.ry "0.04", A.fill "rgba(255,255,255,0.4)" ] [] ]
 
 
-{-| A striped inflatable raft, bobbing down a desert river.
+{-| A raft of sun-bleached planks lashed with rope, for desert rivers.
 -}
-poolFloat : Float -> Float -> World.Mover -> Svg msg
-poolFloat x y m =
+plankRaft : Float -> Float -> World.Mover -> Svg msg
+plankRaft x y m =
     let
-        inner =
-            m.len - 0.6
-
         n =
-            max 2 (floor (inner / 0.5))
+            max 3 (round (m.len / 0.36))
 
         w =
-            inner / toFloat (2 * n - 1)
+            m.len / toFloat n
 
-        stripe i =
-            rect [ A.x (f (x + 0.3 + toFloat (2 * i) * w)), A.y (f (y + 0.14)), A.width (f w), A.height "0.62", A.fill "#ff6b6b" ] []
+        plank i =
+            rect [ A.x (f (x + toFloat i * w + 0.015)), A.y (f (y + 0.14)), A.width (f (w - 0.03)), A.height "0.64", A.rx "0.05", A.fill (if modBy 2 i == 0 then "#d9b27a" else "#c9a068") ] []
+
+        rope k =
+            rect [ A.x (f x), A.y (f (y + k)), A.width (f m.len), A.height "0.05", A.fill "#8a6a3f" ] []
     in
     g []
-        ([ rect [ A.x (f x), A.y (f (y + 0.2)), A.width (f m.len), A.height "0.68", A.rx "0.32", A.fill "#d9cbb8" ] []
-         , rect [ A.x (f x), A.y (f (y + 0.14)), A.width (f m.len), A.height "0.62", A.rx "0.3", A.fill "#fff5e6" ] []
-         ]
-            ++ List.map stripe (List.range 0 (n - 1))
-            ++ [ rect [ A.x (f (x + 0.25)), A.y (f (y + 0.22)), A.width (f (m.len * 0.4)), A.height "0.06", A.rx "0.03", A.fill "rgba(255,255,255,0.6)" ] [] ]
+        ([ rect [ A.x (f x), A.y (f (y + 0.22)), A.width (f m.len), A.height "0.64", A.rx "0.06", A.fill "#8f6c43" ] [] ]
+            ++ List.map plank (List.range 0 (n - 1))
+            ++ [ rope 0.26, rope 0.6 ]
+            ++ [ rect [ A.x (f (x + 0.1)), A.y (f (y + 0.17)), A.width (f (m.len * 0.4)), A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.3)" ] [] ]
         )
 
 
@@ -2485,6 +2827,12 @@ vehicle r x y m =
 
                     else if m.look == World.tanker then
                         tanker right x y len
+
+                    else if m.look == World.schoolBus then
+                        schoolBus right x y len
+
+                    else if m.look == World.scooter then
+                        scooter right x y len
 
                     else if len > 2 then
                         let
@@ -2892,7 +3240,7 @@ floater zone city right t x y m =
                 floe (x + dx) y m
 
             else if zone == 2 && not city then
-                g [ A.class "pool-float" ] [ poolFloat (x + dx) y m ]
+                g [ A.class "plank-raft" ] [ plankRaft (x + dx) y m ]
 
             else if zone == 9 && not city then
                 g [ A.class "swim-rings" ] [ swimRings (x + dx) y m ]
@@ -2908,6 +3256,9 @@ floater zone city right t x y m =
 
             else if city && m.look == World.cruise then
                 cruiseShip right (x + dx) y m
+
+            else if city && m.look == World.waterTaxi then
+                waterTaxi right (x + dx) y m
 
             else if city then
                 barge right (x + dx) y m
@@ -3099,11 +3450,13 @@ crossings s r =
             warn =
                 World.trainWarning r s.t
 
+            -- Fixed to the ground just outside the play area, not to the
+            -- screen, so they never drift as the view pans.
             leftX =
-                max (s.left + 0.28) -0.9
+                -0.9
 
             rightX =
-                min (s.left + s.width - 0.92) (toFloat World.cols + 0.25)
+                toFloat World.cols + 0.25
         in
         g [] [ crossing leftX y warn s.t, crossing rightX y warn s.t ]
 
@@ -3115,7 +3468,7 @@ crossing x y warn t =
             x + 0.32
 
         foot =
-            y + 0.2
+            y + 0.92
 
         top =
             foot - 1.55
@@ -3156,7 +3509,9 @@ crossing x y warn t =
                 ]
     in
     g [ A.class "crossing" ]
-        [ ellipse [ A.cx (f (cx + 0.05)), A.cy (f foot), A.rx "0.22", A.ry "0.07", A.fill "rgba(20,25,40,0.25)" ] []
+        [ ellipse [ A.cx (f (cx + 0.08)), A.cy (f (foot + 0.02)), A.rx "0.34", A.ry "0.09", A.fill "rgba(20,25,40,0.28)" ] []
+        , rect [ A.x (f (cx - 0.22)), A.y (f (foot - 0.08)), A.width "0.44", A.height "0.14", A.rx "0.04", A.fill "#a3a7b0" ] []
+        , rect [ A.x (f (cx - 0.22)), A.y (f (foot - 0.08)), A.width "0.44", A.height "0.06", A.rx "0.03", A.fill "#c4c7ce" ] []
         , rect [ A.x (f (cx - 0.045)), A.y (f (top + 0.1)), A.width "0.09", A.height (f (foot - top - 0.1)), A.rx "0.03", A.fill "#e6e9ef" ] []
         , rect [ A.x (f (cx - 0.045)), A.y (f (foot - 0.45)), A.width "0.09", A.height "0.12", A.fill "#2b2f3a" ] []
         , rect [ A.x (f (cx - 0.045)), A.y (f (foot - 0.25)), A.width "0.09", A.height "0.12", A.fill "#2b2f3a" ] []

@@ -48,6 +48,9 @@ module World exposing
     , city
     , zoneStart
     , tanker
+    , schoolBus
+    , scooter
+    , waterTaxi
     , submerged
     , sinkingSoon
     )
@@ -209,6 +212,23 @@ tanker =
     32
 
 
+schoolBus : Int
+schoolBus =
+    33
+
+
+scooter : Int
+scooter =
+    34
+
+
+{-| A water taxi on a city river (the look of a floater).
+-}
+waterTaxi : Int
+waterTaxi =
+    2
+
+
 {-| A cruise ship on a city river (the look of a floater).
 -}
 cruise : Int
@@ -324,7 +344,7 @@ pick r lo hi =
 -}
 difficulty : Int -> Float
 difficulty y =
-    clamp 0 1 (toFloat y / 400)
+    clamp 0 1 (toFloat y / 300)
 
 
 
@@ -516,11 +536,14 @@ build seed y kind g prev =
                 -- turn up anywhere.
                 zoneTruck i =
                     if city y then
-                        if r (80 + i) < 0.45 then
+                        if r (80 + i) < 0.35 then
                             doubleDecker
 
-                        else if r (80 + i) < 0.75 then
+                        else if r (80 + i) < 0.55 then
                             fireTruck
+
+                        else if r (80 + i) < 0.75 then
+                            schoolBus
 
                         else
                             tanker
@@ -568,11 +591,14 @@ build seed y kind g prev =
                 zoneCar i =
                     if city y then
                         Just
-                            (if r (85 + i) < 0.6 then
+                            (if r (85 + i) < 0.5 then
                                 taxi
 
-                             else
+                             else if r (85 + i) < 0.75 then
                                 police
+
+                             else
+                                scooter
                             )
 
                     else
@@ -690,7 +716,7 @@ build seed y kind g prev =
                         | dir = riverDir
                         , speed = 0.9 + r 15 * 1.2 + d * 1.4
                         , movers =
-                            spread (r 17) 3 len 20 (always 0) (\i -> r (40 + i))
+                            spread (r 17) 3 len 20 (always (if city y && r 22 < 0.35 then waterTaxi else 0)) (\i -> r (40 + i))
                                 -- Deeper in, some logs bob under now and then.
                                 |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < 0.2 })
                     }
@@ -714,10 +740,9 @@ withCoins chance where_ r =
         r
 
 
-{-| Which part of the world row y is in. Each zone is its own place for 40
-rows, in an order that goes from gentle to wild: meadow (0), beach (9),
-desert (2), sakura (6), city (10), rainbow (5), snow (1), North Pole (7),
-Halloween (8), volcano (4), night (3), then round again. The seed is
+{-| Which part of the world row y is in. Each zone is its own place for 30
+rows, in this order: meadow (0), beach (9), city (10), desert (2), snow
+(1), night (3), sakura (6), North Pole (7), then round again. The seed is
 kept for the signature; every run shares the same layout of zones.
 -}
 zone : Int -> Int -> Int
@@ -726,14 +751,14 @@ zone _ y =
         0
 
     else
-        zoneOrder (modBy 11 (y // zoneLength))
+        zoneOrder (modBy 8 (y // zoneLength))
 
 
 {-| Rows in a zone.
 -}
 zoneLength : Int
 zoneLength =
-    40
+    30
 
 
 {-| Whether row y is within a zone's gateway: its first two rows or the
@@ -766,31 +791,22 @@ zoneOrder k =
             9
 
         2 ->
-            2
-
-        3 ->
-            6
-
-        4 ->
             10
 
-        5 ->
-            5
+        3 ->
+            2
 
-        6 ->
+        4 ->
             1
 
-        7 ->
-            7
+        5 ->
+            3
 
-        8 ->
-            8
-
-        9 ->
-            4
+        6 ->
+            6
 
         _ ->
-            3
+            7
 
 
 {-| Whether row y is in the city zone.
