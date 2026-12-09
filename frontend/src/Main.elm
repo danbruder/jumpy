@@ -1812,8 +1812,17 @@ step model t run =
                 let
                     dx =
                         World.drift world me1.y dt
+
+                    -- Explore is invincible: the river carries you to the
+                    -- edge, never off it.
+                    nx =
+                        if run.explore then
+                            clamp 0 (toFloat (World.cols - 1)) (me1.x + dx)
+
+                        else
+                            me1.x + dx
                 in
-                { me1 | x = me1.x + dx, fromX = me1.x + dx }
+                { me1 | x = nx, fromX = nx }
 
             else
                 me1
@@ -1822,7 +1831,8 @@ step model t run =
             me2.dead == Nothing && not run.watching
 
         hit =
-            if not alive || t < 0 then
+            if not alive || t < 0 || run.explore then
+                -- Explore is invincible: cars, trains and water can't hurt.
                 World.Safe
 
             else if me2.hop >= 1 || (me2.hop >= 0.5 && (World.row me2.y world).kind /= World.River) then

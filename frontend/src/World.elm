@@ -23,6 +23,7 @@ module World exposing
     , iceCream
     , bacon
     , egg
+    , sushi
     , cruise
     , raceLane
     , zone
@@ -83,6 +84,13 @@ bacon =
 egg : Int
 egg =
     12
+
+
+{-| A sushi car: only rolls through Sakura Valley.
+-}
+sushi : Int
+sushi =
+    13
 
 
 {-| A cruise ship on a city river (the look of a floater).
@@ -369,6 +377,9 @@ build seed y kind g prev =
 
                     else if not truck && k < 0.14 then
                         egg
+
+                    else if not truck && zone y == 6 && k < 0.24 then
+                        sushi
 
                     else
                         pick (r (30 + i)) 0 5

@@ -1522,6 +1522,9 @@ vehicle r x y m =
                     else if m.look == World.egg then
                         friedEgg x y len
 
+                    else if m.look == World.sushi then
+                        sushiCar x y len
+
                     else if len > 2 then
                         let
                             cabX =
@@ -1819,6 +1822,48 @@ friedEgg x y len =
     , circle [ A.cx (f cx), A.cy (f (y + 0.42)), A.r "0.24", A.fill "#ffc42e" ] []
     , ellipse [ A.cx (f (cx - 0.08)), A.cy (f (y + 0.34)), A.rx "0.07", A.ry "0.045", A.fill "rgba(255,255,255,0.75)" ] []
     ]
+
+
+{-| A piece of salmon nigiri on wheels: a rice block, a striped slice of
+salmon draped over it and a band of nori round the middle.
+-}
+sushiCar : Float -> Float -> Float -> List (Svg msg)
+sushiCar x y len =
+    let
+        cx =
+            x + len / 2
+
+        stripe i =
+            let
+                sx =
+                    x + 0.22 + toFloat i * 0.24
+            in
+            Svg.path [ A.d ("M" ++ f sx ++ " " ++ f (y + 0.02) ++ " q0.08 0.14 0.02 0.3"), A.stroke "#ffd9c2", A.strokeWidth "0.045", A.fill "none", A.strokeLinecap "round" ] []
+
+        grain ( dx, dy ) =
+            ellipse [ A.cx (f (x + dx)), A.cy (f (y + dy)), A.rx "0.05", A.ry "0.03", A.fill "#ffffff" ] []
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.28)), A.width (f len), A.height "0.56", A.rx "0.2", A.fill "#e7e1d6" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.28)), A.width (f len), A.height "0.44", A.rx "0.2", A.fill "#fbf8f1" ] []
+    ]
+        ++ List.map grain [ ( 0.25, 0.62 ), ( len - 0.3, 0.58 ), ( 0.5, 0.7 ), ( len - 0.55, 0.68 ) ]
+        ++ [ Svg.path
+                [ A.d
+                    ("M" ++ f (x - 0.04) ++ " " ++ f (y + 0.4)
+                        ++ " Q" ++ f (x - 0.02) ++ " " ++ f (y - 0.06) ++ " " ++ f (x + 0.3) ++ " " ++ f (y - 0.04)
+                        ++ " L" ++ f (x + len - 0.3) ++ " " ++ f (y - 0.04)
+                        ++ " Q" ++ f (x + len + 0.02) ++ " " ++ f (y - 0.06) ++ " " ++ f (x + len + 0.04) ++ " " ++ f (y + 0.4)
+                        ++ " Z"
+                    )
+                , A.fill "#f47c48"
+                ]
+                []
+           ]
+        ++ List.map stripe (List.range 0 (max 1 (floor ((len - 0.4) / 0.24)) - 1))
+        ++ [ rect [ A.x (f (x + 0.12)), A.y (f (y + 0.02)), A.width (f (len * 0.4)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.45)" ] []
+           , rect [ A.x (f (cx - 0.16)), A.y (f (y - 0.08)), A.width "0.32", A.height "0.92", A.rx "0.04", A.fill "#1f3a2a" ] []
+           , rect [ A.x (f (cx - 0.16)), A.y (f (y - 0.08)), A.width "0.08", A.height "0.92", A.fill "rgba(255,255,255,0.12)" ] []
+           ]
 
 
 {-| A burger on wheels: bun, lettuce, cheese, patty, bun, and sesame seeds
