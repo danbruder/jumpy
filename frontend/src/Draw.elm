@@ -2086,8 +2086,7 @@ ufo x y len =
                 ]
                 []
     in
-    [ ellipse [ A.cx (f cx), A.cy (f (y + 0.85)), A.rx (f (len * 0.35)), A.ry "0.08", A.fill "rgba(20,25,40,0.25)" ] []
-    , ellipse [ A.cx (f cx), A.cy (f (yy + 0.3)), A.rx "0.3", A.ry "0.28", A.fill "rgba(160,235,255,0.85)" ] []
+    [ ellipse [ A.cx (f cx), A.cy (f (yy + 0.3)), A.rx "0.3", A.ry "0.28", A.fill "rgba(160,235,255,0.85)" ] []
     , ellipse [ A.cx (f (cx - 0.1)), A.cy (f (yy + 0.2)), A.rx "0.08", A.ry "0.05", A.fill "rgba(255,255,255,0.8)" ] []
     , ellipse [ A.cx (f cx), A.cy (f (yy + 0.52)), A.rx (f (len / 2)), A.ry "0.16", A.fill "#8d92a6" ] []
     , ellipse [ A.cx (f cx), A.cy (f (yy + 0.48)), A.rx (f (len / 2)), A.ry "0.13", A.fill "#d4d8e2" ] []
@@ -4578,6 +4577,10 @@ pip p =
 
                 "astronaut" ->
                     -- A chest panel with three buttons, and a mission patch.
+                    if back then
+                        []
+
+                    else
                     [ rect [ A.x (f (cx - 0.1)), A.y (f (by + ry * 0.45)), A.width "0.2", A.height "0.1", A.rx "0.025", A.fill "#c3c9d3" ] []
                     , circle [ A.cx (f (cx - 0.055)), A.cy (f (by + ry * 0.45 + 0.05)), A.r "0.022", A.fill "#ff5c5c" ] []
                     , circle [ A.cx (f cx), A.cy (f (by + ry * 0.45 + 0.05)), A.r "0.022", A.fill "#ffd23f" ] []
