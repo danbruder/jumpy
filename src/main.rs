@@ -8,6 +8,7 @@ mod api;
 mod app;
 mod db;
 mod favorites;
+mod levels;
 mod limits;
 mod moderation;
 mod names;

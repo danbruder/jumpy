@@ -7,6 +7,7 @@ one seeded world with up to three friends over a websocket.
 
 import Admin
 import Browser
+import Builder
 import Browser.Events
 import Browser.Navigation as Nav
 import Dict exposing (Dict)
@@ -17,6 +18,7 @@ import Html.Events as E
 import Http
 import Json.Decode as D
 import Json.Encode as JE
+import Level
 import Set exposing (Set)
 import Svg
 import Svg.Attributes as SA
@@ -128,6 +130,10 @@ port copyText : String -> Cmd msg
 port saveFavs : List Fav -> Cmd msg
 
 
+{-| Remember the levels you built on this device. -}
+port saveLevels : List Level.Saved -> Cmd msg
+
+
 {-| While a run is on, a new deploy doesn't reload the page.
 -}
 port busy : Bool -> Cmd msg
@@ -145,6 +151,8 @@ type Page
     | AdminPage
     | Leaderboard
     | Favorites
+    | BuilderPage
+    | LevelPlay String
 
 
 {-| A starred level: its seed and the worlds it goes through. -}
@@ -173,6 +181,7 @@ type alias Flags =
     , owned : List String
     , skin : String
     , favs : List Fav
+    , levels : List Level.Saved
     , biomes : List Int
     , muted : Bool
     , today : String
@@ -357,6 +366,11 @@ type alias Model =
     , sayDraft : String
     , sayNote : Maybe ( String, Float )
     , cheers : List Cheer
+    , builder : Builder.Model
+    , levels : List Level.Saved
+    , levelNote : Maybe String
+    , levelDraft : String
+    , copiedLevel : Maybe String
     }
 
 
@@ -544,6 +558,11 @@ init flags url key =
             , sayDraft = ""
             , sayNote = Nothing
             , cheers = []
+            , builder = Builder.init
+            , levels = flags.levels
+            , levelNote = Nothing
+            , levelDraft = ""
+            , copiedLevel = Nothing
             }
 
         ( routed, cmd ) =
@@ -598,7 +617,34 @@ route url model =
             ( { left | page = Leaderboard, full = [], fullMore = False, fullLoading = True, shop = False }, Cmd.batch [ leaving, fetchFull model 0 ] )
 
         [ "favorites" ] ->
-            ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [] ] )
+            ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [], syncLevels model model.levels [] ] )
+
+        [ "build" ] ->
+            ( { left | page = BuilderPage, shop = False }, leaving )
+
+        [ "build", c ] ->
+            let
+                lc =
+                    Url.percentDecode c |> Maybe.withDefault c
+            in
+            case Builder.fromCode lc (List.filter (\l -> l.code == lc) model.levels |> List.head) of
+                Just b ->
+                    ( { left | page = BuilderPage, builder = b, shop = False }, leaving )
+
+                Nothing ->
+                    ( { left | page = BuilderPage, shop = False }, leaving )
+
+        [ "level", c ] ->
+            let
+                lc =
+                    Url.percentDecode c |> Maybe.withDefault c
+            in
+            case Level.parse lc of
+                Just _ ->
+                    ( startSolo { left | page = LevelPlay lc, shop = False }, leaving )
+
+                Nothing ->
+                    ( { left | page = Home, notice = Just "That level code didn't work.", shop = False }, Cmd.batch [ leaving, fetchScores, fetchDaily model.today ] )
 
         [ "admin" ] ->
             let
@@ -649,10 +695,14 @@ startSolo model =
         | run =
             Just
                 { world =
-                    if model.page == Daily then
+                    case ( model.page, Maybe.andThen Level.parse (builtCode model) ) of
+                      ( Daily, _ ) ->
                         World.initWith (World.dailyZones (dailySeed model.today)) (dailySeed model.today)
 
-                    else
+                      ( LevelPlay _, Just ( z, rows ) ) ->
+                        Level.world z rows
+
+                      _ ->
                         case model.level of
                             Just fav ->
                                 World.initWith fav.zones fav.seed
@@ -679,6 +729,18 @@ startSolo model =
                 , explore = model.explore && model.page == Solo
                 }
     }
+
+
+{-| The code of the built level being played, if that's what's on.
+-}
+builtCode : Model -> Maybe String
+builtCode model =
+    case model.page of
+        LevelPlay c ->
+            Just c
+
+        _ ->
+            Nothing
 
 
 {-| Everyone gets the same world on the same day.
@@ -830,6 +892,12 @@ type Msg
     | AddSeed
     | CopySeed Fav
     | PlayFav Fav
+    | BuilderMsg Builder.Msg
+    | GotLevels (Result String (List Level.Saved))
+    | RemoveLevel String
+    | CopyLevel String
+    | LevelDraft String
+    | AddLevelCode
     | Unfav Fav
     | InstallReady Bool
     | Install
@@ -1126,6 +1194,12 @@ update msg model =
                 Favorites ->
                     ( model, Cmd.none )
 
+                BuilderPage ->
+                    ( model, Cmd.none )
+
+                LevelPlay _ ->
+                    ( startSolo model, sound "start" )
+
         Copy ->
             case model.page of
                 Party id ->
@@ -1241,7 +1315,7 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs ])
+            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs, syncLevels m2 m2.levels [] ])
 
         GotAuth _ (Err e) ->
             let
@@ -1259,7 +1333,7 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs ] )
+            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs, syncLevels m2 m2.levels [] ] )
 
         GotMe (Err e) ->
             if e == "Please sign in again." then
@@ -1468,6 +1542,58 @@ update msg model =
 
         CopySeed fav ->
             ( { model | copiedSeed = Just fav }, copyText (World.levelCode fav.seed fav.zones) )
+
+        BuilderMsg bm ->
+            let
+                ( b, out ) =
+                    Builder.update bm model.builder
+
+                m =
+                    { model | builder = b }
+            in
+            case out of
+                Just (Builder.PlayIt c) ->
+                    ( m, Nav.pushUrl model.key ("/level/" ++ c) )
+
+                Just (Builder.SaveIt sv) ->
+                    saveLevel sv.code sv.name sv.replaces m
+
+                Just (Builder.CopyIt c) ->
+                    ( m, copyText c )
+
+                Nothing ->
+                    ( m, Cmd.none )
+
+        GotLevels (Ok l) ->
+            ( { model | levels = l }, saveLevels l )
+
+        GotLevels (Err _) ->
+            ( model, Cmd.none )
+
+        RemoveLevel c ->
+            let
+                l =
+                    List.filter (\x -> x.code /= c) model.levels
+            in
+            ( { model | levels = l }, Cmd.batch [ saveLevels l, syncLevels model [] [ c ] ] )
+
+        CopyLevel c ->
+            ( { model | copiedLevel = Just c }, copyText c )
+
+        LevelDraft v ->
+            ( { model | levelDraft = String.left 220 v, levelNote = Nothing }, Cmd.none )
+
+        AddLevelCode ->
+            case Level.parse model.levelDraft of
+                Just ( z, rows ) ->
+                    let
+                        ( m, cmd ) =
+                            saveLevel (Level.code z rows) "A friend's level" Nothing model
+                    in
+                    ( { m | levelDraft = "", levelNote = Just "Added to your levels." }, cmd )
+
+                Nothing ->
+                    ( { model | levelNote = Just "That isn't a built level's code. Check it and try again." }, Cmd.none )
 
         PlayFav fav ->
             ( { model | level = Just fav }, Nav.pushUrl model.key "/play" )
@@ -1696,7 +1822,7 @@ hop : Int -> Model -> ( Model, Cmd Msg )
 hop d model =
     case model.run of
         Just run ->
-            if soloPage model.page && run.me.dead /= Nothing && not run.explore then
+            if (soloPage model.page || builtCode model /= Nothing) && run.me.dead /= Nothing && not run.explore then
                 -- A swipe or arrow after the dust settles starts again.
                 if clock model run - (Maybe.map Tuple.second run.me.dead |> Maybe.withDefault 0) > 0.7 then
                     update Again model
@@ -1779,7 +1905,7 @@ sendPos model run me =
             wsSend (JE.object [ ( "type", JE.string "pos" ), ( "x", JE.float me.x ), ( "y", JE.int me.y ), ( "best", JE.int me.best ) ])
 
         _ ->
-            if model.account /= Nothing then
+            if model.account /= Nothing && builtCode model == Nothing then
                 soloSend
                     (JE.object
                         [ ( "type", JE.string "soloPos" )
@@ -2295,7 +2421,7 @@ step model t run =
             0.45 + 0.55 * World.difficulty me2.best
 
         fogOn =
-            (run.moved || run.slot /= Nothing) && t > 0 && not run.race && not run.explore
+            (run.moved || run.slot /= Nothing) && t > 0 && not run.race && not run.explore && World.planGoal run.world == Nothing
 
         fog =
             if fogOn then
@@ -2335,6 +2461,25 @@ step model t run =
 
         died =
             how /= Nothing
+
+        -- A built level: reaching the flag ends it, happily.
+        finished =
+            case World.planGoal world of
+                Just goal ->
+                    me3.dead == Nothing && me3.hop >= 1 && me3.y >= goal && not run.watching
+
+                Nothing ->
+                    False
+
+        me4 =
+            if finished then
+                { me3 | dead = Just ( "finish", t ) }
+
+            else
+                me3
+
+        built =
+            builtCode model /= Nothing
 
         newFx =
             case how of
@@ -2425,7 +2570,12 @@ step model t run =
 
                   else
                     Cmd.none
-                , if resend then
+                , if finished then
+                    sound "best"
+
+                  else
+                    Cmd.none
+                , if resend && not built then
                     sendPos model run me3
 
                   else
@@ -2442,8 +2592,8 @@ step model t run =
                                     wsSend (JE.object [ ( "type", JE.string "out" ), ( "best", JE.int me3.best ), ( "how", JE.string (Maybe.withDefault "" how) ) ])
 
                             _ ->
-                                if run.explore then
-                                    -- Exploring: you're back in a second, and it doesn't count.
+                                if run.explore || built then
+                                    -- Exploring or a built level: it doesn't count.
                                     Cmd.none
 
                                 else
@@ -2489,7 +2639,7 @@ step model t run =
     in
     ( { run
         | world = world
-        , me = me3
+        , me = me4
         , fog = fog
         , cam = cam
         , camX = camX
@@ -2503,7 +2653,7 @@ step model t run =
                     else
                         []
                    )
-                ++ (if cheer then
+                ++ (if cheer || finished then
                         [ { x = me3.x, y = toFloat me3.y, kind = "confetti", at = t } ]
 
                     else
@@ -2619,12 +2769,25 @@ view model =
 
             Favorites ->
                 favoritesPage model
+
+            BuilderPage ->
+                Builder.view model.now
+                    BuilderMsg
+                    (div [ class "top-bar" ]
+                        [ a [ class "chip-btn", A.href "/" ] [ text "← Home" ]
+                        , a [ class "chip-btn", A.href "/favorites" ] [ text "🛠️ My levels" ]
+                        ]
+                    )
+                    model.builder
+
+            LevelPlay c ->
+                levelHud c model
         , if model.page == Solo || model.page == Daily then
             div [] [ cheersView model, saysView model ]
 
           else
             text ""
-        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites then
+        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites && model.page /= BuilderPage then
             zoneBanner model
 
           else
@@ -3203,7 +3366,13 @@ stage model =
                           , facing = me.facing
                           , color = Maybe.withDefault 0 run.slot
                           , name = Nothing
-                          , dead = Maybe.map (\( k, at ) -> ( k, t - at )) me.dead
+                          , dead =
+                                -- Reaching a built level's flag isn't being out.
+                                if Maybe.map Tuple.first me.dead == Just "finish" then
+                                    Nothing
+
+                                else
+                                    Maybe.map (\( k, at ) -> ( k, t - at )) me.dead
                           , skin = model.skin
                           , collar = run.slot /= Nothing
                           , emote = run.slot |> Maybe.andThen (emoteFor model)
@@ -3261,7 +3430,7 @@ stage model =
                         Just raceGoal
 
                     else
-                        Nothing
+                        World.planGoal run.world
                 }
 
         Nothing ->
@@ -4643,6 +4812,15 @@ favsCard model =
 
           else
             ul [ class "fav-list" ] (List.map (favRow model False) (List.take 5 model.favs))
+        , a [ class "btn small build-link", A.href "/build" ]
+            [ text
+                (if List.isEmpty model.levels then
+                    "🛠️ Build your own level"
+
+                 else
+                    "🛠️ Build a level · " ++ String.fromInt (List.length model.levels) ++ " made"
+                )
+            ]
         ]
 
 
@@ -4683,4 +4861,203 @@ favoritesPage model =
               else
                 text ""
             ]
+        , levelsCard model
         ]
+
+
+
+-- LEVELS YOU BUILT
+
+
+{-| Put a level in your list (newest first), in place of the one it was
+edited from.
+-}
+saveLevel : String -> String -> Maybe String -> Model -> ( Model, Cmd Msg )
+saveLevel c name replaces model =
+    let
+        gone =
+            case replaces of
+                Just old ->
+                    if old /= c then
+                        [ old ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        l =
+            { code = c, name = name, at = model.now }
+                :: List.filter (\x -> x.code /= c && not (List.member x.code gone)) model.levels
+                |> List.take 200
+    in
+    ( { model | levels = l }
+    , Cmd.batch [ saveLevels l, syncLevels model (List.take 1 l) gone, sound "coin" ]
+    )
+
+
+{-| Signed in, the levels you built live on your account: send new ones
+and ones taken out, and take back the whole list.
+-}
+syncLevels : Model -> List Level.Saved -> List String -> Cmd Msg
+syncLevels model add remove =
+    if model.account /= Nothing && model.token /= "" && model.online then
+        rpc "levels"
+            [ ( "token", JE.string model.token )
+            , ( "add", JE.list (\l -> JE.object [ ( "code", JE.string l.code ), ( "name", JE.string l.name ), ( "at", JE.int (round l.at) ) ]) add )
+            , ( "remove", JE.list JE.string remove )
+            ]
+            GotLevels
+            (D.field "levels"
+                (D.list
+                    (D.map3 Level.Saved
+                        (D.field "code" D.string)
+                        (D.field "name" D.string)
+                        (D.field "at" D.float)
+                    )
+                )
+            )
+
+    else
+        Cmd.none
+
+
+levelRow : Model -> Level.Saved -> Html Msg
+levelRow model l =
+    li [ class "fav level-row" ]
+        [ span [ class "fav-info" ]
+            [ span [ class "level-name" ] [ text l.name ]
+            , span [ class "fav-seed" ] [ text (levelSummary l.code) ]
+            ]
+        , button [ class "fav-copy", E.onClick (CopyLevel l.code) ]
+            [ text (if model.copiedLevel == Just l.code then "Copied!" else "Copy code") ]
+        , a [ class "fav-copy", A.href ("/build/" ++ l.code) ] [ text "Edit" ]
+        , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "Play" ]
+        , button [ class "icon-btn unfav", E.onClick (RemoveLevel l.code), A.attribute "aria-label" ("Remove " ++ l.name), A.title "Remove" ] [ text "✕" ]
+        ]
+
+
+{-| "🏖️ 12 rows" for a level code.
+-}
+levelSummary : String -> String
+levelSummary c =
+    case Level.parse c of
+        Just ( z, rows ) ->
+            zoneIcons [ z ] ++ " " ++ plural (List.length rows) "row" "rows" ++ " · " ++ c
+
+        Nothing ->
+            c
+
+
+levelsCard : Model -> Html Msg
+levelsCard model =
+    div [ class "card favs-page levels-card" ]
+        [ div [ class "card-head" ]
+            [ h2 [] [ text "🛠️ Levels you made" ]
+            , a [ class "btn small primary", A.href "/build" ] [ text "+ Build a level" ]
+            ]
+        , if List.isEmpty model.levels then
+            p [ class "muted" ] [ text "Nothing yet. Build a level, tap Save, and it shows up here." ]
+
+          else
+            ul [ class "fav-list" ] (List.map (levelRow model) model.levels)
+        , Html.form [ class "name-form seed-form", E.onSubmit AddLevelCode ]
+            [ input
+                [ A.value model.levelDraft
+                , E.onInput LevelDraft
+                , A.placeholder "A built level's code, like 19BEY"
+                , A.attribute "aria-label" "Built level code"
+                , A.attribute "autocapitalize" "off"
+                , A.autocomplete False
+                , A.spellcheck False
+                ]
+                []
+            , button [ class "btn small", A.type_ "submit", A.disabled (model.levelDraft == "") ] [ text "Add" ]
+            ]
+        , case model.levelNote of
+            Just note ->
+                p [ class "fav-note" ] [ text note ]
+
+            Nothing ->
+                text ""
+        ]
+
+
+{-| Playing a level you built: no fog, no score, reach the flag.
+-}
+levelHud : String -> Model -> Html Msg
+levelHud c model =
+    case model.run of
+        Just run ->
+            let
+                goal =
+                    World.planGoal run.world |> Maybe.withDefault 1
+
+                cardAfter =
+                    case smooshedAgo model |> orElse (soakedAgo model) of
+                        Just age ->
+                            age > 1.1
+
+                        Nothing ->
+                            True
+
+                name =
+                    case model.levels |> List.filter (\l -> l.code == c) |> List.head of
+                        Just l ->
+                            l.name
+
+                        Nothing ->
+                            if Level.code model.builder.zone model.builder.rows == c && String.trim model.builder.name /= "" then
+                                String.trim model.builder.name
+
+                            else
+                                "Built level"
+            in
+            div [ class "hud" ]
+                [ a [ class "home-link", A.href ("/build/" ++ c), A.attribute "aria-label" "Back to the builder" ] [ text "←" ]
+                , muteButton model
+                , div [ class "score" ] [ b [] [ text (String.fromInt (min goal run.me.best) ++ "/" ++ String.fromInt goal) ] ]
+                , div [ class "chips" ] [ div [ class "best-chip" ] [ text ("🛠️ " ++ name) ] ]
+                , if not run.moved then
+                    div [ class "tip" ] [ text "Reach the 🏁 · hop to start" ]
+
+                  else
+                    text ""
+                , smooshedSign model
+                , case run.me.dead of
+                    Just ( "finish", at ) ->
+                        div [ class "overlay center" ]
+                            [ div [ class "card over" ]
+                                [ p [ class "how" ] [ text "🏁 You made it!" ]
+                                , div [ class "big-score" ] [ text (String.fromFloat (toFloat (round (at * 10)) / 10) ++ "s") ]
+                                , p [ class "muted" ] [ text name ]
+                                , div [ class "actions" ]
+                                    [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Play again" ]
+                                    , a [ class "btn", A.href ("/build/" ++ c) ] [ text "Edit level" ]
+                                    ]
+                                ]
+                            ]
+
+                    Just ( how, _ ) ->
+                        if cardAfter then
+                            div [ class "overlay center" ]
+                                [ div [ class "card over" ]
+                                    [ p [ class "how" ] [ text (deathLine how) ]
+                                    , div [ class "big-score" ] [ text (String.fromInt (min goal run.me.best) ++ "/" ++ String.fromInt goal) ]
+                                    , div [ class "actions" ]
+                                        [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Try again" ]
+                                        , a [ class "btn", A.href ("/build/" ++ c) ] [ text "Edit level" ]
+                                        ]
+                                    ]
+                                ]
+
+                        else
+                            text ""
+
+                    Nothing ->
+                        text ""
+                ]
+
+        Nothing ->
+            text ""

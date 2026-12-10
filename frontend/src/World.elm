@@ -64,6 +64,8 @@ module World exposing
     , defaultZones
     , submerged
     , sinkingSoon
+    , initPlan
+    , planGoal
     )
 
 {-| The world: an endless stack of rows built from a seed. Every page that
@@ -330,6 +332,7 @@ type alias World =
     , zones : List Int
     , rows : Array Row
     , gen : Gen
+    , plan : Array Char
     }
 
 
@@ -422,7 +425,35 @@ initWith zs seed =
                 picked
         , rows = Array.empty
         , gen = { kind = Grass, left = 4, lastRiverDir = 1, n = 0 }
+        , plan = Array.empty
         }
+
+
+{-| A level someone built: one world, then their rows in order (bottom
+first), each a letter: g grass, t trees, r road, f busy road, x race lane,
+w river, p lily pads, l rail. Row 0 is the start, the rows follow, then a
+finish row, then a hedge you can't get past. Traffic comes from `seed`.
+-}
+initPlan : Int -> List Char -> Int -> World
+initPlan z pieces seed =
+    ensure (List.length pieces + 6)
+        { seed = seed
+        , zones = [ z ]
+        , rows = Array.empty
+        , gen = { kind = Grass, left = 0, lastRiverDir = 1, n = 0 }
+        , plan = Array.fromList pieces
+        }
+
+
+{-| The finish row of a built level (nothing for an endless world).
+-}
+planGoal : World -> Maybe Int
+planGoal world =
+    if Array.isEmpty world.plan then
+        Nothing
+
+    else
+        Just (Array.length world.plan + 1)
 
 
 {-| Every zone, in the order a world goes through them: meadow (0), beach
@@ -469,6 +500,161 @@ ensure y world =
 
 next : World -> World
 next world =
+    if Array.isEmpty world.plan then
+        nextEndless world
+
+    else
+        nextPlanned world
+
+
+nextPlanned : World -> World
+nextPlanned world =
+    let
+        y =
+            Array.length world.rows
+
+        r =
+            rand world.seed y
+
+        g =
+            world.gen
+
+        prev =
+            Array.get (y - 1) world.rows
+
+        n =
+            Array.length world.plan
+
+        piece =
+            if y == 0 || y == n + 1 then
+                'o'
+
+            else if y > n + 1 then
+                'h'
+
+            else
+                Array.get (y - 1) world.plan |> Maybe.withDefault 'g'
+
+        -- Try a few rolls of the dice until a row comes out the way it
+        -- was asked for (a road that isn't a race lane, a river with logs).
+        until ok kind =
+            let
+                go k =
+                    let
+                        tried =
+                            build (hash world.seed (y * 131 + k)) world.zones y kind g prev
+                    in
+                    if ok tried || k > 40 then
+                        tried
+
+                    else
+                        go (k + 1)
+            in
+            go 0
+
+        grassRow =
+            build world.seed world.zones y Grass g prev
+
+        prevPads =
+            prev |> Maybe.map .pads |> Maybe.withDefault []
+
+        made0 =
+            case piece of
+                'o' ->
+                    { grassRow | trees = [] }
+
+                'h' ->
+                    { grassRow | trees = List.range 0 (cols - 1) }
+
+                't' ->
+                    let
+                        -- A thicket with a few gaps, one of them lined up
+                        -- with a gap below when there's a thicket there.
+                        gapBelow =
+                            case prev of
+                                Just p ->
+                                    if p.kind == Grass && List.length p.trees > 4 then
+                                        List.filter (\c -> not (List.member c p.trees)) (List.range 0 (cols - 1)) |> List.head |> Maybe.map List.singleton |> Maybe.withDefault []
+
+                                    else
+                                        []
+
+                                Nothing ->
+                                    []
+
+                        open =
+                            pick (r 12) 0 (cols - 1) :: pick (r 13) 0 (cols - 1) :: pick (r 14) 0 (cols - 1) :: gapBelow ++ prevPads
+                    in
+                    { grassRow | trees = List.filter (\c -> not (List.member c open)) (List.range 0 (cols - 1)) }
+
+                'r' ->
+                    until (\m -> not (raceLane m) && m.speed < 6) Road
+
+                'f' ->
+                    let
+                        m =
+                            until (\x -> not (raceLane x) && List.length x.movers >= 3) Road
+                    in
+                    { m | speed = m.speed * 1.5 + 1.5 }
+
+                'x' ->
+                    let
+                        m =
+                            until (always True) Road
+                    in
+                    { m | speed = 13, movers = [ { at = r 17 * f1Cycle * 0.2, len = 1.9, look = f1, sinks = False } ] }
+
+                'w' ->
+                    until (\m -> m.speed > 0) River
+
+                'p' ->
+                    let
+                        m =
+                            until (always True) River
+
+                        blockedBelow =
+                            prev |> Maybe.map .trees |> Maybe.withDefault []
+
+                        pads =
+                            List.range 0 6
+                                |> List.map (\i -> pick (r (50 + i)) 0 (cols - 1))
+                                |> List.filter (\c -> not (List.member c blockedBelow))
+                                |> unique
+                    in
+                    { m
+                        | speed = 0
+                        , movers = []
+                        , pads =
+                            if List.length pads < 2 then
+                                List.filter (\c -> not (List.member c blockedBelow)) (List.range 0 (cols - 1)) |> List.take 3
+
+                            else
+                                pads
+                    }
+
+                'l' ->
+                    until (always True) Rail
+
+                _ ->
+                    grassRow
+
+        -- No coins in built levels: they'd be too easy to farm.
+        made =
+            { made0 | coins = [], entry = False }
+    in
+    { world
+        | rows = Array.push made world.rows
+        , gen =
+            { kind = made.kind
+            , left = 0
+            , lastRiverDir = if made.kind == River && made.speed > 0 then made.dir else g.lastRiverDir
+            , n = g.n + 1
+            }
+    }
+
+
+nextEndless : World -> World
+nextEndless world =
     let
         y =
             Array.length world.rows

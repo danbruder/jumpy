@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::accounts;
 use crate::favorites;
+use crate::levels;
 use crate::app::App;
 use crate::limits;
 use crate::moderation;
@@ -330,6 +331,29 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let seed = favorites::clean_seed(&body["seed"]).ok_or_else(|| oops("That isn't a level."))?;
             favorites::remove(&app.db.write(), &me.key, seed, &crate::rooms::clean_zones(&body["zones"]))?;
             Ok(json!({"favorites": favorites::list(&app.db.read(), &me.key)?}))
+        }
+        // Levels you built. `levels` saves any it's sent (ones built on this
+        // device before signing in, or just saved), takes out any in
+        // `remove`, and returns them all.
+        "levels" => {
+            let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            {
+                let w = app.db.write();
+                if let Some(gone) = body["remove"].as_array() {
+                    for c in gone.iter().take(levels::MAX as usize).filter_map(levels::clean_code) {
+                        levels::remove(&w, &me.key, &c)?;
+                    }
+                }
+                if let Some(add) = body["add"].as_array() {
+                    for l in add.iter().take(levels::MAX as usize) {
+                        if let Some(code) = levels::clean_code(&l["code"]) {
+                            let at = l["at"].as_i64().unwrap_or_else(crate::db::now_ms);
+                            levels::add(&w, &me.key, &code, &levels::clean_name(&l["name"]), at)?;
+                        }
+                    }
+                }
+            }
+            Ok(json!({"levels": levels::list(&app.db.read(), &me.key)?}))
         }
         // Your best (as the leaderboard shows it) and your average.
         "myStats" => {
