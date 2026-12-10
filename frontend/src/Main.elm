@@ -1889,12 +1889,14 @@ runsCard model =
         py v =
             h - 10 - toFloat v / top * (h - 24)
 
+        -- The same average as next to your best: every run, not just
+        -- the ones on the graph.
         avg =
-            if n == 0 then
+            if st.runs == 0 then
                 0
 
             else
-                toFloat (List.sum pts) / toFloat n
+                toFloat st.total / toFloat st.runs
 
         line =
             pts |> List.indexedMap (\i v -> String.fromFloat (px i) ++ "," ++ String.fromFloat (py v)) |> String.join " "
@@ -1912,7 +1914,7 @@ runsCard model =
         div [ class "card runs-card" ]
             [ div [ class "runs-head" ]
                 [ b [] [ text "Your runs" ]
-                , span [ class "muted" ] [ text ("Last " ++ String.fromInt n ++ " · avg " ++ String.fromInt (round avg)) ]
+                , span [ class "muted" ] [ text ("Last " ++ String.fromInt n ++ " runs · - - average " ++ String.fromInt (round avg)) ]
                 ]
             , Svg.svg [ SA.viewBox ("0 0 " ++ String.fromFloat w ++ " " ++ String.fromFloat h), SA.class "runs-graph", A.attribute "role" "img", A.attribute "aria-label" ("Your last " ++ String.fromInt n ++ " scores, best " ++ String.fromInt (Tuple.second bestI)) ]
                 [ Svg.line [ SA.x1 "8", SA.x2 (String.fromFloat (w - 8)), SA.y1 (String.fromFloat (h - 10)), SA.y2 (String.fromFloat (h - 10)), SA.class "runs-axis" ] []
@@ -3309,7 +3311,8 @@ home model =
                 ]
             ]
         , div [ class "home-main" ]
-            [ div [ class "card hero" ]
+            [ div [ class "home-col home-left" ]
+                [ div [ class "card hero" ]
                 [ button [ class "hero-pip", E.onClick OpenShop, A.attribute "aria-label" "Choose your hopper" ] [ Draw.skinPreview model.skin 0 ]
                 , logo
                 , p [ class "tagline" ] [ text "Hop across roads, rivers and rails. How far can you go?" ]
@@ -3371,7 +3374,22 @@ home model =
                   else
                     text ""
                 ]
-            , div [ class "home-side" ]
+                , runsCard model
+                , div [ class "card board" ]
+                    [ div [ class "tabs" ]
+                        [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowBoard "all") ] [ text "Farthest hops" ]
+                        , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
+                        ]
+                    , scoreList model
+                        (if model.board == "daily" then
+                            model.dailyTop
+
+                         else
+                            model.top
+                        )
+                    ]
+                ]
+            , div [ class "home-col home-side" ]
                 [ button [ class "card daily-card", E.onClick (Go "/daily") ]
                     [ span [ class "daily-icon", A.attribute "aria-hidden" "true" ] [ text "📅" ]
                     , span [ class "daily-text" ]
@@ -3392,21 +3410,7 @@ home model =
                     , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
                     ]
                 , friendsCard model
-                , runsCard model
                 , installHint model
-                , div [ class "card board" ]
-                    [ div [ class "tabs" ]
-                        [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowBoard "all") ] [ text "Farthest hops" ]
-                        , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
-                        ]
-                    , scoreList model
-                        (if model.board == "daily" then
-                            model.dailyTop
-
-                         else
-                            model.top
-                        )
-                    ]
                 ]
             ]
         , p [ class "controls" ] [ text "Arrow keys or WASD to hop. On a phone: tap to hop forward, swipe to turn. Grab Jumpbux for new hoppers!" ]

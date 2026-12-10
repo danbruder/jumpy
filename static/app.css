@@ -536,11 +536,23 @@ input {
 /* ------------------------------------------------------------ home layout */
 
 .home-main { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; }
-.home-side { display: flex; flex-direction: column; gap: 16px; width: min(420px, 100%); }
-.home-side > .card { width: 100%; }
+/* On a phone it's one column: the hero, the daily, friends, your runs,
+   then the leaderboard. On a wide screen it's two: the hero, your runs and
+   the leaderboard on the left; the daily, friends and the install hint on
+   the right. */
+.home-col { display: contents; }
+.home-main .hero { order: 1; }
+.home-main .daily-card { order: 2; }
+.home-main .friends-card { order: 3; }
+.home-main .runs-card { order: 4; }
+.home-main .install { order: 5; }
+.home-main .board { order: 6; }
 @media (min-width: 900px) {
   .home-main { flex-direction: row; justify-content: center; align-items: flex-start; }
+  .home-col { display: flex; flex-direction: column; gap: 16px; }
+  .home-left { width: 420px; }
   .home-side { width: 380px; }
+  .home-col > .card { width: 100%; }
   .overlay.home .top-bar { width: 816px; }
 }
 
