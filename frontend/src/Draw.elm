@@ -4372,6 +4372,9 @@ pip p =
             if p.skin == "frog" then
                 by - ry * 0.8
 
+            else if p.skin == "ev" then
+                by - ry * 0.5
+
             else
                 by - 0.04 * squash
 
@@ -4755,11 +4758,11 @@ pip p =
                     ]
 
                 "ev" ->
-                    -- A dark glass roof curving over the top, and mirrors.
-                    [ Svg.path [ A.d ("M" ++ f (cx - rx * 0.82) ++ " " ++ f (by - ry * 0.6) ++ " Q" ++ f (cx - rx * 0.7) ++ " " ++ f (by - ry * 1.45) ++ " " ++ f cx ++ " " ++ f (by - ry * 1.45) ++ " Q" ++ f (cx + rx * 0.7) ++ " " ++ f (by - ry * 1.45) ++ " " ++ f (cx + rx * 0.82) ++ " " ++ f (by - ry * 0.6) ++ " Z"), A.fill "#232836" ] []
-                    , Svg.path [ A.d ("M" ++ f (cx - rx * 0.45) ++ " " ++ f (by - ry * 1.2) ++ " q0.1 -0.1 0.22 -0.1"), A.stroke "rgba(255,255,255,0.45)", A.strokeWidth "0.035", A.fill "none", A.strokeLinecap "round" ] []
-                    , ellipse [ A.cx (f (cx - rx * 1.08)), A.cy (f (by - ry * 0.55)), A.rx "0.07", A.ry "0.045", A.fill "#232836" ] []
-                    , ellipse [ A.cx (f (cx + rx * 1.08)), A.cy (f (by - ry * 0.55)), A.rx "0.07", A.ry "0.045", A.fill "#232836" ] []
+                    -- Wheels peeking out at the bottom corners, and mirrors.
+                    [ rect [ A.x (f (cx - rx * 1.0)), A.y (f (by + ry * 0.6)), A.width "0.15", A.height "0.24", A.rx "0.05", A.fill "#232836" ] []
+                    , rect [ A.x (f (cx + rx * 1.0 - 0.15)), A.y (f (by + ry * 0.6)), A.width "0.15", A.height "0.24", A.rx "0.05", A.fill "#232836" ] []
+                    , ellipse [ A.cx (f (cx - rx * 0.98)), A.cy (f (by - ry * 0.2)), A.rx "0.08", A.ry "0.045", A.fill body ] []
+                    , ellipse [ A.cx (f (cx + rx * 0.98)), A.cy (f (by - ry * 0.2)), A.rx "0.08", A.ry "0.045", A.fill body ] []
                     ]
 
                 "starship" ->
@@ -4843,12 +4846,32 @@ pip p =
 
         torso =
             if p.skin == "ev" then
-                -- A sleek electric crossover, nose on: a smooth rounded
-                -- body with a low dark intake, no grille.
-                [ rect [ A.x (f (cx - rx * 1.02)), A.y (f (by - ry * 0.8 + 0.03)), A.width (f (rx * 2.04)), A.height (f (ry * 1.78)), A.rx "0.18", A.fill shade ] []
-                , rect [ A.x (f (cx - rx * 1.02)), A.y (f (by - ry * 0.8)), A.width (f (rx * 2.04)), A.height (f (ry * 1.72)), A.rx "0.18", A.fill body ] []
-                , rect [ A.x (f (cx - rx * 0.75)), A.y (f (by - ry * 0.72)), A.width (f (rx * 1.5)), A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.7)" ] []
-                , rect [ A.x (f (cx - 0.16)), A.y (f (by + ry * 0.62)), A.width "0.32", A.height "0.06", A.rx "0.03", A.fill "#2a2f3c" ] []
+                -- A sleek electric crossover, nose on: a pink glass-topped
+                -- cabin over a low, smooth body with slim headlights and
+                -- no grille.
+                let
+                    cabin inset c =
+                        Svg.path
+                            [ A.d
+                                ("M" ++ f (cx - rx * 0.88 + inset) ++ " " ++ f (by + 0.02)
+                                    ++ " L" ++ f (cx - rx * 0.62 + inset) ++ " " ++ f (by - ry * 1.02 + inset)
+                                    ++ " Q" ++ f cx ++ " " ++ f (by - ry * 1.18 + inset) ++ " " ++ f (cx + rx * 0.62 - inset) ++ " " ++ f (by - ry * 1.02 + inset)
+                                    ++ " L" ++ f (cx + rx * 0.88 - inset) ++ " " ++ f (by + 0.02)
+                                    ++ " Z"
+                                )
+                            , A.fill c
+                            , A.strokeLinejoin "round"
+                            ]
+                            []
+                in
+                [ cabin 0 body
+                , cabin 0.045 "#232836"
+                , Svg.path [ A.d ("M" ++ f (cx - rx * 0.4) ++ " " ++ f (by - ry * 0.9) ++ " q0.08 -0.05 0.2 -0.05"), A.stroke "rgba(255,255,255,0.4)", A.strokeWidth "0.03", A.fill "none", A.strokeLinecap "round" ] []
+                , rect [ A.x (f (cx - rx * 1.06)), A.y (f (by - 0.02 + 0.03)), A.width (f (rx * 2.12)), A.height (f (ry * 1.0)), A.rx "0.15", A.fill shade ] []
+                , rect [ A.x (f (cx - rx * 1.06)), A.y (f (by - 0.02)), A.width (f (rx * 2.12)), A.height (f (ry * 0.96)), A.rx "0.15", A.fill body ] []
+                , rect [ A.x (f (cx - rx * 0.95)), A.y (f (by + 0.03)), A.width "0.2", A.height "0.045", A.rx "0.022", A.fill "#fff6e0" ] []
+                , rect [ A.x (f (cx + rx * 0.95 - 0.2)), A.y (f (by + 0.03)), A.width "0.2", A.height "0.045", A.rx "0.022", A.fill "#fff6e0" ] []
+                , rect [ A.x (f (cx - 0.15)), A.y (f (by + ry * 0.66)), A.width "0.3", A.height "0.05", A.rx "0.025", A.fill "#b8577e" ] []
                 ]
 
             else if p.skin == "starship" then
