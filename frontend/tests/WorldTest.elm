@@ -71,6 +71,29 @@ suite =
                         List.range 0 1500 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
                 in
                 Expect.equal [ True, True, True ] [ List.member World.hotDog looks, List.member World.burger looks, List.member World.doubleDecker looks ]
+        , test "wide roads come later: at most two lanes for the first 90 rows, three until 280" <|
+            \_ ->
+                let
+                    widest seed upTo =
+                        let
+                            world =
+                                World.ensure upTo (World.init seed)
+                        in
+                        List.range 0 upTo
+                            |> List.map (\y -> (World.row y world).kind == Road)
+                            |> List.foldl
+                                (\isRoad ( run, best ) ->
+                                    if isRoad then
+                                        ( run + 1, max best (run + 1) )
+
+                                    else
+                                        ( 0, best )
+                                )
+                                ( 0, 0 )
+                            |> Tuple.second
+                in
+                Expect.equal True
+                    (List.all (\seed -> widest seed 90 <= 2 && widest seed 280 <= 3) (List.range 1 12))
         , test "ambulances are out about as often as fire trucks" <|
             \_ ->
                 let
