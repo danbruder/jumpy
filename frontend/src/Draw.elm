@@ -4502,6 +4502,10 @@ pip p =
                         if p.skin == "hotsauce" || p.skin == "starship" then
                             []
 
+                        else if p.skin == "ev" then
+                            -- A full-width red light bar across the back.
+                            [ rect [ A.x (f (cx - 0.28)), A.y (f (by + 0.02)), A.width "0.56", A.height "0.06", A.rx "0.03", A.fill "#e8413a" ] [] ]
+
                         else if p.skin == "astronaut" then
                             -- The life-support pack on its back.
                             [ rect [ A.x (f (cx - 0.2)), A.y (f (by - 0.14)), A.width "0.4", A.height "0.34", A.rx "0.06", A.fill "#cfd5df" ] []
@@ -4750,6 +4754,14 @@ pip p =
                     , Svg.path [ A.d ("M" ++ f (cx + 0.03) ++ " " ++ f (top + 0.06) ++ " q0.02 -0.16 0.1 -0.22 q-0.01 0.12 -0.04 0.22 z"), A.fill "#ff9a3c" ] []
                     ]
 
+                "ev" ->
+                    -- A dark glass roof curving over the top, and mirrors.
+                    [ Svg.path [ A.d ("M" ++ f (cx - rx * 0.82) ++ " " ++ f (by - ry * 0.6) ++ " Q" ++ f (cx - rx * 0.7) ++ " " ++ f (by - ry * 1.45) ++ " " ++ f cx ++ " " ++ f (by - ry * 1.45) ++ " Q" ++ f (cx + rx * 0.7) ++ " " ++ f (by - ry * 1.45) ++ " " ++ f (cx + rx * 0.82) ++ " " ++ f (by - ry * 0.6) ++ " Z"), A.fill "#232836" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - rx * 0.45) ++ " " ++ f (by - ry * 1.2) ++ " q0.1 -0.1 0.22 -0.1"), A.stroke "rgba(255,255,255,0.45)", A.strokeWidth "0.035", A.fill "none", A.strokeLinecap "round" ] []
+                    , ellipse [ A.cx (f (cx - rx * 1.08)), A.cy (f (by - ry * 0.55)), A.rx "0.07", A.ry "0.045", A.fill "#232836" ] []
+                    , ellipse [ A.cx (f (cx + rx * 1.08)), A.cy (f (by - ry * 0.55)), A.rx "0.07", A.ry "0.045", A.fill "#232836" ] []
+                    ]
+
                 "starship" ->
                     -- A rounded nose cone, two small forward flaps up top
                     -- and two big aft flaps at the bottom, in dark tiles.
@@ -4823,11 +4835,23 @@ pip p =
                 "starship" ->
                     "#3b3f4c"
 
+                "ev" ->
+                    "#232836"
+
                 _ ->
                     shade
 
         torso =
-            if p.skin == "starship" then
+            if p.skin == "ev" then
+                -- A sleek electric crossover, nose on: a smooth rounded
+                -- body with a low dark intake, no grille.
+                [ rect [ A.x (f (cx - rx * 1.02)), A.y (f (by - ry * 0.8 + 0.03)), A.width (f (rx * 2.04)), A.height (f (ry * 1.78)), A.rx "0.18", A.fill shade ] []
+                , rect [ A.x (f (cx - rx * 1.02)), A.y (f (by - ry * 0.8)), A.width (f (rx * 2.04)), A.height (f (ry * 1.72)), A.rx "0.18", A.fill body ] []
+                , rect [ A.x (f (cx - rx * 0.75)), A.y (f (by - ry * 0.72)), A.width (f (rx * 1.5)), A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.7)" ] []
+                , rect [ A.x (f (cx - 0.16)), A.y (f (by + ry * 0.62)), A.width "0.32", A.height "0.06", A.rx "0.03", A.fill "#2a2f3c" ] []
+                ]
+
+            else if p.skin == "starship" then
                 -- A tall stainless hull with welded rings.
                 [ rect [ A.x (f (cx - rx * 0.78)), A.y (f (by - ry * 1.08 + 0.03)), A.width (f (rx * 1.56)), A.height (f (ry * 2.08)), A.rx "0.12", A.fill shade ] []
                 , rect [ A.x (f (cx - rx * 0.78)), A.y (f (by - ry * 1.08)), A.width (f (rx * 1.56)), A.height (f (ry * 2.04)), A.rx "0.12", A.fill body ] []
@@ -4969,6 +4993,9 @@ skinColors p =
 
         "dolphin" ->
             ( "#7cc3e8", "#5aa6d0" )
+
+        "ev" ->
+            ( "#f3f5f8", "#c9ced8" )
 
         "fish" ->
             ( "#ff8c3a", "#e06d22" )

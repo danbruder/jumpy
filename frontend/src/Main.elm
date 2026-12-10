@@ -383,6 +383,7 @@ skins =
     , ( "astronaut", "Astronaut", 70 )
     , ( "unicorn", "Unicorn", 60 )
     , ( "duck", "Duck", 80 )
+    , ( "ev", "Electric SUV", 100 )
     , ( "cat", "Cat", 120 )
     , ( "starship", "Starship", 150 )
     , ( "robot", "Robot", 200 )
