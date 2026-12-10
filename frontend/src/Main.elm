@@ -959,7 +959,7 @@ update msg model =
                 Nothing ->
                     case ( D.decodeValue (D.field "type" D.string) v, D.decodeValue (D.map2 Tuple.pair (D.field "from" D.string) (D.field "text" D.string)) v ) of
                         ( Ok "say", Ok ( from, txt ) ) ->
-                            ( { model | says = List.take 2 ({ from = from, text = txt, at = model.now } :: List.filter (\x -> model.now - x.at < 5000) model.says) }, sound "start" )
+                            ( { model | says = List.take 2 ({ from = from, text = txt, at = model.now } :: List.filter (\x -> model.now - x.at < 5000) model.says) }, Cmd.none )
 
                         _ ->
                             gotLive v model
