@@ -14,26 +14,54 @@ const MAX_ROWS: usize = 200;
 /// Crockford's base 32, as the page writes codes.
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// A level code from a page, if it is one, in its one true spelling: a
-/// world (one of 12) in the first character, then the rows packed three bits
-/// each and a closing 1 bit, five bits to a character (see `Level.elm`).
+/// A level code from a page, if it is one, in its one true spelling (see
+/// `Level.elm`): bits five to a character, `1` + 4 bits switches world (one
+/// of 12), `0` + 3 bits is a row, `11111` ends it. Codes from the first
+/// builder (first character 0 to B: one world, rows three bits each, then a
+/// 1) still count.
 pub fn clean_code(v: &Value) -> Option<String> {
     let s: Vec<u8> = v.as_str()?.bytes().filter(u8::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
-    let digit = |c: &u8| ALPHABET.iter().position(|a| a == c);
-    let (first, rest) = s.split_first()?;
-    if digit(first)? >= 12 || rest.is_empty() {
-        return None;
-    }
-    let mut bits = Vec::with_capacity(rest.len() * 5);
-    for c in rest {
-        let d = digit(c)?;
+    let mut bits = Vec::with_capacity(s.len() * 5);
+    for c in &s {
+        let d = ALPHABET.iter().position(|a| a == c)?;
         bits.extend((0..5).rev().map(|i| (d >> i) & 1));
     }
-    // The last 1 marks the end; anything after it is padding (under 5 bits).
-    let end = bits.iter().rposition(|b| *b == 1)?;
-    let rows = end / 3;
-    let ok = end % 3 == 0 && (1..=MAX_ROWS).contains(&rows) && bits.len() - end <= 5;
+    let num = |b: &[usize]| b.iter().fold(0, |acc, x| acc * 2 + x);
+    let ok = if num(bits.get(..5)?) < 12 {
+        legacy(&bits[5..])
+    } else {
+        let (mut i, mut rows, mut world) = (0, 0, None);
+        loop {
+            match bits.get(i) {
+                Some(1) => {
+                    let w = num(bits.get(i + 1..i + 5)?);
+                    i += 5;
+                    if w == 15 {
+                        break;
+                    }
+                    if w >= 12 || world == Some(w) {
+                        return None;
+                    }
+                    world = Some(w);
+                }
+                Some(0) => {
+                    bits.get(i + 1..i + 4)?;
+                    world?;
+                    i += 4;
+                    rows += 1;
+                }
+                _ => return None,
+            }
+        }
+        (1..=MAX_ROWS).contains(&rows) && bits.len() - i < 5 && bits[i..].iter().all(|b| *b == 0)
+    };
     ok.then(|| String::from_utf8(s).unwrap_or_default())
+}
+
+/// The first builder's rows: three bits each, then a 1, then under 5 zeros.
+fn legacy(bits: &[usize]) -> bool {
+    let Some(end) = bits.iter().rposition(|b| *b == 1) else { return false };
+    end % 3 == 0 && (1..=MAX_ROWS).contains(&(end / 3)) && bits.len() - end <= 5
 }
 
 /// A level's name: trimmed, no control characters, at most 30 characters.
@@ -98,10 +126,15 @@ mod tests {
 
     #[test]
     fn codes_and_names() {
-        // Codes the page makes: beach rrwwpl, meadow rgwwg, volcano rgwwgpl.
-        assert_eq!(clean_code(&json!(" 19be-y ")), Some("19BEY".into()));
-        assert_eq!(clean_code(&json!("08B8G")), Some("08B8G".into()));
-        assert_eq!(clean_code(&json!("48B8VR")), Some("48B8VR".into()));
+        // Codes the page makes: meadow rgwwg; meadow rg, volcano wwp, city
+        // lrfx; beach x. And the first builder's beach rrwwpl.
+        assert_eq!(clean_code(&json!(" g41a-gz ")), Some("G41AGZ".into()));
+        assert_eq!(clean_code(&json!("G42HAPJE8TFG")), Some("G42HAPJE8TFG".into()));
+        assert_eq!(clean_code(&json!("H9Y")), Some("H9Y".into()));
+        assert_eq!(clean_code(&json!("19BEY")), Some("19BEY".into()));
+        assert_eq!(clean_code(&json!("GZ")), None, "no rows");
+        assert_eq!(clean_code(&json!("G41AG")), None, "no end");
+        assert_eq!(clean_code(&json!("ZZZZ")), None);
         assert_eq!(clean_code(&json!("1")), None);
         assert_eq!(clean_code(&json!("Z9BEY")), None, "no such world");
         assert_eq!(clean_code(&json!("10000")), None, "no end mark");

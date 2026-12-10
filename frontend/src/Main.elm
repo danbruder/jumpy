@@ -699,8 +699,8 @@ startSolo model =
                       ( Daily, _ ) ->
                         World.initWith (World.dailyZones (dailySeed model.today)) (dailySeed model.today)
 
-                      ( LevelPlay _, Just ( z, rows ) ) ->
-                        Level.world z rows
+                      ( LevelPlay _, Just rows ) ->
+                        Level.world rows
 
                       _ ->
                         case model.level of
@@ -1585,10 +1585,10 @@ update msg model =
 
         AddLevelCode ->
             case Level.parse model.levelDraft of
-                Just ( z, rows ) ->
+                Just rows ->
                     let
                         ( m, cmd ) =
-                            saveLevel (Level.code z rows) "A friend's level" Nothing model
+                            saveLevel (Level.code rows) "A friend's level" Nothing model
                     in
                     ( { m | levelDraft = "", levelNote = Just "Added to your levels." }, cmd )
 
@@ -1960,9 +1960,9 @@ frame now model0 =
 
                 -- First time over a zone's edge this run.
                 arrived =
-                    run2.me.y >= 20
+                    (run2.me.y >= 20 || World.planGoal run2.world /= Nothing)
                         && run2.me.y > run.me.best
-                        && World.zone run2.world.zones run2.me.y /= World.zone run2.world.zones run.me.best
+                        && (World.row run2.me.y run2.world).zone /= (World.row run.me.best run2.world).zone
                         && run2.me.dead == Nothing
                         && not run2.watching
 
@@ -2014,7 +2014,7 @@ frame now model0 =
                         , emotes = List.filter (\e -> now - e.at < 2500) model.emotes
                         , banner =
                             if arrived then
-                                Just ( World.zone run2.world.zones run2.me.y, now )
+                                Just ( (World.row run2.me.y run2.world).zone, now )
 
                             else
                                 model.banner
@@ -2773,11 +2773,7 @@ view model =
             BuilderPage ->
                 Builder.view model.now
                     BuilderMsg
-                    (div [ class "top-bar" ]
-                        [ a [ class "chip-btn", A.href "/" ] [ text "← Home" ]
-                        , a [ class "chip-btn", A.href "/favorites" ] [ text "🛠️ My levels" ]
-                        ]
-                    )
+                    (a [ class "icon-btn", A.href "/favorites", A.attribute "aria-label" "Back to my levels", A.title "My levels" ] [ text "←" ])
                     model.builder
 
             LevelPlay c ->
@@ -4943,8 +4939,8 @@ levelRow model l =
 levelSummary : String -> String
 levelSummary c =
     case Level.parse c of
-        Just ( z, rows ) ->
-            zoneIcons [ z ] ++ " " ++ plural (List.length rows) "row" "rows" ++ " · " ++ c
+        Just rows ->
+            zoneIcons (dedupe (List.map Tuple.second rows)) ++ " " ++ plural (List.length rows) "row" "rows" ++ " · " ++ c
 
         Nothing ->
             c
@@ -5008,7 +5004,7 @@ levelHud c model =
                             l.name
 
                         Nothing ->
-                            if Level.code model.builder.zone model.builder.rows == c && String.trim model.builder.name /= "" then
+                            if Builder.code model.builder == c && String.trim model.builder.name /= "" then
                                 String.trim model.builder.name
 
                             else
@@ -5061,3 +5057,10 @@ levelHud c model =
 
         Nothing ->
             text ""
+
+
+{-| Each world once, first seen first.
+-}
+dedupe : List Int -> List Int
+dedupe =
+    List.foldl (\z acc -> if List.member z acc then acc else acc ++ [ z ]) []

@@ -91,71 +91,137 @@ chunks k xs =
         List.take k xs :: chunks k (List.drop k xs)
 
 
-{-| A short code for a level: the world in one character, then the rows
-packed three bits each (then a 1 bit to mark the end), five bits to a
-character. Five rows make a five-character code.
+{-| A short code for a level. Rows are packed into bits: a world change is
+`1` and the world (4 bits), a row is `0` and its kind (3 bits), and `11111`
+ends it; then five bits to a character. Five meadow rows make a six-character
+code. A code always starts with a world, so its first character is G or later.
 -}
-code : Int -> List Char -> String
-code z rows =
+code : List ( Char, Int ) -> String
+code rows =
     let
-        w =
-            indexOf z worldOrder |> Maybe.withDefault 0
+        step ( c, z ) ( prev, acc ) =
+            let
+                switch =
+                    if Just z /= prev then
+                        1 :: bits 4 (indexOf z worldOrder |> Maybe.withDefault 0)
+
+                    else
+                        []
+            in
+            ( Just z, acc ++ switch ++ (0 :: bits 3 (indexOf c (List.map .letter pieces) |> Maybe.withDefault 0)) )
 
         stream =
-            List.concatMap (\c -> bits 3 (indexOf c (List.map .letter pieces) |> Maybe.withDefault 0)) rows ++ [ 1 ]
+            Tuple.second (List.foldl step ( Nothing, [] ) rows) ++ [ 1, 1, 1, 1, 1 ]
+    in
+    pack stream
 
+
+pack : List Int -> String
+pack stream =
+    let
         padded =
             stream ++ List.repeat (modBy 5 (5 - modBy 5 (List.length stream))) 0
     in
-    String.fromList (charAt w :: List.map (fromBits >> charAt) (chunks 5 padded))
+    String.fromList (List.map (fromBits >> charAt) (chunks 5 padded))
 
 
-{-| A code back into its world and rows (Nothing if it isn't one). Case,
-spaces and dashes don't matter.
+{-| A code back into its rows (Nothing if it isn't one). Case, spaces and
+dashes don't matter. Codes from the first builder (one world for the whole
+level, first character 0 to B) still read.
 -}
-parse : String -> Maybe ( Int, List Char )
+parse : String -> Maybe (List ( Char, Int ))
 parse raw =
     let
         clean =
             String.toUpper raw |> String.toList |> List.filter Char.isAlphaNum
 
         values =
-            List.map (\c -> indexOf c alphabet) clean
+            List.filterMap (\c -> indexOf c alphabet) clean
+
+        stream =
+            List.concatMap (bits 5) values
+
+        rows =
+            case values of
+                first :: rest ->
+                    if first < 12 then
+                        legacy first rest
+
+                    else
+                        read Nothing stream []
+
+                [] ->
+                    Nothing
+
+        ok r =
+            not (List.isEmpty r)
+                && List.length r <= maxRows
+                && List.length values == List.length clean
+                && (code r == String.fromList clean || legacyCode r == String.fromList clean)
     in
-    case values of
-        (Just w) :: rest ->
-            if List.any ((==) Nothing) rest then
+    rows |> Maybe.andThen (\r -> if ok r then Just r else Nothing)
+
+
+read : Maybe Int -> List Int -> List ( Char, Int ) -> Maybe (List ( Char, Int ))
+read z stream acc =
+    case stream of
+        1 :: rest ->
+            let
+                w =
+                    fromBits (List.take 4 rest)
+            in
+            if List.length rest < 4 then
                 Nothing
 
+            else if w == 15 then
+                Just (List.reverse acc)
+
             else
-                let
-                    stream =
-                        List.concatMap (Maybe.withDefault 0 >> bits 5) rest
-                            |> List.reverse
-                            |> dropZeros
-                            |> List.drop 1
-                            |> List.reverse
+                List.drop w worldOrder |> List.head |> Maybe.andThen (\zz -> read (Just zz) (List.drop 4 rest) acc)
 
-                    rows =
-                        chunks 3 stream |> List.filterMap (\b -> List.drop (fromBits b) pieces |> List.head |> Maybe.map .letter)
-
-                    z =
-                        List.drop w worldOrder |> List.head
-                in
-                case z of
-                    Just zz ->
-                        -- Only the one true spelling of a level counts.
-                        if not (List.isEmpty rows) && List.length rows <= maxRows && code zz rows == String.fromList clean then
-                            Just ( zz, rows )
-
-                        else
-                            Nothing
-
-                    Nothing ->
+        0 :: rest ->
+            case ( z, List.drop (fromBits (List.take 3 rest)) pieces |> List.head ) of
+                ( Just zz, Just p ) ->
+                    if List.length rest < 3 then
                         Nothing
+
+                    else
+                        read z (List.drop 3 rest) (( p.letter, zz ) :: acc)
+
+                _ ->
+                    Nothing
 
         _ ->
             Nothing
+
+
+{-| The first builder's codes: a world, then rows three bits each and a 1.
+-}
+legacy : Int -> List Int -> Maybe (List ( Char, Int ))
+legacy w rest =
+    let
+        stream =
+            List.concatMap (bits 5) rest |> List.reverse |> dropZeros |> List.drop 1 |> List.reverse
+
+        letters =
+            chunks 3 stream |> List.filterMap (\b -> List.drop (fromBits b) pieces |> List.head |> Maybe.map .letter)
+    in
+    List.drop w worldOrder |> List.head |> Maybe.map (\z -> List.map (\c -> ( c, z )) letters)
+
+
+legacyCode : List ( Char, Int ) -> String
+legacyCode rows =
+    case rows of
+        ( _, z ) :: _ ->
+            if List.all (\( _, zz ) -> zz == z) rows then
+                String.fromChar (charAt (indexOf z worldOrder |> Maybe.withDefault 0))
+                    ++ pack (List.concatMap (\( c, _ ) -> bits 3 (indexOf c (List.map .letter pieces) |> Maybe.withDefault 0)) rows ++ [ 1 ])
+
+            else
+                ""
+
+        [] ->
+            ""
 
 
 dropZeros : List Int -> List Int
@@ -173,6 +239,6 @@ seedOf c =
     String.foldl (\ch acc -> World.hash acc (Char.toCode ch)) 4242 c |> modBy 2147483647
 
 
-world : Int -> List Char -> World
-world z rows =
-    World.initPlan z rows (seedOf (code z rows))
+world : List ( Char, Int ) -> World
+world rows =
+    World.initPlan rows (seedOf (code rows))

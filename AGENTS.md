@@ -29,7 +29,7 @@ Frontend (`frontend/src/`):
 - `World.elm`: seeded rows, mover/train positions at time t, collisions.
   Must stay deterministic: every page builds the same world from a seed.
 - `Draw.elm`: all the SVG (rows, trees, cars, logs, trains, hoppers, fog).
-- `Level.elm`: built levels' short codes (world + rows, base 32) and their
+- `Level.elm`: built levels' short codes (rows, each with its own world; base 32) and their
   worlds (`World.initPlan`: start, the rows, a finish flag, a hedge).
 - `Builder.elm`: the level builder (`/build`, `/build/{code}`); built levels
   play at `/level/{code}` (no fog, no scores, no coins, reach the flag).

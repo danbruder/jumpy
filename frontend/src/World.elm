@@ -332,7 +332,7 @@ type alias World =
     , zones : List Int
     , rows : Array Row
     , gen : Gen
-    , plan : Array Char
+    , plan : Array ( Char, Int )
     }
 
 
@@ -429,16 +429,17 @@ initWith zs seed =
         }
 
 
-{-| A level someone built: one world, then their rows in order (bottom
-first), each a letter: g grass, t trees, r road, f busy road, x race lane,
-w river, p lily pads, l rail. Row 0 is the start, the rows follow, then a
-finish row, then a hedge you can't get past. Traffic comes from `seed`.
+{-| A level someone built: their rows in order (bottom first), each a
+letter and its own world. Letters: g grass, t trees, r road, f busy road,
+x race lane, w river, p lily pads, l rail. Row 0 is the start, the rows
+follow, then a finish row, then a hedge you can't get past. Traffic comes
+from `seed`.
 -}
-initPlan : Int -> List Char -> Int -> World
-initPlan z pieces seed =
+initPlan : List ( Char, Int ) -> Int -> World
+initPlan pieces seed =
     ensure (List.length pieces + 6)
         { seed = seed
-        , zones = [ z ]
+        , zones = List.map Tuple.second pieces |> List.take 1
         , rows = Array.empty
         , gen = { kind = Grass, left = 0, lastRiverDir = 1, n = 0 }
         , plan = Array.fromList pieces
@@ -525,15 +526,22 @@ nextPlanned world =
         n =
             Array.length world.plan
 
-        piece =
-            if y == 0 || y == n + 1 then
-                'o'
+        ( piece, rowZone ) =
+            if y == 0 then
+                ( 'o', Array.get 0 world.plan |> Maybe.map Tuple.second |> Maybe.withDefault 0 )
+
+            else if y == n + 1 then
+                ( 'o', Array.get (n - 1) world.plan |> Maybe.map Tuple.second |> Maybe.withDefault 0 )
 
             else if y > n + 1 then
-                'h'
+                ( 'h', Array.get (n - 1) world.plan |> Maybe.map Tuple.second |> Maybe.withDefault 0 )
 
             else
-                Array.get (y - 1) world.plan |> Maybe.withDefault 'g'
+                Array.get (y - 1) world.plan |> Maybe.withDefault ( 'g', 0 )
+
+        -- Each row is built as if its world went on forever.
+        zs =
+            [ rowZone ]
 
         -- Try a few rolls of the dice until a row comes out the way it
         -- was asked for (a road that isn't a race lane, a river with logs).
@@ -542,7 +550,7 @@ nextPlanned world =
                 go k =
                     let
                         tried =
-                            build (hash world.seed (y * 131 + k)) world.zones y kind g prev
+                            build (hash world.seed (y * 131 + k)) zs y kind g prev
                     in
                     if ok tried || k > 40 then
                         tried
@@ -553,7 +561,7 @@ nextPlanned world =
             go 0
 
         grassRow =
-            build world.seed world.zones y Grass g prev
+            build world.seed zs y Grass g prev
 
         prevPads =
             prev |> Maybe.map .pads |> Maybe.withDefault []
@@ -639,8 +647,9 @@ nextPlanned world =
                     grassRow
 
         -- No coins in built levels: they'd be too easy to farm.
+        -- A new world starts with bunting, like a zone border.
         made =
-            { made0 | coins = [], entry = False }
+            { made0 | coins = [], entry = made0.kind == Grass && (prev |> Maybe.map (\p -> p.zone /= rowZone) |> Maybe.withDefault False) }
     in
     { world
         | rows = Array.push made world.rows
