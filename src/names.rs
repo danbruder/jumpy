@@ -106,6 +106,40 @@ pub fn rude(name: &str) -> bool {
     })
 }
 
+/// Most a watcher's message can be, in characters.
+pub const MAX_MESSAGE: usize = 60;
+
+/// A watcher's message, tidied: single-spaced and at most 60 characters.
+/// `Err` says why it can't be sent: something rude, a link, or contact
+/// details (kids play this).
+pub fn message(raw: &str) -> Result<String, &'static str> {
+    let text: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return Err("Type a message first.");
+    }
+    if text.chars().count() > MAX_MESSAGE {
+        return Err("That's too long. Keep it short and sweet.");
+    }
+    let lower = text.to_lowercase();
+    if ["http", "www.", ".com", ".net", ".org", ".io", ".gg", "@", "discord", "snapchat", "insta", "tiktok"].iter().any(|w| lower.contains(w)) {
+        return Err("Links and contact details can't be sent.");
+    }
+    if text.chars().filter(|c| c.is_ascii_digit()).count() >= 7 {
+        return Err("Numbers like that can't be sent.");
+    }
+    // Word by word, so "it's hit" isn't read as one rude word.
+    if text.split(|c: char| c.is_whitespace()).any(rude) || rude_spaced(&text) {
+        return Err("That's not a kind thing to send. Try something else!");
+    }
+    Ok(text)
+}
+
+/// Letters spaced out to dodge the filter ("f u c k").
+fn rude_spaced(text: &str) -> bool {
+    let singles: String = text.split_whitespace().filter(|w| w.chars().count() == 1).collect();
+    singles.chars().count() > 2 && rude(&singles)
+}
+
 fn friendly(raw: &str) -> String {
     let h = raw.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
     FRIENDLY[h as usize % FRIENDLY.len()].to_string()
@@ -114,6 +148,16 @@ fn friendly(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn messages_are_kind_short_and_linkless() {
+        assert_eq!(message("  go   go GO!! ").unwrap(), "go go GO!!");
+        assert_eq!(message("nice! it's a hit"), Ok("nice! it's a hit".to_string()));
+        assert_eq!(message("watch out for the class bus"), Ok("watch out for the class bus".to_string()));
+        for bad in ["you suck ass", "f u c k", "sh1t", "fuuuck this", "go to www.example.com", "call 555 123 4567", "hi@mail", "x".repeat(61).as_str(), "   "] {
+            assert!(message(bad).is_err(), "{bad:?} got through");
+        }
+    }
 
     #[test]
     fn rude_names_become_friendly_ones() {

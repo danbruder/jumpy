@@ -124,6 +124,12 @@ impl Solos {
         let _ = self.cheers.send((key.into(), cheer.to_string()));
     }
 
+    /// A watcher's (already checked) message, for the player's screen.
+    pub fn say(&self, key: &str, from: &str, text: &str) {
+        let msg = json!({"type": "say", "from": from, "text": text});
+        let _ = self.cheers.send((key.into(), msg.to_string()));
+    }
+
     /// Someone started watching this player.
     pub fn watch(&self, key: &str) {
         *self.watchers.lock().unwrap().entry(key.into()).or_default() += 1;

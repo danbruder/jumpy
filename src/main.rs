@@ -348,6 +348,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
     let mut who = String::new();
     let mut note = None;
     let mut last_cheer = 0;
+    let mut last_say = 0;
     let mut beat = Heartbeat::new();
     let mut budget = limits::SocketBudget::new();
     loop {
@@ -369,6 +370,22 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                     }
                     continue;
                 }
+                if v["type"] == "say" && allowed {
+                    // A short message, one every 3 seconds, checked here.
+                    let now = db::now_ms();
+                    if now - last_say < 3000 {
+                        json!({"type": "sayError", "message": "Slow down a little, then send again."}).to_string()
+                    } else {
+                        match names::message(v["text"].as_str().unwrap_or("")) {
+                            Ok(text) => {
+                                last_say = now;
+                                app.solos.say(&them, &who, &text);
+                                json!({"type": "said", "text": text}).to_string()
+                            }
+                            Err(why) => json!({"type": "sayError", "message": why}).to_string(),
+                        }
+                    }
+                } else {
                 if v["type"] != "join" || allowed {
                     continue;
                 }
@@ -385,6 +402,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                     app.solos.view(&them, &id).to_string()
                 } else {
                     json!({"type": "error", "message": "You can only watch your friends. Claim a name and add them first."}).to_string()
+                }
                 }
             }
             event = events.recv() => {

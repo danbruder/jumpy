@@ -337,6 +337,9 @@ type alias Model =
     , explore : Bool
     , watchers : Int
     , watcherNames : List String
+    , says : List Say
+    , sayDraft : String
+    , sayNote : Maybe ( String, Float )
     , cheers : List Cheer
     }
 
@@ -379,6 +382,12 @@ gotLive v model =
 -}
 type alias Cheer =
     { e : Int, from : String, at : Float }
+
+
+{-| A message a watching friend sent, shown at the top of your screen.
+-}
+type alias Say =
+    { from : String, text : String, at : Float }
 
 
 type alias Emote =
@@ -510,6 +519,9 @@ init flags url key =
             , explore = False
             , watchers = 0
             , watcherNames = []
+            , says = []
+            , sayDraft = ""
+            , sayNote = Nothing
             , cheers = []
             }
 
@@ -780,6 +792,8 @@ type Msg
     | GotFull Int (Result Http.Error ( List Score, Bool ))
     | GotDaily (Result Http.Error (List Score))
     | SendEmote Int
+    | SayDraft String
+    | SaySend
     | NewDay String
     | InstallReady Bool
     | Install
@@ -943,7 +957,22 @@ update msg model =
                     ( { model | cheers = c :: List.filter (\x -> model.now - x.at < 3500) model.cheers |> List.take 12 }, Cmd.none )
 
                 Nothing ->
-                    gotLive v model
+                    case ( D.decodeValue (D.field "type" D.string) v, D.decodeValue (D.map2 Tuple.pair (D.field "from" D.string) (D.field "text" D.string)) v ) of
+                        ( Ok "say", Ok ( from, txt ) ) ->
+                            ( { model | says = List.take 2 ({ from = from, text = txt, at = model.now } :: List.filter (\x -> model.now - x.at < 5000) model.says) }, sound "start" )
+
+                        _ ->
+                            gotLive v model
+
+        SayDraft s ->
+            ( { model | sayDraft = String.left 60 s, sayNote = Nothing }, Cmd.none )
+
+        SaySend ->
+            if String.trim model.sayDraft == "" then
+                ( model, Cmd.none )
+
+            else
+                ( model, wsSend (JE.object [ ( "type", JE.string "say" ), ( "text", JE.string model.sayDraft ) ]) )
 
         NetStatus on ->
             ( { model | online = on }
@@ -997,6 +1026,12 @@ update msg model =
 
                         Err _ ->
                             ( model, Cmd.none )
+
+                Ok "said" ->
+                    ( { model | sayDraft = "", sayNote = Just ( "Sent!", model.now ) }, Cmd.none )
+
+                Ok "sayError" ->
+                    ( { model | sayNote = Just ( D.decodeValue (D.field "message" D.string) v |> Result.withDefault "Couldn't send that.", model.now ) }, Cmd.none )
 
                 Ok "error" ->
                     let
@@ -2497,7 +2532,7 @@ view model =
             Leaderboard ->
                 leaderboardPage model
         , if model.page == Solo || model.page == Daily then
-            cheersView model
+            div [] [ cheersView model, saysView model ]
 
           else
             text ""
@@ -3788,6 +3823,19 @@ cheersView model =
         )
 
 
+{-| Messages from watching friends: at most two, small, near the top, and
+gone after five seconds. They never catch taps.
+-}
+saysView : Model -> Html Msg
+saysView model =
+    div [ class "says", A.attribute "aria-live" "polite" ]
+        (model.says
+            |> List.filter (\s -> model.now - s.at < 5000)
+            |> List.reverse
+            |> List.map (\s -> div [ class "say" ] [ b [] [ text s.from ], text (" " ++ s.text) ])
+        )
+
+
 {-| Watching a friend's solo run: their name and score up top, and a note
 between runs.
 -}
@@ -3817,6 +3865,24 @@ watchHud model =
         , if model.connected && model.notice == Nothing && seat /= Nothing then
             div [ class "emotes", A.title ("Cheer " ++ who ++ " on") ]
                 (List.indexedMap (\i e -> button [ class "emote-btn", E.onClick (SendEmote i), A.attribute "aria-label" ("Cheer " ++ e) ] [ text e ]) emojis)
+
+          else
+            text ""
+        , if model.connected && model.notice == Nothing && seat /= Nothing then
+            Html.form [ class "say-form", E.onSubmit SaySend ]
+                [ input [ A.value model.sayDraft, E.onInput SayDraft, A.maxlength 60, A.placeholder ("Say something to " ++ who), A.attribute "aria-label" ("Message " ++ who), A.attribute "autocomplete" "off" ] []
+                , button [ class "btn small primary", A.type_ "submit", A.disabled (String.trim model.sayDraft == "") ] [ text "Send" ]
+                , case model.sayNote of
+                    Just ( note, at ) ->
+                        if model.now - at < 3500 then
+                            span [ classList [ ( "say-note", True ), ( "ok", note == "Sent!" ) ] ] [ text note ]
+
+                        else
+                            text ""
+
+                    Nothing ->
+                        text ""
+                ]
 
           else
             text ""
