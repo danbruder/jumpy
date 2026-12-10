@@ -831,3 +831,17 @@ input {
   .admin-actions .grow { display: none; }
   .admin-actions .btn { flex: 1; padding: 8px 6px; white-space: nowrap; }
 }
+
+/* Your runs: a small line graph of recent scores. */
+.runs-card { padding: 14px 16px 10px; }
+.runs-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.runs-head .muted { font-size: 13px; }
+.runs-graph { display: block; width: 100%; height: auto; margin-top: 6px; overflow: visible; }
+.runs-axis { stroke: var(--line, #e8e1d4); stroke-width: 1; }
+.runs-area { fill: rgba(255, 179, 71, 0.18); }
+.runs-line { fill: none; stroke: #f28c28; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.runs-avg { stroke: #9b8fb0; stroke-width: 1.2; stroke-dasharray: 4 4; }
+.runs-dot { fill: #f28c28; stroke: #fff; stroke-width: 2; }
+.runs-best { fill: #ffd23f; stroke: #c98a00; stroke-width: 1.5; }
+.runs-label { font-size: 11px; font-weight: 800; fill: #6b5b3a; }
+.best .avg { color: var(--muted); }

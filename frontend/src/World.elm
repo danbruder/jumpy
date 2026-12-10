@@ -30,6 +30,7 @@ module World exposing
     , present
     , buggy
     , fireTruck
+    , ambulance
     , boulder
     , pumpkin
     , ghost
@@ -250,6 +251,13 @@ moonRover =
 ufo : Int
 ufo =
     39
+
+
+{-| An ambulance, out as often as the fire trucks.
+-}
+ambulance : Int
+ambulance =
+    40
 
 
 scooter : Int
@@ -632,13 +640,16 @@ build seed zones y kind g prev =
                 -- turn up anywhere.
                 zoneTruck i =
                     if isCity then
-                        if r (80 + i) < 0.35 then
+                        if r (80 + i) < 0.3 then
                             doubleDecker
 
-                        else if r (80 + i) < 0.55 then
+                        else if r (80 + i) < 0.45 then
                             fireTruck
 
-                        else if r (80 + i) < 0.75 then
+                        else if r (80 + i) < 0.6 then
+                            ambulance
+
+                        else if r (80 + i) < 0.8 then
                             schoolBus
 
                         else
@@ -667,7 +678,11 @@ build seed zones y kind g prev =
                                     tanker
 
                             4 ->
-                                fireTruck
+                                if r (80 + i) < 0.5 then
+                                    fireTruck
+
+                                else
+                                    ambulance
 
                             8 ->
                                 ghost

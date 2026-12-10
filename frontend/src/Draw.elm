@@ -2944,6 +2944,50 @@ fireTruck right x y len =
            ]
 
 
+{-| An ambulance: a white box body with a red stripe, a blue star on the
+side and flashing lights on the roof.
+-}
+ambulance : Bool -> Float -> Float -> Float -> List (Svg msg)
+ambulance right x y len =
+    let
+        cab =
+            if right then
+                x + len - 0.7
+
+            else
+                x
+
+        boxX =
+            if right then
+                x
+
+            else
+                x + 0.6
+
+        boxW =
+            len - 0.6
+
+        starX =
+            boxX + boxW / 2
+
+        arm deg =
+            rect [ A.x (f (starX - 0.035)), A.y (f (y + 0.12)), A.width "0.07", A.height "0.3", A.rx "0.02", A.fill "#2f6fd6", A.transform ("rotate(" ++ String.fromInt deg ++ " " ++ f starX ++ " " ++ f (y + 0.27) ++ ")") ] []
+    in
+    [ rect [ A.x (f cab), A.y (f (y + 0.2)), A.width "0.7", A.height "0.62", A.rx "0.14", A.fill "#d7dbe3" ] []
+    , rect [ A.x (f cab), A.y (f (y + 0.2)), A.width "0.7", A.height "0.48", A.rx "0.14", A.fill "#ffffff" ] []
+    , rect [ A.x (f (if right then cab + 0.32 else cab + 0.12)), A.y (f (y + 0.26)), A.width "0.26", A.height "0.22", A.rx "0.05", A.fill "#cfe8ff" ] []
+    , rect [ A.x (f boxX), A.y (f (y - 0.04)), A.width (f boxW), A.height "0.86", A.rx "0.12", A.fill "#d7dbe3" ] []
+    , rect [ A.x (f boxX), A.y (f (y - 0.04)), A.width (f boxW), A.height "0.7", A.rx "0.12", A.fill "#fbfcfe" ] []
+    , rect [ A.x (f boxX), A.y (f (y + 0.5)), A.width (f boxW), A.height "0.08", A.fill "#e0302a" ] []
+    , rect [ A.x (f (if right then cab + 0.0 else cab)), A.y (f (y + 0.5)), A.width "0.7", A.height "0.08", A.fill "#e0302a" ] []
+    , arm 0
+    , arm 60
+    , arm -60
+    , rect [ A.x (f (boxX + 0.12)), A.y (f (y - 0.14)), A.width "0.16", A.height "0.1", A.rx "0.04", A.fill "#ff4b42" ] []
+    , rect [ A.x (f (boxX + boxW - 0.28)), A.y (f (y - 0.14)), A.width "0.16", A.height "0.1", A.rx "0.04", A.fill "#4fa3ff" ] []
+    ]
+
+
 {-| A boulder rolling down from the volcano, with glowing cracks.
 -}
 boulder : Float -> Float -> Float -> List (Svg msg)
@@ -3331,6 +3375,9 @@ vehicle r x y m =
 
                     else if m.look == World.fireTruck then
                         fireTruck right x y len
+
+                    else if m.look == World.ambulance then
+                        ambulance right x y len
 
                     else if m.look == World.boulder then
                         boulder x y len

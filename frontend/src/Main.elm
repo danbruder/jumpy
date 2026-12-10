@@ -18,6 +18,8 @@ import Http
 import Json.Decode as D
 import Json.Encode as JE
 import Set exposing (Set)
+import Svg
+import Svg.Attributes as SA
 import Time
 import Url exposing (Url)
 import World exposing (World)
@@ -61,7 +63,7 @@ port saveBest : Int -> Cmd msg
 
 {-| This device's run count and total, for the average.
 -}
-port saveRuns : { runs : Int, total : Int } -> Cmd msg
+port saveRuns : { runs : Int, total : Int, recent : List Int } -> Cmd msg
 
 
 {-| Queued in the browser and sent when there's a connection.
@@ -144,7 +146,7 @@ average). Signed in, it's your account's across every device, matching the
 leaderboard; as a guest, this device's.
 -}
 type alias Stats =
-    { best : Int, runs : Int, total : Int }
+    { best : Int, runs : Int, total : Int, recent : List Int }
 
 
 type alias Flags =
@@ -165,6 +167,7 @@ type alias Flags =
     , dailyBest : Int
     , runs : Int
     , total : Int
+    , recent : List Int
     , install : String
     , token : String
     , account : String
@@ -440,7 +443,7 @@ init flags url key =
             , draft = flags.name
             , best = flags.best
             , stats = Nothing
-            , localRuns = { best = flags.best, runs = flags.runs, total = flags.total }
+            , localRuns = { best = flags.best, runs = flags.runs, total = flags.total, recent = flags.recent }
             , pid = flags.pid
             , w = flags.w
             , h = flags.h
@@ -1706,7 +1709,7 @@ frame now model0 =
                                 model.best
                         , localRuns =
                             if justDied && (model.page == Solo || model.page == Daily) && not run2.explore && run2.me.best > 0 then
-                                { best = max model.localRuns.best run2.me.best, runs = model.localRuns.runs + 1, total = model.localRuns.total + run2.me.best }
+                                { best = max model.localRuns.best run2.me.best, runs = model.localRuns.runs + 1, total = model.localRuns.total + run2.me.best, recent = lastRuns (model.localRuns.recent ++ [ run2.me.best ]) }
 
                             else
                                 model.localRuns
@@ -1833,10 +1836,100 @@ rpc method fields toMsg decoder =
         }
 
 
+{-| Keep the last 40 runs for the graph.
+-}
+lastRuns : List Int -> List Int
+lastRuns l =
+    List.drop (List.length l - 40) l
+
+
+{-| Your record, signed in or not (see `Stats`).
+-}
+myStats : Model -> Stats
+myStats model =
+    case ( model.account, model.stats ) of
+        ( Just _, Just s ) ->
+            s
+
+        _ ->
+            { best = max model.best model.localRuns.best, runs = model.localRuns.runs, total = model.localRuns.total, recent = model.localRuns.recent }
+
+
+{-| A card with a line graph of your recent runs, oldest on the left, with
+your average as a dashed line.
+-}
+runsCard : Model -> Html Msg
+runsCard model =
+    let
+        st =
+            myStats model
+
+        pts =
+            st.recent
+
+        n =
+            List.length pts
+
+        top =
+            List.maximum pts |> Maybe.withDefault 1 |> max 10 |> toFloat
+
+        w =
+            300.0
+
+        h =
+            110.0
+
+        px i =
+            if n <= 1 then
+                w / 2
+
+            else
+                8 + toFloat i * (w - 16) / toFloat (n - 1)
+
+        py v =
+            h - 10 - toFloat v / top * (h - 24)
+
+        avg =
+            if n == 0 then
+                0
+
+            else
+                toFloat (List.sum pts) / toFloat n
+
+        line =
+            pts |> List.indexedMap (\i v -> String.fromFloat (px i) ++ "," ++ String.fromFloat (py v)) |> String.join " "
+
+        area =
+            String.fromFloat (px 0) ++ "," ++ String.fromFloat (h - 10) ++ " " ++ line ++ " " ++ String.fromFloat (px (n - 1)) ++ "," ++ String.fromFloat (h - 10)
+
+        bestI =
+            pts |> List.indexedMap Tuple.pair |> List.foldl (\( i, v ) ( bi, bv ) -> if v >= bv then ( i, v ) else ( bi, bv )) ( 0, -1 )
+    in
+    if n < 2 then
+        text ""
+
+    else
+        div [ class "card runs-card" ]
+            [ div [ class "runs-head" ]
+                [ b [] [ text "Your runs" ]
+                , span [ class "muted" ] [ text ("Last " ++ String.fromInt n ++ " · avg " ++ String.fromInt (round avg)) ]
+                ]
+            , Svg.svg [ SA.viewBox ("0 0 " ++ String.fromFloat w ++ " " ++ String.fromFloat h), SA.class "runs-graph", A.attribute "role" "img", A.attribute "aria-label" ("Your last " ++ String.fromInt n ++ " scores, best " ++ String.fromInt (Tuple.second bestI)) ]
+                [ Svg.line [ SA.x1 "8", SA.x2 (String.fromFloat (w - 8)), SA.y1 (String.fromFloat (h - 10)), SA.y2 (String.fromFloat (h - 10)), SA.class "runs-axis" ] []
+                , Svg.polygon [ SA.points area, SA.class "runs-area" ] []
+                , Svg.line [ SA.x1 "8", SA.x2 (String.fromFloat (w - 8)), SA.y1 (String.fromFloat (py (round avg))), SA.y2 (String.fromFloat (py (round avg))), SA.class "runs-avg" ] []
+                , Svg.polyline [ SA.points line, SA.class "runs-line" ] []
+                , Svg.circle [ SA.cx (String.fromFloat (px (n - 1))), SA.cy (String.fromFloat (py (List.reverse pts |> List.head |> Maybe.withDefault 0))), SA.r "4", SA.class "runs-dot" ] []
+                , Svg.circle [ SA.cx (String.fromFloat (px (Tuple.first bestI))), SA.cy (String.fromFloat (py (Tuple.second bestI))), SA.r "4", SA.class "runs-best" ] []
+                , Svg.text_ [ SA.x (String.fromFloat (px (Tuple.first bestI))), SA.y (String.fromFloat (py (Tuple.second bestI) - 8)), SA.textAnchor "middle", SA.class "runs-label" ] [ Svg.text (String.fromInt (Tuple.second bestI)) ]
+                ]
+            ]
+
+
 fetchStats : Model -> Cmd Msg
 fetchStats model =
     if model.account /= Nothing && model.token /= "" then
-        rpc "myStats" [ ( "token", JE.string model.token ) ] GotStats (D.map3 Stats (D.field "best" D.int) (D.field "runs" D.int) (D.field "total" D.int))
+        rpc "myStats" [ ( "token", JE.string model.token ) ] GotStats (D.map4 Stats (D.field "best" D.int) (D.field "runs" D.int) (D.field "total" D.int) (D.oneOf [ D.field "recent" (D.list D.int), D.succeed [] ]))
 
     else
         Cmd.none
@@ -2214,7 +2307,7 @@ step model t run =
                                           else
                                             Cmd.none
                                         , if me3.best > 0 then
-                                            saveRuns { runs = model.localRuns.runs + 1, total = model.localRuns.total + me3.best }
+                                            saveRuns { runs = model.localRuns.runs + 1, total = model.localRuns.total + me3.best, recent = lastRuns (model.localRuns.recent ++ [ me3.best ]) }
 
                                           else
                                             Cmd.none
@@ -3263,7 +3356,7 @@ home model =
                                 s
 
                             _ ->
-                                { best = max model.best model.localRuns.best, runs = model.localRuns.runs, total = model.localRuns.total }
+                                { best = max model.best model.localRuns.best, runs = model.localRuns.runs, total = model.localRuns.total, recent = model.localRuns.recent }
                   in
                   if st.best > 0 then
                     p [ class "best" ]
@@ -3299,6 +3392,7 @@ home model =
                     , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
                     ]
                 , friendsCard model
+                , runsCard model
                 , installHint model
                 , div [ class "card board" ]
                     [ div [ class "tabs" ]

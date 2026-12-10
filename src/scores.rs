@@ -34,6 +34,13 @@ pub fn top(conn: &Connection, limit: i64, mode: Option<&str>) -> Result<Vec<Valu
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// A claimed name's last `n` counted runs, oldest first, for the graph.
+pub fn recent(conn: &Connection, account: &str, n: i64) -> Result<Vec<i64>> {
+    let mut st = conn.prepare("SELECT score FROM (SELECT id, score FROM scores WHERE account = ?1 ORDER BY id DESC LIMIT ?2) ORDER BY id")?;
+    let rows = st.query_map(params![account, n], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// A claimed name's record across every counted run: (best, runs, total).
 /// The best matches what the leaderboard shows for them.
 pub fn stats(conn: &Connection, account: &str) -> Result<(i64, i64, i64)> {
@@ -73,6 +80,8 @@ mod tests {
         assert_eq!(t[1]["name"], "Bo");
         assert_eq!(stats(&w, "ada").unwrap(), (40, 2, 52));
         assert_eq!(stats(&w, "nobody").unwrap(), (0, 0, 0));
+        assert_eq!(recent(&w, "ada", 1).unwrap(), vec![40]);
+        assert_eq!(recent(&w, "ada", 9).unwrap(), vec![12, 40]);
         record(&w, "Eve", 9, "daily:2026-12-08", None, Some("eve")).unwrap();
         let d = top(&db.read(), 10, Some("daily:2026-12-08")).unwrap();
         assert_eq!(d.len(), 1);

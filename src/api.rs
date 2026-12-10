@@ -308,7 +308,8 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let b: TokenIn = parse(body)?;
             let me = signed_in(app, &b.token)?;
             let (best, runs, total) = scores::stats(&app.db.read(), &me.key)?;
-            Ok(json!({"best": best, "runs": runs, "total": total}))
+            let recent = scores::recent(&app.db.read(), &me.key, 40)?;
+            Ok(json!({"best": best, "runs": runs, "total": total, "recent": recent}))
         }
         "scores" => {
             let b: ScoresIn = parse(body).unwrap_or_default();
