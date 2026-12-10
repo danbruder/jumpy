@@ -1,5 +1,7 @@
 module World exposing
     ( Hit(..)
+    , levelCode
+    , readLevelCode
     , Kind(..)
     , Mover
     , Row
@@ -1149,3 +1151,84 @@ blocked world x y =
 onLog : Float -> Float -> Float -> Bool
 onLog mx len c =
     c > mx - 0.05 && c < mx + len + 0.05
+
+
+-- LEVEL CODES
+
+
+{-| A level as one short code a friend can type: the seed and the worlds it
+goes through, packed together (worlds as bits above the 31-bit seed) and
+written in base 36, like "K3F9QZ2A".
+-}
+levelCode : Int -> List Int -> String
+levelCode seed zones =
+    let
+        mask =
+            List.foldl (\z acc -> Bitwise.or acc (Bitwise.shiftLeftBy z 1)) 0 (List.filter (\z -> List.member z allZones) zones)
+    in
+    toBase36 (mask * 2147483648 + modBy 2147483648 seed)
+
+
+{-| A typed code back to its seed and worlds. Spaces, dashes and case don't
+matter; a code naming no real world is no level.
+-}
+readLevelCode : String -> Maybe ( Int, List Int )
+readLevelCode raw =
+    let
+        clean =
+            String.toUpper raw |> String.filter Char.isAlphaNum
+
+        digit c =
+            let
+                n =
+                    Char.toCode c
+            in
+            if n >= 48 && n <= 57 then
+                n - 48
+
+            else
+                n - 55
+
+        value =
+            String.foldl (\c acc -> acc * 36 + digit c) 0 clean
+
+        seed =
+            modBy 2147483648 value
+
+        mask =
+            round (toFloat (value - seed) / 2147483648)
+
+        zones =
+            List.filter (\z -> Bitwise.and mask (Bitwise.shiftLeftBy z 1) /= 0) allZones
+
+        known =
+            List.foldl (\z acc -> Bitwise.or acc (Bitwise.shiftLeftBy z 1)) 0 zones
+    in
+    if clean == "" || String.length clean > 10 || seed > 2147483647 || List.isEmpty zones || known /= mask then
+        Nothing
+
+    else
+        Just ( seed, zones )
+
+
+toBase36 : Int -> String
+toBase36 n =
+    let
+        d =
+            modBy 36 n
+
+        c =
+            if d < 10 then
+                Char.fromCode (48 + d)
+
+            else
+                Char.fromCode (55 + d)
+
+        rest =
+            round (toFloat (n - d) / 36)
+    in
+    if rest == 0 then
+        String.fromChar c
+
+    else
+        toBase36 rest ++ String.fromChar c

@@ -8,7 +8,17 @@ import World exposing (Hit(..), Kind(..))
 suite : Test
 suite =
     describe "World"
-        [ test "the same seed builds the same rows" <|
+        [ test "level codes carry the seed and the worlds" <|
+            \_ ->
+                Expect.equal
+                    (List.map (\( s, zs ) -> World.readLevelCode (World.levelCode s zs)) [ ( 0, [ 0 ] ), ( 2147483647, [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5 ] ), ( 12345, [ 4, 12 ] ) ])
+                    [ Just ( 0, [ 0 ] ), Just ( 2147483647, [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5 ] ), Just ( 12345, [ 4, 12 ] ) ]
+        , test "typed codes ignore case and dashes, and junk isn't a level" <|
+            \_ ->
+                Expect.equal
+                    [ World.readLevelCode (String.toLower (World.levelCode 777 [ 0, 9 ])), World.readLevelCode "", World.readLevelCode "123", World.readLevelCode "ZZZZZZZZZZ" ]
+                    [ Just ( 777, [ 0, 9 ] ), Nothing, Nothing, Nothing ]
+        , test "the same seed builds the same rows" <|
             \_ ->
                 Expect.equal (World.ensure 300 (World.init 42)).rows (World.ensure 300 (World.init 42)).rows
         , test "different seeds build different rows" <|

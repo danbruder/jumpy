@@ -321,7 +321,7 @@ type alias Model =
     , level : Maybe Fav
     , favSeed : String
     , favNote : Maybe String
-    , copiedSeed : Maybe Int
+    , copiedSeed : Maybe Fav
     , biomes : List Int
     , muted : Bool
     , today : String
@@ -828,7 +828,7 @@ type Msg
     | GotFavs (Result String (List Fav))
     | FavSeedInput String
     | AddSeed
-    | CopySeed Int
+    | CopySeed Fav
     | PlayFav Fav
     | Unfav Fav
     | InstallReady Bool
@@ -1452,29 +1452,22 @@ update msg model =
             ( model, Cmd.none )
 
         FavSeedInput v ->
-            ( { model | favSeed = String.filter Char.isDigit v |> String.left 10, favNote = Nothing }, Cmd.none )
+            ( { model | favSeed = String.toUpper v |> String.filter Char.isAlphaNum |> String.left 10, favNote = Nothing }, Cmd.none )
 
         AddSeed ->
-            case String.toInt model.favSeed of
-                Just n ->
-                    if n > 2147483647 then
-                        ( { model | favNote = Just "Seeds go up to 2147483647." }, Cmd.none )
-
-                    else
-                        let
-                            fav =
-                                { seed = n, zones = World.initWith model.biomes n |> .zones, at = model.now }
-
-                            ( m, cmd ) =
-                                addFav fav model
-                        in
-                        ( { m | favSeed = "", favNote = Just ("Saved level " ++ String.fromInt n ++ ".") }, cmd )
+            case World.readLevelCode model.favSeed of
+                Just ( seed, zones ) ->
+                    let
+                        ( m, cmd ) =
+                            addFav { seed = seed, zones = zones, at = model.now } model
+                    in
+                    ( { m | favSeed = "", favNote = Just ("Saved level " ++ World.levelCode seed zones ++ ": " ++ zoneIcons zones) }, cmd )
 
                 Nothing ->
-                    ( { model | favNote = Just "Type a seed (a number) first." }, Cmd.none )
+                    ( { model | favNote = Just "That code isn't a level. Check it and try again." }, Cmd.none )
 
-        CopySeed n ->
-            ( { model | copiedSeed = Just n }, copyText (String.fromInt n) )
+        CopySeed fav ->
+            ( { model | copiedSeed = Just fav }, copyText (World.levelCode fav.seed fav.zones) )
 
         PlayFav fav ->
             ( { model | level = Just fav }, Nav.pushUrl model.key "/play" )
@@ -4621,11 +4614,11 @@ favRow model full fav =
     li [ class "fav" ]
         [ span [ class "fav-info" ]
             [ span [ class "fav-zones", A.title (fav.zones |> List.map zoneName |> String.join ", ") ] [ text (zoneIcons fav.zones) ]
-            , span [ class "fav-seed" ] [ text ("#" ++ String.fromInt fav.seed) ]
+            , span [ class "fav-seed" ] [ text (World.levelCode fav.seed fav.zones) ]
             ]
         , if full then
-            button [ class "fav-copy", E.onClick (CopySeed fav.seed) ]
-                [ text (if model.copiedSeed == Just fav.seed then "Copied!" else "Copy seed") ]
+            button [ class "fav-copy", E.onClick (CopySeed fav) ]
+                [ text (if Maybe.map (sameLevel fav) model.copiedSeed == Just True then "Copied!" else "Copy code") ]
 
           else
             text ""
@@ -4666,14 +4659,13 @@ favoritesPage model =
                 [ input
                     [ A.value model.favSeed
                     , E.onInput FavSeedInput
-                    , A.placeholder "Level seed, like 12345"
-                    , A.attribute "inputmode" "numeric"
-                    , A.attribute "aria-label" "Level seed"
+                    , A.placeholder "Level code, like 4BQ2K9X7"
+                    , A.attribute "aria-label" "Level code", A.attribute "autocapitalize" "characters", A.autocomplete False, A.spellcheck False
                     ]
                     []
                 , button [ class "btn small", A.type_ "submit", A.disabled (model.favSeed == "") ] [ text "Add" ]
                 ]
-            , p [ class "muted small-note" ] [ text ("A seed you type goes through the worlds you have picked now: " ++ zoneIcons model.biomes) ]
+            , p [ class "muted small-note" ] [ text "Each code holds the level and its worlds, so it plays exactly the same for anyone, whatever worlds they have picked." ]
             , case model.favNote of
                 Just note ->
                     p [ class "fav-note" ] [ text note ]
