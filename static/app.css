@@ -868,3 +868,4 @@ input {
 .full-board li.me { background: rgba(255, 210, 63, 0.25); border-radius: 10px; }
 .full-board .more-btn { display: block; margin: 12px auto 4px; }
 .center-text { text-align: center; }
+.best-chip.watchers { max-width: min(260px, 60vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

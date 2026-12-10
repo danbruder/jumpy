@@ -147,6 +147,14 @@ impl Solos {
         v
     }
 
+    /// The names of the friends watching this player, each once.
+    pub fn watcher_names(&self, key: &str) -> Vec<String> {
+        let mut v: Vec<String> = self.pairs.lock().unwrap().values().filter(|(_, k)| k == key).map(|(who, _)| who.clone()).filter(|w| !w.is_empty()).collect();
+        v.sort_by_key(|n| n.to_lowercase());
+        v.dedup();
+        v
+    }
+
     /// Someone stopped watching.
     pub fn unwatch(&self, key: &str) {
         let mut w = self.watchers.lock().unwrap();

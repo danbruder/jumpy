@@ -336,6 +336,7 @@ type alias Model =
     , scoresVersion : Maybe Int
     , explore : Bool
     , watchers : Int
+    , watcherNames : List String
     , cheers : List Cheer
     }
 
@@ -361,6 +362,7 @@ gotLive v model =
                         model.friends
                 , scoresVersion = Just l.scores
                 , watchers = l.watchers
+                , watcherNames = l.watcherNames
               }
             , if newScores then
                 Cmd.batch [ fetchScores, fetchDaily model.today ]
@@ -507,6 +509,7 @@ init flags url key =
             , scoresVersion = Nothing
             , explore = False
             , watchers = 0
+            , watcherNames = []
             , cheers = []
             }
 
@@ -2780,7 +2783,7 @@ panelView panel model =
 
 
 type alias LiveView =
-    { players : Int, rooms : Int, online : List String, friends : List Friend, signedIn : Bool, scores : Int, watchers : Int }
+    { players : Int, rooms : Int, online : List String, friends : List Friend, signedIn : Bool, scores : Int, watchers : Int, watcherNames : List String }
 
 
 liveDecoder : D.Decoder LiveView
@@ -2793,6 +2796,7 @@ liveDecoder =
         (D.field "signedIn" D.bool)
         (D.field "scores" D.int)
         (D.oneOf [ D.field "watchers" D.int, D.succeed 0 ])
+        |> D.andThen (\f -> D.map f (D.oneOf [ D.field "watcherNames" (D.list D.string), D.succeed [] ]))
 
 
 {-| Whether a claimed name has the game open (the live view lists their
@@ -3643,7 +3647,26 @@ soloHud model =
                       else
                         text ""
                     , if model.watchers > 0 then
-                        div [ class "best-chip watchers" ] [ i [ class "live-dot" ] [], text ("👀 " ++ String.fromInt model.watchers ++ " watching") ]
+                        div [ class "best-chip watchers", A.title (String.join ", " model.watcherNames) ]
+                            [ i [ class "live-dot" ] []
+                            , text
+                                ("👀 "
+                                    ++ (case model.watcherNames of
+                                            [] ->
+                                                String.fromInt model.watchers
+
+                                            names ->
+                                                String.join ", " (List.take 3 names)
+                                                    ++ (if List.length names > 3 then
+                                                            " +" ++ String.fromInt (List.length names - 3)
+
+                                                        else
+                                                            ""
+                                                       )
+                                       )
+                                    ++ " watching"
+                                )
+                            ]
 
                       else
                         text ""
