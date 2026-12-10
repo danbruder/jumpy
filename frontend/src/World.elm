@@ -385,11 +385,11 @@ pick r lo hi =
     lo + min (hi - lo) (floor (r * toFloat (hi - lo + 1)))
 
 
-{-| 0 at the start, 1 by row 300.
+{-| 0 at the start, 1 by row 600: a gentle ramp.
 -}
 difficulty : Int -> Float
 difficulty y =
-    clamp 0 1 (toFloat y / 300)
+    clamp 0 1 (toFloat y / 600)
 
 
 
@@ -532,7 +532,9 @@ next world =
                     ( Rail, pick (r 3) 0 1 )
 
                 else if k < roadP then
-                    ( Road, pick (r 3) 0 (2 + round (2 * d)) )
+                    -- Roads widen slowly: two lanes at most to start, three
+                    -- from about row 100, four from about 300, five from 500.
+                    ( Road, pick (r 3) 0 (1 + round (3 * d)) )
 
                 else
                     ( River, pick (r 3) 0 2 )

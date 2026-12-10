@@ -139,6 +139,7 @@ type Page
     | Daily
     | Party String
     | AdminPage
+    | Leaderboard
 
 
 {-| Your record: best run, how many runs, and their total (for the
@@ -313,6 +314,9 @@ type alias Model =
     , dailyBest : Int
     , dailyTop : Maybe (List Score)
     , board : String
+    , full : List Score
+    , fullMore : Bool
+    , fullLoading : Bool
     , shop : Bool
     , install : String
     , emotes : List Emote
@@ -476,6 +480,9 @@ init flags url key =
             , dailyBest = flags.dailyBest
             , dailyTop = Nothing
             , board = "all"
+            , full = []
+            , fullMore = False
+            , fullLoading = False
             , shop = False
             , install = flags.install
             , emotes = []
@@ -550,6 +557,9 @@ route url model =
 
         [ "daily" ] ->
             ( startSolo { left | page = Daily }, leaving )
+
+        [ "leaderboard" ] ->
+            ( { left | page = Leaderboard, full = [], fullMore = False, fullLoading = True, shop = False }, Cmd.batch [ leaving, fetchFull model 0 ] )
 
         [ "admin" ] ->
             let
@@ -762,6 +772,9 @@ type Msg
     | ToggleMute
     | ToggleExplore
     | ShowBoard String
+    | ShowFull String
+    | LoadMore
+    | GotFull Int (Result Http.Error ( List Score, Bool ))
     | GotDaily (Result Http.Error (List Score))
     | SendEmote Int
     | NewDay String
@@ -1033,6 +1046,9 @@ update msg model =
                 AdminPage ->
                     ( model, Cmd.none )
 
+                Leaderboard ->
+                    ( model, Cmd.none )
+
         Copy ->
             case model.page of
                 Party id ->
@@ -1300,6 +1316,26 @@ update msg model =
 
         ToggleMute ->
             ( { model | muted = not model.muted }, setMuted (not model.muted) )
+
+        ShowFull b ->
+            let
+                m =
+                    { model | board = b, full = [], fullMore = False, fullLoading = True }
+            in
+            ( m, fetchFull m 0 )
+
+        LoadMore ->
+            ( { model | fullLoading = True }, fetchFull model (List.length model.full) )
+
+        GotFull offset (Ok ( rows, more )) ->
+            if offset == List.length model.full then
+                ( { model | full = model.full ++ rows, fullMore = more, fullLoading = False }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        GotFull _ (Err _) ->
+            ( { model | fullLoading = False, notice = Just "Couldn't load the leaderboard. Check your connection and try again." }, Cmd.none )
 
         ShowBoard b ->
             ( { model | board = b }
@@ -2454,12 +2490,15 @@ view model =
 
             AdminPage ->
                 Html.map AdminMsg (Admin.view model.now (Maybe.withDefault "" model.account) model.adminView)
+
+            Leaderboard ->
+                leaderboardPage model
         , if model.page == Solo || model.page == Daily then
             cheersView model
 
           else
             text ""
-        , if model.page /= Home && model.page /= AdminPage then
+        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard then
             zoneBanner model
 
           else
@@ -3386,6 +3425,7 @@ home model =
                          else
                             model.top
                         )
+                    , button [ class "link see-all", E.onClick (Go "/leaderboard") ] [ text "See everyone →" ]
                     ]
                 ]
             , div [ class "home-col home-side" ]
@@ -4131,6 +4171,83 @@ notice model =
 scoreDecoder : D.Decoder Score
 scoreDecoder =
     D.map3 Score (D.field "name" D.string) (D.field "score" D.int) (D.oneOf [ D.field "online" D.bool, D.succeed False ])
+
+
+{-| A page of the full leaderboard (all time, or today's daily), 100 at a
+time.
+-}
+fetchFull : Model -> Int -> Cmd Msg
+fetchFull model offset =
+    Http.post
+        { url = "/rpc/scores"
+        , body =
+            Http.jsonBody
+                (JE.object
+                    ([ ( "offset", JE.int offset ), ( "limit", JE.int 100 ) ]
+                        ++ (if model.board == "daily" then
+                                [ ( "daily", JE.string model.today ) ]
+
+                            else
+                                []
+                           )
+                    )
+                )
+        , expect = Http.expectJson (GotFull offset) (D.map2 Tuple.pair (D.field "top" (D.list scoreDecoder)) (D.oneOf [ D.field "more" D.bool, D.succeed False ]))
+        }
+
+
+{-| Everyone on the board, 100 at a time with a button for more.
+-}
+leaderboardPage : Model -> Html Msg
+leaderboardPage model =
+    let
+        me =
+            Maybe.withDefault "" model.account
+
+        row i sc =
+            li [ classList [ ( "me", sc.name == me ) ] ]
+                [ i_ [ class "rank" ] [ text (String.fromInt (i + 1)) ]
+                , span [ class "board-name" ]
+                    [ span [ class "board-text" ] [ text sc.name ]
+                    , if (if model.live == Nothing then sc.online else isOnline model sc.name) then
+                        span [ class "online-now", A.title "Online now" ] [ Html.i [ class "live-dot" ] [], text "online" ]
+
+                      else
+                        text ""
+                    ]
+                , b [] [ text (String.fromInt sc.score) ]
+                ]
+
+        i_ =
+            Html.span
+    in
+    div [ class "overlay home" ]
+        [ div [ class "top-bar" ]
+            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ]
+            , muteButton model
+            ]
+        , div [ class "card board full-board" ]
+            [ h2 [] [ text "Leaderboard" ]
+            , div [ class "tabs" ]
+                [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowFull "all") ] [ text "Farthest hops" ]
+                , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowFull "daily") ] [ text "Today's daily" ]
+                ]
+            , if List.isEmpty model.full && not model.fullLoading then
+                p [ class "muted" ] [ text "No scores yet. Be the first!" ]
+
+              else
+                ol [ class "full-list" ] (List.indexedMap row model.full)
+            , if model.fullLoading then
+                p [ class "muted center-text" ] [ text "Loading…" ]
+
+              else if model.fullMore then
+                button [ class "btn more-btn", E.onClick LoadMore ] [ text "Show 100 more" ]
+
+              else
+                text ""
+            , notice model
+            ]
+        ]
 
 
 fetchDaily : String -> Cmd Msg

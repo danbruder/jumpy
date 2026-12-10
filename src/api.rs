@@ -137,6 +137,11 @@ struct ScoreIn {
 struct ScoresIn {
     #[serde(default)]
     daily: Option<String>,
+    /// For the full board: where to start, and how many (at most 100).
+    #[serde(default)]
+    offset: Option<i64>,
+    #[serde(default)]
+    limit: Option<i64>,
 }
 
 /// A daily challenge date: YYYY-MM-DD, within a couple of days of ours
@@ -314,7 +319,11 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
         "scores" => {
             let b: ScoresIn = parse(body).unwrap_or_default();
             let mode = b.daily.as_deref().map(daily_mode).transpose()?;
-            Ok(json!({"top": with_online(app, scores::top(&app.db.read(), 10, mode.as_deref())?)}))
+            let (offset, limit) = (b.offset.unwrap_or(0).clamp(0, 1_000_000), b.limit.unwrap_or(10).clamp(1, 100));
+            let mut rows = scores::page(&app.db.read(), limit + 1, offset, mode.as_deref())?;
+            let more = rows.len() as i64 > limit;
+            rows.truncate(limit as usize);
+            Ok(json!({"top": with_online(app, rows), "more": more}))
         }
         // A solo run (played on the page, maybe offline, sent when online).
         "submitScore" => {

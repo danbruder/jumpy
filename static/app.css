@@ -857,3 +857,14 @@ input {
 .runs-best { fill: #ffd23f; stroke: #c98a00; stroke-width: 1.5; }
 .runs-label { font-size: 11px; font-weight: 800; fill: #6b5b3a; }
 .best .avg { color: var(--muted); }
+
+/* The full leaderboard page. */
+.full-board { width: min(560px, 100%); }
+.full-board h2 { margin: 0 0 8px; }
+.board .see-all { display: block; margin: 10px auto 2px; font-size: 14px; }
+.full-board .full-list { counter-reset: none; }
+.full-board .full-list li::before { content: none; }
+.full-board .rank { min-width: 34px; color: var(--muted); font-size: 13px; text-align: right; padding-right: 4px; }
+.full-board li.me { background: rgba(255, 210, 63, 0.25); border-radius: 10px; }
+.full-board .more-btn { display: block; margin: 12px auto 4px; }
+.center-text { text-align: center; }
