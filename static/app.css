@@ -537,9 +537,9 @@ input {
 
 .home-main { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; }
 /* On a phone it's one column: the hero, the daily, friends, your runs,
-   then the leaderboard. On a wide screen it's two: the hero, your runs and
-   the leaderboard on the left; the daily, friends and the install hint on
-   the right. */
+   then the leaderboard. On a wide screen it's two: the hero and the
+   leaderboard on the left; the daily, friends, your runs and the install
+   hint on the right. */
 .home-col { display: contents; }
 .home-main .hero { order: 1; }
 .home-main .daily-card { order: 2; }

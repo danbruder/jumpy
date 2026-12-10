@@ -1914,7 +1914,7 @@ runsCard model =
         div [ class "card runs-card" ]
             [ div [ class "runs-head" ]
                 [ b [] [ text "Your runs" ]
-                , span [ class "muted" ] [ text ("Last " ++ String.fromInt n ++ " runs · - - average " ++ String.fromInt (round avg)) ]
+                , span [ class "muted" ] [ text ("Last " ++ String.fromInt n ++ " runs · dashed line: average " ++ String.fromInt (round avg)) ]
                 ]
             , Svg.svg [ SA.viewBox ("0 0 " ++ String.fromFloat w ++ " " ++ String.fromFloat h), SA.class "runs-graph", A.attribute "role" "img", A.attribute "aria-label" ("Your last " ++ String.fromInt n ++ " scores, best " ++ String.fromInt (Tuple.second bestI)) ]
                 [ Svg.line [ SA.x1 "8", SA.x2 (String.fromFloat (w - 8)), SA.y1 (String.fromFloat (h - 10)), SA.y2 (String.fromFloat (h - 10)), SA.class "runs-axis" ] []
@@ -3374,7 +3374,6 @@ home model =
                   else
                     text ""
                 ]
-                , runsCard model
                 , div [ class "card board" ]
                     [ div [ class "tabs" ]
                         [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowBoard "all") ] [ text "Farthest hops" ]
@@ -3410,6 +3409,7 @@ home model =
                     , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
                     ]
                 , friendsCard model
+                , runsCard model
                 , installHint model
                 ]
             ]
