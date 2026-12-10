@@ -3960,25 +3960,24 @@ watchHud model =
     div [ class "hud" ]
         [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
         , if model.connected && model.notice == Nothing && seat /= Nothing then
-            div [ class "emotes", A.title ("Cheer " ++ who ++ " on") ]
-                (List.indexedMap (\i e -> button [ class "emote-btn", E.onClick (SendEmote i), A.attribute "aria-label" ("Cheer " ++ e) ] [ text e ]) emojis)
+            -- One tidy bar along the bottom: cheers on top, the message box under them.
+            div [ class "watch-bar" ]
+                [ div [ class "watch-cheers", A.title ("Cheer " ++ who ++ " on") ]
+                    (List.indexedMap (\i e -> button [ class "emote-btn", E.onClick (SendEmote i), A.attribute "aria-label" ("Cheer " ++ e) ] [ text e ]) emojis)
+                , Html.form [ class "say-form", E.onSubmit SaySend ]
+                    [ input [ A.value model.sayDraft, E.onInput SayDraft, A.maxlength 60, A.placeholder ("Say something to " ++ who), A.attribute "aria-label" ("Message " ++ who), A.attribute "autocomplete" "off" ] []
+                    , button [ class "btn small primary", A.type_ "submit", A.disabled (String.trim model.sayDraft == "") ] [ text "Send" ]
+                    , case model.sayNote of
+                        Just ( note, at ) ->
+                            if model.now - at < 3500 then
+                                span [ classList [ ( "say-note", True ), ( "ok", note == "Sent!" ) ] ] [ text note ]
 
-          else
-            text ""
-        , if model.connected && model.notice == Nothing && seat /= Nothing then
-            Html.form [ class "say-form", E.onSubmit SaySend ]
-                [ input [ A.value model.sayDraft, E.onInput SayDraft, A.maxlength 60, A.placeholder ("Say something to " ++ who), A.attribute "aria-label" ("Message " ++ who), A.attribute "autocomplete" "off" ] []
-                , button [ class "btn small primary", A.type_ "submit", A.disabled (String.trim model.sayDraft == "") ] [ text "Send" ]
-                , case model.sayNote of
-                    Just ( note, at ) ->
-                        if model.now - at < 3500 then
-                            span [ classList [ ( "say-note", True ), ( "ok", note == "Sent!" ) ] ] [ text note ]
+                            else
+                                text ""
 
-                        else
+                        Nothing ->
                             text ""
-
-                    Nothing ->
-                        text ""
+                    ]
                 ]
 
           else

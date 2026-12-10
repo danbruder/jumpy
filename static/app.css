@@ -871,34 +871,41 @@ input {
 .center-text { text-align: center; }
 .best-chip.watchers { max-width: min(260px, 60vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Messages from watching friends: small toasts under the score, never in
-   the way of a tap. */
+/* Messages from watching friends: toasts along the bottom, behind the
+   hopper, so they never cover the road ahead, and never catch a tap. */
 .says {
-  position: fixed; top: calc(64px + var(--safe-t)); left: 50%; transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  width: min(340px, 70vw); pointer-events: none; z-index: 2;
+  position: fixed; bottom: calc(18px + var(--safe-b)); left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: min(420px, calc(100vw - 24px)); pointer-events: none; z-index: 2;
 }
 .say {
-  max-width: 100%; padding: 5px 12px; border-radius: 999px; background: rgba(43, 36, 51, 0.72); color: #fff;
-  font-size: 13px; font-weight: 700; line-height: 1.3; text-align: center;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  animation: say-in 5s ease forwards;
+  max-width: 100%; padding: 10px 16px; border-radius: 18px;
+  background: rgba(255, 253, 247, 0.96); color: var(--ink); border: 3px solid var(--sun);
+  box-shadow: 0 5px 0 rgba(43, 36, 51, 0.16), 0 10px 24px rgba(43, 36, 51, 0.18);
+  font-size: 17px; font-weight: 800; line-height: 1.3; text-align: center; overflow-wrap: anywhere;
+  animation: say-in 5s var(--spring) forwards;
 }
-.say b { color: #ffd23f; }
+.say b { display: block; font-family: var(--display); font-size: 13px; color: #c07a00; letter-spacing: 0.02em; }
 @keyframes say-in {
-  0% { opacity: 0; transform: translateY(-8px); }
-  8%, 85% { opacity: 1; transform: none; }
-  100% { opacity: 0; }
+  0% { opacity: 0; transform: translateY(16px) scale(0.85); }
+  7% { opacity: 1; transform: translateY(-3px) scale(1.04); }
+  12%, 86% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(6px); }
 }
-/* The watcher's message box, along the bottom. */
-.say-form {
-  position: fixed; left: 50%; bottom: calc(14px + var(--safe-b)); transform: translateX(-50%);
-  display: flex; gap: 6px; align-items: center; width: min(420px, calc(100vw - 90px));
+/* The watcher's bar along the bottom: four cheers, then the message box. */
+.watch-bar {
+  position: fixed; left: 50%; bottom: calc(10px + var(--safe-b)); transform: translateX(-50%);
+  width: min(440px, calc(100vw - 20px)); display: flex; flex-direction: column; gap: 8px;
+  padding: 8px; border-radius: 22px; background: rgba(255, 253, 247, 0.82); box-shadow: 0 4px 0 rgba(43, 36, 51, 0.1);
   pointer-events: auto; z-index: 3;
 }
-.say-form input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 999px; border: 2px solid var(--line); font: inherit; font-size: 14px; background: rgba(255, 253, 247, 0.95); }
-.say-note { position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: 6px; text-align: center; font-size: 12px; font-weight: 800; color: #fff; background: rgba(201, 60, 50, 0.85); border-radius: 10px; padding: 3px 8px; }
-.say-note.ok { background: rgba(31, 122, 82, 0.85); }
+.watch-cheers { display: flex; justify-content: space-around; }
+.watch-cheers .emote-btn { width: 46px; height: 42px; font-size: 24px; border-radius: 14px; }
+.say-form { position: relative; display: flex; gap: 6px; align-items: center; }
+/* 16px keeps iPhone from zooming into the box. */
+.say-form input { flex: 1; min-width: 0; padding: 9px 14px; border-radius: 999px; border: 2px solid var(--line); font: inherit; font-size: 16px; background: #fff; }
+.say-note { position: absolute; bottom: calc(100% + 58px); left: 0; right: 0; text-align: center; font-size: 13px; font-weight: 800; color: #fff; background: rgba(201, 60, 50, 0.9); border-radius: 10px; padding: 4px 8px; }
+.say-note.ok { background: rgba(31, 122, 82, 0.9); }
 
 /* ------------------------------------------------------- favorite levels */
 .hud .fav-btn { position: fixed; top: calc(12px + var(--safe-t)); left: 112px; z-index: 2; color: #d99a00; font-size: 22px; }
