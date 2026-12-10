@@ -124,6 +124,10 @@ port newDay : (String -> msg) -> Sub msg
 port copyText : String -> Cmd msg
 
 
+{-| Remember starred levels on this device. -}
+port saveFavs : List Fav -> Cmd msg
+
+
 {-| While a run is on, a new deploy doesn't reload the page.
 -}
 port busy : Bool -> Cmd msg
@@ -140,6 +144,12 @@ type Page
     | Party String
     | AdminPage
     | Leaderboard
+    | Favorites
+
+
+{-| A starred level: its seed and the worlds it goes through. -}
+type alias Fav =
+    { seed : Int, zones : List Int, at : Float }
 
 
 {-| Your record: best run, how many runs, and their total (for the
@@ -162,6 +172,7 @@ type alias Flags =
     , coins : Int
     , owned : List String
     , skin : String
+    , favs : List Fav
     , biomes : List Int
     , muted : Bool
     , today : String
@@ -306,6 +317,11 @@ type alias Model =
     , coins : Int
     , owned : List String
     , skin : String
+    , favs : List Fav
+    , level : Maybe Fav
+    , favSeed : String
+    , favNote : Maybe String
+    , copiedSeed : Maybe Int
     , biomes : List Int
     , muted : Bool
     , today : String
@@ -480,6 +496,11 @@ init flags url key =
             , coins = flags.coins
             , owned = flags.owned
             , skin = flags.skin
+            , favs = flags.favs
+            , level = Nothing
+            , favSeed = ""
+            , favNote = Nothing
+            , copiedSeed = Nothing
             , biomes =
                 if List.isEmpty (List.filter (\z -> List.member z flags.biomes) World.allZones) then
                     World.defaultZones
@@ -550,7 +571,7 @@ route : Url -> Model -> ( Model, Cmd Msg )
 route url model =
     let
         left =
-            { model | run = Nothing, room = Nothing, others = Dict.empty, joined = False, connected = False, notice = Nothing, offset = Nothing }
+            { model | run = Nothing, room = Nothing, others = Dict.empty, joined = False, connected = False, notice = Nothing, offset = Nothing, level = Nothing, favNote = Nothing, copiedSeed = Nothing }
 
         leaving =
             case model.page of
@@ -568,13 +589,16 @@ route url model =
     in
     case String.split "/" (String.dropLeft 1 url.path) of
         [ "play" ] ->
-            ( startSolo { left | page = Solo }, leaving )
+            ( startSolo { left | page = Solo, level = model.level }, leaving )
 
         [ "daily" ] ->
             ( startSolo { left | page = Daily }, leaving )
 
         [ "leaderboard" ] ->
             ( { left | page = Leaderboard, full = [], fullMore = False, fullLoading = True, shop = False }, Cmd.batch [ leaving, fetchFull model 0 ] )
+
+        [ "favorites" ] ->
+            ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [] ] )
 
         [ "admin" ] ->
             let
@@ -629,7 +653,12 @@ startSolo model =
                         World.initWith (World.dailyZones (dailySeed model.today)) (dailySeed model.today)
 
                     else
-                        World.initWith model.biomes (modBy 2147483647 (round model.now))
+                        case model.level of
+                            Just fav ->
+                                World.initWith fav.zones fav.seed
+
+                            Nothing ->
+                                World.initWith model.biomes (modBy 2147483647 (round model.now))
                 , startAt = model.now
                 , me = newHopper 5
                 , fog = -5
@@ -795,6 +824,13 @@ type Msg
     | SayDraft String
     | SaySend
     | NewDay String
+    | ToggleFav
+    | GotFavs (Result String (List Fav))
+    | FavSeedInput String
+    | AddSeed
+    | CopySeed Int
+    | PlayFav Fav
+    | Unfav Fav
     | InstallReady Bool
     | Install
     | DismissInstall
@@ -1087,6 +1123,9 @@ update msg model =
                 Leaderboard ->
                     ( model, Cmd.none )
 
+                Favorites ->
+                    ( model, Cmd.none )
+
         Copy ->
             case model.page of
                 Party id ->
@@ -1202,7 +1241,7 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2 ])
+            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs ])
 
         GotAuth _ (Err e) ->
             let
@@ -1220,7 +1259,7 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd, fetchStats m2 ] )
+            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs ] )
 
         GotMe (Err e) ->
             if e == "Please sign in again." then
@@ -1389,6 +1428,59 @@ update msg model =
 
         GotDaily (Err _) ->
             ( model, Cmd.none )
+
+        ToggleFav ->
+            case model.run of
+                Just run ->
+                    let
+                        fav =
+                            { seed = run.world.seed, zones = run.world.zones, at = model.now }
+                    in
+                    if isFav model fav then
+                        unfav fav model
+
+                    else
+                        addFav fav model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GotFavs (Ok l) ->
+            ( { model | favs = l }, saveFavs l )
+
+        GotFavs (Err _) ->
+            ( model, Cmd.none )
+
+        FavSeedInput v ->
+            ( { model | favSeed = String.filter Char.isDigit v |> String.left 10, favNote = Nothing }, Cmd.none )
+
+        AddSeed ->
+            case String.toInt model.favSeed of
+                Just n ->
+                    if n > 2147483647 then
+                        ( { model | favNote = Just "Seeds go up to 2147483647." }, Cmd.none )
+
+                    else
+                        let
+                            fav =
+                                { seed = n, zones = World.initWith model.biomes n |> .zones, at = model.now }
+
+                            ( m, cmd ) =
+                                addFav fav model
+                        in
+                        ( { m | favSeed = "", favNote = Just ("Saved level " ++ String.fromInt n ++ ".") }, cmd )
+
+                Nothing ->
+                    ( { model | favNote = Just "Type a seed (a number) first." }, Cmd.none )
+
+        CopySeed n ->
+            ( { model | copiedSeed = Just n }, copyText (String.fromInt n) )
+
+        PlayFav fav ->
+            ( { model | level = Just fav }, Nav.pushUrl model.key "/play" )
+
+        Unfav fav ->
+            unfav fav model
 
         NewDay day ->
             let
@@ -2531,12 +2623,15 @@ view model =
 
             Leaderboard ->
                 leaderboardPage model
+
+            Favorites ->
+                favoritesPage model
         , if model.page == Solo || model.page == Daily then
             div [] [ cheersView model, saysView model ]
 
           else
             text ""
-        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard then
+        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites then
             zoneBanner model
 
           else
@@ -3488,6 +3583,7 @@ home model =
                     , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
                     ]
                 , friendsCard model
+                , favsCard model
                 , runsCard model
                 , installHint model
                 ]
@@ -3665,6 +3761,7 @@ soloHud model =
             div [ class "hud" ]
                 [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
                 , muteButton model
+                , favButton model run
                 , score run
                 , div [ class "chips" ]
                     [ if model.page == Solo then
@@ -4428,3 +4525,171 @@ orElse other first =
 
         Nothing ->
             other
+
+
+-- FAVORITE LEVELS
+
+
+sameLevel : Fav -> Fav -> Bool
+sameLevel a b =
+    a.seed == b.seed && List.sort a.zones == List.sort b.zones
+
+
+isFav : Model -> Fav -> Bool
+isFav model fav =
+    List.any (sameLevel fav) model.favs
+
+
+addFav : Fav -> Model -> ( Model, Cmd Msg )
+addFav fav model =
+    let
+        l =
+            fav :: List.filter (not << sameLevel fav) model.favs |> List.take 200
+    in
+    ( { model | favs = l }, Cmd.batch [ saveFavs l, syncFavs model [ fav ], sound "coin" ] )
+
+
+unfav : Fav -> Model -> ( Model, Cmd Msg )
+unfav fav model =
+    let
+        l =
+            List.filter (not << sameLevel fav) model.favs
+    in
+    ( { model | favs = l }
+    , Cmd.batch
+        [ saveFavs l
+        , if model.account /= Nothing && model.token /= "" && model.online then
+            rpc "unfavorite" [ ( "token", JE.string model.token ), ( "seed", JE.int fav.seed ), ( "zones", JE.list JE.int fav.zones ) ] GotFavs favsDecoder
+
+          else
+            Cmd.none
+        ]
+    )
+
+
+{-| Signed in, your favorites live on your account: send any new ones and
+take back the whole list.
+-}
+syncFavs : Model -> List Fav -> Cmd Msg
+syncFavs model add =
+    if model.account /= Nothing && model.token /= "" && model.online then
+        rpc "favorites"
+            [ ( "token", JE.string model.token )
+            , ( "add", JE.list (\f -> JE.object [ ( "seed", JE.int f.seed ), ( "zones", JE.list JE.int f.zones ), ( "at", JE.int (round f.at) ) ]) add )
+            ]
+            GotFavs
+            favsDecoder
+
+    else
+        Cmd.none
+
+
+favsDecoder : D.Decoder (List Fav)
+favsDecoder =
+    D.field "favorites"
+        (D.list
+            (D.map3 Fav
+                (D.field "seed" D.int)
+                (D.field "zones" (D.list D.int))
+                (D.field "at" D.float)
+            )
+        )
+
+
+zoneIcons : List Int -> String
+zoneIcons zones =
+    zones |> List.map (zoneName >> String.words >> List.head >> Maybe.withDefault "") |> String.concat
+
+
+favButton : Model -> Run -> Html Msg
+favButton model run =
+    let
+        on =
+            isFav model { seed = run.world.seed, zones = run.world.zones, at = 0 }
+    in
+    button
+        [ classList [ ( "icon-btn fav-btn", True ), ( "on", on ) ]
+        , E.onClick ToggleFav
+        , A.attribute "aria-pressed" (if on then "true" else "false")
+        , A.attribute "aria-label" (if on then "Unfavorite this level" else "Favorite this level")
+        , A.title (if on then "In your favorites" else "Save this level to your favorites")
+        ]
+        [ text (if on then "★" else "☆") ]
+
+
+favRow : Model -> Bool -> Fav -> Html Msg
+favRow model full fav =
+    li [ class "fav" ]
+        [ span [ class "fav-info" ]
+            [ span [ class "fav-zones", A.title (fav.zones |> List.map zoneName |> String.join ", ") ] [ text (zoneIcons fav.zones) ]
+            , span [ class "fav-seed" ] [ text ("#" ++ String.fromInt fav.seed) ]
+            ]
+        , if full then
+            button [ class "fav-copy", E.onClick (CopySeed fav.seed) ]
+                [ text (if model.copiedSeed == Just fav.seed then "Copied!" else "Copy seed") ]
+
+          else
+            text ""
+        , button [ class "btn primary small", E.onClick (PlayFav fav) ] [ text "Play" ]
+        , if full then
+            button [ class "icon-btn unfav", E.onClick (Unfav fav), A.attribute "aria-label" "Remove from favorites", A.title "Remove" ] [ text "✕" ]
+
+          else
+            text ""
+        ]
+
+
+favsCard : Model -> Html Msg
+favsCard model =
+    div [ class "card favs-card" ]
+        [ div [ class "card-head" ]
+            [ h2 [] [ text "⭐ Favorite levels" ]
+            , button [ class "link see-all", E.onClick (Go "/favorites") ] [ text "See all →" ]
+            ]
+        , if List.isEmpty model.favs then
+            p [ class "muted small-note" ] [ text "Tap ☆ while you play to save a level you like." ]
+
+          else
+            ul [ class "fav-list" ] (List.map (favRow model False) (List.take 5 model.favs))
+        ]
+
+
+favoritesPage : Model -> Html Msg
+favoritesPage model =
+    div [ class "overlay home" ]
+        [ div [ class "top-bar" ]
+            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ]
+            , muteButton model
+            ]
+        , div [ class "card favs-page" ]
+            [ h2 [] [ text "⭐ Favorite levels" ]
+            , Html.form [ class "name-form seed-form", E.onSubmit AddSeed ]
+                [ input
+                    [ A.value model.favSeed
+                    , E.onInput FavSeedInput
+                    , A.placeholder "Level seed, like 12345"
+                    , A.attribute "inputmode" "numeric"
+                    , A.attribute "aria-label" "Level seed"
+                    ]
+                    []
+                , button [ class "btn small", A.type_ "submit", A.disabled (model.favSeed == "") ] [ text "Add" ]
+                ]
+            , p [ class "muted small-note" ] [ text ("A seed you type goes through the worlds you have picked now: " ++ zoneIcons model.biomes) ]
+            , case model.favNote of
+                Just note ->
+                    p [ class "fav-note" ] [ text note ]
+
+                Nothing ->
+                    text ""
+            , if List.isEmpty model.favs then
+                p [ class "muted" ] [ text "No favorites yet. Tap ☆ while you play to save the level you're on." ]
+
+              else
+                ul [ class "fav-list" ] (List.map (favRow model True) model.favs)
+            , if model.account == Nothing then
+                p [ class "muted small-note" ] [ text "These are saved on this device. Claim your name to keep them everywhere." ]
+
+              else
+                text ""
+            ]
+        ]

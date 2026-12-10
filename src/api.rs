@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::accounts;
+use crate::favorites;
 use crate::app::App;
 use crate::limits;
 use crate::moderation;
@@ -308,6 +309,27 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let b: NameIn = parse(body)?;
             let name = clean_name(&b.name);
             Ok(json!({"name": name, "claimed": accounts::claimed(&app.db.read(), &name)?}))
+        }
+        // Favorite levels. `favorites` adds any it's sent (the ones starred on
+        // this device before signing in) and returns them all.
+        "favorites" => {
+            let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            if let Some(add) = body["add"].as_array() {
+                let w = app.db.write();
+                for f in add.iter().take(favorites::MAX as usize) {
+                    if let Some(seed) = favorites::clean_seed(&f["seed"]) {
+                        let at = f["at"].as_i64().unwrap_or_else(crate::db::now_ms);
+                        favorites::add(&w, &me.key, seed, &crate::rooms::clean_zones(&f["zones"]), at)?;
+                    }
+                }
+            }
+            Ok(json!({"favorites": favorites::list(&app.db.read(), &me.key)?}))
+        }
+        "unfavorite" => {
+            let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            let seed = favorites::clean_seed(&body["seed"]).ok_or_else(|| oops("That isn't a level."))?;
+            favorites::remove(&app.db.write(), &me.key, seed, &crate::rooms::clean_zones(&body["zones"]))?;
+            Ok(json!({"favorites": favorites::list(&app.db.read(), &me.key)?}))
         }
         // Your best (as the leaderboard shows it) and your average.
         "myStats" => {

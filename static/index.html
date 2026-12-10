@@ -66,10 +66,12 @@
         coins: wallet.coins | 0, owned: Array.isArray(wallet.owned) ? wallet.owned : [], skin: typeof wallet.skin === "string" ? wallet.skin : "pip",
         biomes: (function () { var b = json("jumpy-biomes", []); return Array.isArray(b) ? b.filter(function (z) { return typeof z === "number"; }) : []; })(),
         muted: muted, today: today, dailyBest: daily.date === today ? daily.best | 0 : 0, install: installHint,
+        favs: (function () { var f = json("jumpy-favs", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.seed === "number" && Array.isArray(v.zones); }).map(function (v) { return { seed: v.seed | 0, zones: v.zones.filter(function (z) { return typeof z === "number"; }).map(function (z) { return z | 0; }), at: +v.at || 0 }; }).slice(0, 200) : []; })(),
         token: load("jumpy-token", ""), account: load("jumpy-account", "")
       } });
       app.ports.saveAccount.subscribe(function (a) { save("jumpy-token", a.token); save("jumpy-account", a.name); here(); });
       app.ports.saveWallet.subscribe(function (w) { save("jumpy-wallet", JSON.stringify(w)); });
+      app.ports.saveFavs.subscribe(function (f) { save("jumpy-favs", JSON.stringify(f)); });
       app.ports.saveBiomes.subscribe(function (b) { save("jumpy-biomes", JSON.stringify(b)); });
       app.ports.saveDaily.subscribe(function (v) { save("jumpy-daily", JSON.stringify(v)); });
       app.ports.setMuted.subscribe(function (m) { muted = m; save("jumpy-muted", m ? "1" : ""); });

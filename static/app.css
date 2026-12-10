@@ -544,9 +544,10 @@ input {
 .home-main .hero { order: 1; }
 .home-main .daily-card { order: 2; }
 .home-main .friends-card { order: 3; }
-.home-main .runs-card { order: 4; }
-.home-main .install { order: 5; }
-.home-main .board { order: 6; }
+.home-main .favs-card { order: 4; }
+.home-main .runs-card { order: 5; }
+.home-main .install { order: 6; }
+.home-main .board { order: 7; }
 @media (min-width: 900px) {
   .home-main { flex-direction: row; justify-content: center; align-items: flex-start; }
   .home-col { display: flex; flex-direction: column; gap: 16px; }
@@ -898,3 +899,24 @@ input {
 .say-form input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 999px; border: 2px solid var(--line); font: inherit; font-size: 14px; background: rgba(255, 253, 247, 0.95); }
 .say-note { position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: 6px; text-align: center; font-size: 12px; font-weight: 800; color: #fff; background: rgba(201, 60, 50, 0.85); border-radius: 10px; padding: 3px 8px; }
 .say-note.ok { background: rgba(31, 122, 82, 0.85); }
+
+/* ------------------------------------------------------- favorite levels */
+.hud .fav-btn { position: fixed; top: calc(12px + var(--safe-t)); left: 112px; z-index: 2; color: #d99a00; font-size: 22px; }
+.hud .fav-btn.on { background: #fff4cf; }
+.card.favs-card { text-align: left; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-head h2 { font-size: 20px; margin: 0; }
+.card-head .see-all { font-size: 14px; }
+.fav-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fav { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 14px; background: var(--paper-2); }
+.fav-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fav-zones { font-size: 16px; letter-spacing: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fav-seed { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 700; color: var(--muted); }
+.fav .btn.small { padding: 6px 14px; }
+.fav-copy { appearance: none; border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 800; padding: 6px 10px; border-radius: 999px; background: #fff; color: var(--ink-2); white-space: nowrap; }
+.fav .unfav { width: 32px; height: 32px; font-size: 13px; box-shadow: none; background: transparent; color: var(--muted); }
+.card.favs-page { width: min(560px, 100%); text-align: left; }
+.favs-page h2 { margin: 0 0 10px; }
+.seed-form input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.fav-note { margin: 8px 0 0; font-weight: 800; color: var(--sun-deep); }
+.small-note { font-size: 13px; margin: 8px 0 0; }
