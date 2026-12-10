@@ -4995,7 +4995,7 @@ skinColors p =
             ( "#7cc3e8", "#5aa6d0" )
 
         "ev" ->
-            ( "#f3f5f8", "#c9ced8" )
+            ( "#ff9ec4", "#e57ea8" )
 
         "fish" ->
             ( "#ff8c3a", "#e06d22" )
