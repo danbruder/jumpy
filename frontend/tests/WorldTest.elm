@@ -71,6 +71,22 @@ suite =
                         List.range 0 1500 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
                 in
                 Expect.equal [ True, True, True ] [ List.member World.hotDog looks, List.member World.burger looks, List.member World.doubleDecker looks ]
+        , test "ambulances are out about as often as fire trucks" <|
+            \_ ->
+                let
+                    world =
+                        World.ensure 3000 (World.initWith [ 10, 4 ] 7)
+
+                    looks =
+                        List.range 0 3000 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
+
+                    count l =
+                        List.length (List.filter ((==) l) looks)
+
+                    ( amb, fire ) =
+                        ( count World.ambulance, count World.fireTruck )
+                in
+                Expect.equal True (amb > 0 && fire > 0 && toFloat amb > toFloat fire * 0.5 && toFloat amb < toFloat fire * 2)
         , test "specials keep to their own zones, and bacon brings eggs" <|
             \_ ->
                 let
