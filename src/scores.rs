@@ -34,6 +34,16 @@ pub fn top(conn: &Connection, limit: i64, mode: Option<&str>) -> Result<Vec<Valu
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// A claimed name's record across every counted run: (best, runs, total).
+/// The best matches what the leaderboard shows for them.
+pub fn stats(conn: &Connection, account: &str) -> Result<(i64, i64, i64)> {
+    Ok(conn.query_row(
+        "SELECT coalesce(max(score), 0), count(*), coalesce(sum(score), 0) FROM scores WHERE account = ?1",
+        [account],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +71,8 @@ mod tests {
         assert_eq!(t[0]["name"], "Ada");
         assert_eq!(t[0]["score"], 40);
         assert_eq!(t[1]["name"], "Bo");
+        assert_eq!(stats(&w, "ada").unwrap(), (40, 2, 52));
+        assert_eq!(stats(&w, "nobody").unwrap(), (0, 0, 0));
         record(&w, "Eve", 9, "daily:2026-12-08", None, Some("eve")).unwrap();
         let d = top(&db.read(), 10, Some("daily:2026-12-08")).unwrap();
         assert_eq!(d.len(), 1);

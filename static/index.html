@@ -60,6 +60,7 @@
 
       var app = Elm.Main.init({ flags: {
         name: load("jumpy-name", ""), best: parseInt(load("jumpy-best", "0"), 10) || 0, pid: pid,
+        runs: (json("jumpy-runs", {}).runs | 0), total: (json("jumpy-runs", {}).total | 0),
         w: innerWidth, h: innerHeight, online: navigator.onLine !== false, now: Date.now(), origin: location.origin,
         coins: wallet.coins | 0, owned: Array.isArray(wallet.owned) ? wallet.owned : [], skin: typeof wallet.skin === "string" ? wallet.skin : "pip",
         biomes: (function () { var b = json("jumpy-biomes", []); return Array.isArray(b) ? b.filter(function (z) { return typeof z === "number"; }) : []; })(),
@@ -83,6 +84,7 @@
       app.ports.dismissInstall.subscribe(function () { save("jumpy-install-dismissed", "1"); });
       app.ports.saveName.subscribe(function (n) { save("jumpy-name", n); });
       app.ports.saveBest.subscribe(function (b) { save("jumpy-best", String(b)); });
+      app.ports.saveRuns.subscribe(function (r) { save("jumpy-runs", JSON.stringify(r)); });
 
       // ---- Solo scores: queued here so offline runs count once we're back.
       function queue() { try { return JSON.parse(load("jumpy-queue", "[]")) || []; } catch (e) { return []; } }

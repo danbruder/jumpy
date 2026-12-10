@@ -59,6 +59,11 @@ port saveName : String -> Cmd msg
 port saveBest : Int -> Cmd msg
 
 
+{-| This device's run count and total, for the average.
+-}
+port saveRuns : { runs : Int, total : Int } -> Cmd msg
+
+
 {-| Queued in the browser and sent when there's a connection.
 -}
 port submitScore : { name : String, score : Int, daily : String } -> Cmd msg
@@ -134,6 +139,14 @@ type Page
     | AdminPage
 
 
+{-| Your record: best run, how many runs, and their total (for the
+average). Signed in, it's your account's across every device, matching the
+leaderboard; as a guest, this device's.
+-}
+type alias Stats =
+    { best : Int, runs : Int, total : Int }
+
+
 type alias Flags =
     { name : String
     , best : Int
@@ -150,6 +163,8 @@ type alias Flags =
     , muted : Bool
     , today : String
     , dailyBest : Int
+    , runs : Int
+    , total : Int
     , install : String
     , token : String
     , account : String
@@ -290,6 +305,8 @@ type alias Model =
     , biomes : List Int
     , muted : Bool
     , today : String
+    , stats : Maybe Stats
+    , localRuns : Stats
     , dailyBest : Int
     , dailyTop : Maybe (List Score)
     , board : String
@@ -422,6 +439,8 @@ init flags url key =
             , name = flags.name
             , draft = flags.name
             , best = flags.best
+            , stats = Nothing
+            , localRuns = { best = flags.best, runs = flags.runs, total = flags.total }
             , pid = flags.pid
             , w = flags.w
             , h = flags.h
@@ -728,6 +747,7 @@ type Msg
     | AddFriend
     | FriendAction String String
     | GotFriends (Result String (List Friend))
+    | GotStats (Result String Stats)
     | FriendDone (Result String ())
     | JoinFriend String
     | GotFriendRoom (Result String String)
@@ -872,7 +892,13 @@ update msg model =
             ( { model | notice = Just "Couldn't reach the server to make a room. Solo works offline!" }, Cmd.none )
 
         GotScores (Ok top) ->
-            ( { model | top = Just top }, Cmd.none )
+            ( { model | top = Just top }, fetchStats model )
+
+        GotStats (Ok st) ->
+            ( { model | stats = Just st }, Cmd.none )
+
+        GotStats (Err _) ->
+            ( model, Cmd.none )
 
         GotScores (Err _) ->
             ( model, Cmd.none )
@@ -1119,7 +1145,7 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd ])
+            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2 ])
 
         GotAuth _ (Err e) ->
             let
@@ -1137,7 +1163,7 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd ] )
+            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd, fetchStats m2 ] )
 
         GotMe (Err e) ->
             if e == "Please sign in again." then
@@ -1678,6 +1704,12 @@ frame now model0 =
 
                             else
                                 model.best
+                        , localRuns =
+                            if justDied && (model.page == Solo || model.page == Daily) && not run2.explore && run2.me.best > 0 then
+                                { best = max model.localRuns.best run2.me.best, runs = model.localRuns.runs + 1, total = model.localRuns.total + run2.me.best }
+
+                            else
+                                model.localRuns
                         , dailyBest =
                             if justDied && model.page == Daily then
                                 max model.dailyBest run2.me.best
@@ -1799,6 +1831,15 @@ rpc method fields toMsg decoder =
                             Err "Couldn't reach the server."
                 )
         }
+
+
+fetchStats : Model -> Cmd Msg
+fetchStats model =
+    if model.account /= Nothing && model.token /= "" then
+        rpc "myStats" [ ( "token", JE.string model.token ) ] GotStats (D.map3 Stats (D.field "best" D.int) (D.field "runs" D.int) (D.field "total" D.int))
+
+    else
+        Cmd.none
 
 
 fetchFriends : Model -> Cmd Msg
@@ -2169,6 +2210,11 @@ step model t run =
                                                     else
                                                         ""
                                                 }
+
+                                          else
+                                            Cmd.none
+                                        , if me3.best > 0 then
+                                            saveRuns { runs = model.localRuns.runs + 1, total = model.localRuns.total + me3.best }
 
                                           else
                                             Cmd.none
@@ -3208,8 +3254,26 @@ home model =
                         )
                     ]
                 , notice model
-                , if model.best > 0 then
-                    p [ class "best" ] [ text ("Your best: " ++ String.fromInt model.best) ]
+                , let
+                    -- Signed in: your account's record, the same best the
+                    -- leaderboard shows. A guest: this device's.
+                    st =
+                        case ( model.account, model.stats ) of
+                            ( Just _, Just s ) ->
+                                s
+
+                            _ ->
+                                { best = max model.best model.localRuns.best, runs = model.localRuns.runs, total = model.localRuns.total }
+                  in
+                  if st.best > 0 then
+                    p [ class "best" ]
+                        [ text ("Your best: " ++ String.fromInt st.best)
+                        , if st.runs > 0 then
+                            span [ class "avg" ] [ text (" · Average: " ++ String.fromInt (round (toFloat st.total / toFloat st.runs))) ]
+
+                          else
+                            text ""
+                        ]
 
                   else
                     text ""

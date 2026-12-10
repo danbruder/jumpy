@@ -303,6 +303,13 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let name = clean_name(&b.name);
             Ok(json!({"name": name, "claimed": accounts::claimed(&app.db.read(), &name)?}))
         }
+        // Your best (as the leaderboard shows it) and your average.
+        "myStats" => {
+            let b: TokenIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            let (best, runs, total) = scores::stats(&app.db.read(), &me.key)?;
+            Ok(json!({"best": best, "runs": runs, "total": total}))
+        }
         "scores" => {
             let b: ScoresIn = parse(body).unwrap_or_default();
             let mode = b.daily.as_deref().map(daily_mode).transpose()?;
