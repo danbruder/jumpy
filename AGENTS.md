@@ -24,6 +24,9 @@ Backend (`src/`):
   admins are `ADMIN_NAMES` (default "cargo shorts").
 - `levels.rs`: levels a claimed name built (code + name), RPCs `levels` and
   `friendLevels`. A room made with a level code races to that level's flag.
+- `feedback.rs`: ideas, bug reports and other notes players send from the
+  home page (RPC `sendFeedback`, guests too, rate limited per IP); admins
+  read them on `/admin`'s Feedback tab (`adminFeedback` marks done/deletes).
 - `scores.rs`: the leaderboard (SQLite). `db.rs` + `src/migrations/`.
 
 Frontend (`frontend/src/`):
