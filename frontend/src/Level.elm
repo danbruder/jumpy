@@ -92,12 +92,39 @@ chunks k xs =
 
 
 {-| A short code for a level. Rows are packed into bits: a world change is
-`1` and the world (4 bits), a row is `0` and its kind (3 bits), and `11111`
-ends it; then five bits to a character. Five meadow rows make a six-character
+`1` and the world (4 bits), a row is `0` and its kind (3 bits), `11100` and
+6 bits repeats the row before 3 to 65 more times, and `11111` ends it; then five bits to a character. Five meadow rows make a six-character
 code. A code always starts with a world, so its first character is G or later.
 -}
 code : List ( Char, Int ) -> String
 code rows =
+    let
+        pieceBits c =
+            0 :: bits 3 (indexOf c (List.map .letter pieces) |> Maybe.withDefault 0)
+
+        step ( ( c, z ), n ) ( prev, acc ) =
+            let
+                switch =
+                    if Just z /= prev then
+                        1 :: bits 4 (indexOf z worldOrder |> Maybe.withDefault 0)
+
+                    else
+                        []
+
+            in
+            ( Just z, acc ++ switch ++ pieceBits c ++ repeatBits (n - 1) (pieceBits c) )
+
+        stream =
+            Tuple.second (List.foldl step ( Nothing, [] ) (runs rows)) ++ [ 1, 1, 1, 1, 1 ]
+    in
+    pack stream
+
+
+{-| How codes were spelled before repeats: every row written out. They
+still read.
+-}
+plainCode : List ( Char, Int ) -> String
+plainCode rows =
     let
         step ( c, z ) ( prev, acc ) =
             let
@@ -109,11 +136,45 @@ code rows =
                         []
             in
             ( Just z, acc ++ switch ++ (0 :: bits 3 (indexOf c (List.map .letter pieces) |> Maybe.withDefault 0)) )
-
-        stream =
-            Tuple.second (List.foldl step ( Nothing, [] ) rows) ++ [ 1, 1, 1, 1, 1 ]
     in
-    pack stream
+    pack (Tuple.second (List.foldl step ( Nothing, [] ) rows) ++ [ 1, 1, 1, 1, 1 ])
+
+
+{-| The bits for `r` more of the row just written (`one` is a single row):
+runs of 3 to 65 as a repeat token, anything left over row by row.
+-}
+repeatBits : Int -> List Int -> List Int
+repeatBits r one =
+    if r >= 3 then
+        let
+            k =
+                min r 65
+        in
+        1 :: bits 4 12 ++ bits 6 (k - 2) ++ repeatBits (r - k) one
+
+    else
+        List.concat (List.repeat r one)
+
+
+{-| Rows grouped into runs of the same row: (row, how many).
+-}
+runs : List ( Char, Int ) -> List ( ( Char, Int ), Int )
+runs rows =
+    List.foldr
+        (\row acc ->
+            case acc of
+                ( r, n ) :: more ->
+                    if r == row then
+                        ( r, n + 1 ) :: more
+
+                    else
+                        ( row, 1 ) :: acc
+
+                [] ->
+                    [ ( row, 1 ) ]
+        )
+        []
+        rows
 
 
 pack : List Int -> String
@@ -157,7 +218,7 @@ parse raw =
             not (List.isEmpty r)
                 && List.length r <= maxRows
                 && List.length values == List.length clean
-                && (code r == String.fromList clean || legacyCode r == String.fromList clean)
+                && List.member (String.fromList clean) [ code r, plainCode r, legacyCode r ]
     in
     rows |> Maybe.andThen (\r -> if ok r then Just r else Nothing)
 
@@ -175,6 +236,19 @@ read z stream acc =
 
             else if w == 15 then
                 Just (List.reverse acc)
+
+            else if w == 12 then
+                -- The row before, 3 to 65 more times.
+                case acc of
+                    last :: _ ->
+                        if List.length rest < 10 then
+                            Nothing
+
+                        else
+                            read z (List.drop 10 rest) (List.repeat (fromBits (List.take 6 (List.drop 4 rest)) + 2) last ++ acc)
+
+                    [] ->
+                        Nothing
 
             else
                 List.drop w worldOrder |> List.head |> Maybe.andThen (\zz -> read (Just zz) (List.drop 4 rest) acc)

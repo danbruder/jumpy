@@ -16,7 +16,8 @@ const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// A level code from a page, if it is one, in its one true spelling (see
 /// `Level.elm`): bits five to a character, `1` + 4 bits switches world (one
-/// of 12), `0` + 3 bits is a row, `11111` ends it. Codes from the first
+/// of 12), `0` + 3 bits is a row, `11100` + 6 bits repeats the row before
+/// 3 to 65 more times, `11111` ends it. Codes from the first
 /// builder (first character 0 to B: one world, rows three bits each, then a
 /// 1) still count.
 pub fn clean_code(v: &Value) -> Option<String> {
@@ -47,6 +48,16 @@ fn decode(raw: &str) -> Option<(String, usize)> {
                     i += 5;
                     if w == 15 {
                         break;
+                    }
+                    if w == 12 {
+                        // The row before, 3 to 65 more times.
+                        let n = num(bits.get(i..i + 6)?);
+                        if rows == 0 {
+                            return None;
+                        }
+                        i += 6;
+                        rows += n + 2;
+                        continue;
                     }
                     if w >= 12 || world == Some(w) {
                         return None;
@@ -176,6 +187,9 @@ mod tests {
         assert_eq!(clean_code(&json!("ZZZZ")), None);
         assert_eq!(rows("G42HAPJE8TFG"), Some(9));
         assert_eq!(rows("19BEY"), Some(6));
+        // 84 moon grass rows; then 4 moon roads, 20 meadow rivers, 2 grass.
+        assert_eq!(rows("T1SZW8FG"), Some(84));
+        assert_eq!(rows("T1SZW82W0R5W8G1Y"), Some(110));
         assert_eq!(clean_code(&json!("1")), None);
         assert_eq!(clean_code(&json!("Z9BEY")), None, "no such world");
         assert_eq!(clean_code(&json!("10000")), None, "no end mark");

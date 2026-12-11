@@ -1620,7 +1620,8 @@ update msg model =
             ( { model | levels = l }, Cmd.batch [ saveLevels l, syncLevels model [] [ c ] ] )
 
         CopyLevel c ->
-            ( { model | copiedLevel = Just c }, copyText c )
+            -- Copied in today's (shortest) spelling.
+            ( { model | copiedLevel = Just c }, copyText (Level.parse c |> Maybe.map Level.code |> Maybe.withDefault c) )
 
         LevelDraft v ->
             ( { model | levelDraft = String.left 220 v, levelNote = Nothing }, Cmd.none )
@@ -5020,7 +5021,7 @@ levelSummary : String -> String
 levelSummary c =
     case Level.parse c of
         Just rows ->
-            zoneIcons (dedupe (List.map Tuple.second rows)) ++ " " ++ plural (List.length rows) "row" "rows" ++ " · " ++ c
+            zoneIcons (dedupe (List.map Tuple.second rows)) ++ " " ++ plural (List.length rows) "row" "rows" ++ " · " ++ Level.code rows
 
         Nothing ->
             c

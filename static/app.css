@@ -1003,3 +1003,8 @@ button.bl-name:hover { background: var(--paper-2); }
 a.chip-btn { text-decoration: none; }
 .friend-levels { margin-top: 12px; }
 .friend-levels-head { font-family: var(--display); font-size: 15px; margin: 0 0 4px; color: var(--ink-2); }
+
+/* Long level codes wrap instead of widening the page. */
+.fav-info, .fav-seed, .level-name { min-width: 0; max-width: 100%; }
+.fav-seed { overflow-wrap: anywhere; word-break: break-all; white-space: normal; }
+.overlay { overflow-x: hidden; }
