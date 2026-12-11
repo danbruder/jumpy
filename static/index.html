@@ -154,7 +154,7 @@
       // ---- Touch: a tap hops forward, a swipe hops that way.
       var start = null;
       document.addEventListener("pointerdown", function (e) {
-        if (e.target.closest && e.target.closest("button, input, a, .card")) { start = null; return; }
+        if (e.target.closest && e.target.closest("button, input, a, .card, .builder-page")) { start = null; return; }
         start = { x: e.clientX, y: e.clientY, id: e.pointerId };
         unlockAudio();
       });
@@ -168,7 +168,7 @@
       });
       document.addEventListener("pointercancel", function () { start = null; });
       document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
-      document.addEventListener("touchmove", function (e) { if (!(e.target.closest && e.target.closest(".card, .admin"))) e.preventDefault(); }, { passive: false });
+      document.addEventListener("touchmove", function (e) { if (!(e.target.closest && e.target.closest(".card, .admin, .builder-page"))) e.preventDefault(); }, { passive: false });
       document.addEventListener("keydown", function (e) {
         if (/^Arrow/.test(e.key) && !(e.target && e.target.tagName === "INPUT")) e.preventDefault();
       });

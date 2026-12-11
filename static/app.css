@@ -931,7 +931,7 @@ input {
 /* ---------------------------------------------------------- level builder */
 /* Preview and tools always on screen together: a tray under the preview on
    phones, side by side on wide screens. */
-.builder-page { --tile: 23px; position: fixed; inset: 0; display: flex; flex-direction: column; background: rgba(43, 36, 51, 0.28); }
+.builder-page { position: fixed; inset: 0; display: flex; flex-direction: column; background: #3f7a33; touch-action: pan-x pan-y; }
 .builder-bar {
   display: flex; align-items: center; gap: 8px; flex: none;
   padding: calc(10px + var(--safe-t)) 12px 10px; background: var(--paper); box-shadow: 0 2px 12px rgba(43, 36, 51, 0.15); z-index: 1;
@@ -940,11 +940,12 @@ input {
 .builder-name { flex: 1; min-width: 0; padding: 9px 12px; font-size: 15px; }
 .builder-bar .btn.small { flex: none; }
 .builder-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.builder-preview { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; display: flex; justify-content: center; padding: 10px 4px; }
-.bl-strip { height: calc(var(--n) * var(--tile)); display: flex; flex: none; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); max-width: 100%; }
+/* The preview fills the space it has: tiles size to its width. */
+.builder-preview { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; container-type: inline-size; touch-action: pan-y; }
+.bl-strip { --tile: min(64px, calc((100cqw - var(--labels)) / 11)); --labels: 112px; height: calc(var(--n) * var(--tile)); display: flex; width: 100%; }
 .bl-scene { flex: none; overflow: hidden; width: calc(11 * var(--tile)); height: 100%; }
 .bl-scene .world { width: 100%; height: 100%; }
-.bl-rows { list-style: none; margin: 0; padding: 0; width: 104px; flex: none; background: var(--paper); }
+.bl-rows { list-style: none; margin: 0; padding: 0; flex: 1; min-width: var(--labels); background: var(--paper); }
 .bl-row { height: var(--tile); display: flex; align-items: center; gap: 2px; padding: 0 2px 0 4px; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 .bl-row .bl-name {
   flex: 1; min-width: 0; height: 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -962,7 +963,7 @@ button.bl-name:hover { background: var(--paper-2); }
   border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px rgba(43, 36, 51, 0.18);
 }
 .builder-label { font-family: var(--display); font-size: 14px; font-weight: 700; color: var(--ink-2); margin: 2px 0 4px; }
-.builder-scroll { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.builder-scroll { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; touch-action: pan-x; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .builder-scroll::-webkit-scrollbar { display: none; }
 .builder-chip {
   appearance: none; border: 2px solid transparent; cursor: pointer; font: inherit; font-weight: 800; font-size: 14px; white-space: nowrap; flex: none;
@@ -979,12 +980,11 @@ button.bl-name:hover { background: var(--paper-2); }
 .link-btn { appearance: none; border: 0; background: none; cursor: pointer; font: inherit; font-weight: 800; font-size: 13px; color: var(--ink-2); padding: 4px 2px; white-space: nowrap; }
 .link-btn.danger { color: #b8382a; }
 .link-btn:disabled, .builder-page .btn:disabled { opacity: 0.45; cursor: default; transform: none; }
-@media (min-width: 440px) { .builder-page { --tile: 26px; } .bl-rows { width: 124px; } .builder-preview { padding: 12px 8px; } }
+@media (min-width: 440px) { .bl-strip { --labels: 130px; } }
 @media (min-width: 860px) {
-  .builder-page { --tile: 30px; }
   .builder-main { flex-direction: row; }
-  .builder-preview { padding: 20px; }
-  .bl-rows { width: 190px; }
+  .bl-strip { --labels: 200px; }
+  .bl-row .bl-name { font-size: 15px; }
   .builder-tools { width: 400px; overflow-y: auto; border-radius: 0; box-shadow: -4px 0 20px rgba(43, 36, 51, 0.15); padding: 16px 18px; }
   .builder-scroll { flex-wrap: wrap; overflow: visible; }
   .builder-label { margin-top: 10px; }

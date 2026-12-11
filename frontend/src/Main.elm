@@ -2738,8 +2738,9 @@ view : Model -> Browser.Document Msg
 view model =
     { title = "Jump!"
     , body =
-        [ if model.page == AdminPage then
-            -- The admin page sits on a plain background, no moving world.
+        [ if model.page == AdminPage || model.page == BuilderPage then
+            -- The admin page and the builder sit on a plain background, no
+            -- moving world.
             text ""
 
           else
