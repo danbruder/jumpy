@@ -170,7 +170,7 @@
       document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
       document.addEventListener("touchmove", function (e) { if (!(e.target.closest && e.target.closest(".card, .admin, .builder-page"))) e.preventDefault(); }, { passive: false });
       document.addEventListener("keydown", function (e) {
-        if (/^Arrow/.test(e.key) && !(e.target && e.target.tagName === "INPUT")) e.preventDefault();
+        if (/^Arrow/.test(e.key) && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) e.preventDefault();
       });
 
       // ---- The room socket, reconnecting with backoff.

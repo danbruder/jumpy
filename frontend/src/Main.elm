@@ -281,6 +281,19 @@ type Panel
     | RememberP
     | FriendsP
     | ModeP
+    | FeedbackP
+
+
+{-| The feedback sheet: what kind of note, what it says, and whether it
+went through.
+-}
+type alias Feedback =
+    { kind : String, text : String, sent : Bool }
+
+
+emptyFeedback : Feedback
+emptyFeedback =
+    { kind = "idea", text = "", sent = False }
 
 
 type alias Form =
@@ -358,6 +371,7 @@ type alias Model =
     , form : Form
     , friends : List Friend
     , friendDraft : String
+    , feedback : Feedback
     , suggest : List String
     , onlineNames : List String
     , scoresVersion : Maybe Int
@@ -556,6 +570,7 @@ init flags url key =
             , form = emptyForm
             , friends = []
             , friendDraft = ""
+            , feedback = emptyFeedback
             , suggest = []
             , onlineNames = []
             , scoresVersion = Nothing
@@ -872,6 +887,10 @@ type Msg
     | OpenShop
     | OpenPanel Panel
     | ClosePanel
+    | FeedbackKind String
+    | FeedbackText String
+    | SendFeedback
+    | FeedbackSent (Result String ())
     | FormName String
     | FormPass String
     | SubmitForm
@@ -1247,11 +1266,51 @@ update msg model =
             if panel == FriendsP then
                 ( m, fetchFriends m )
 
+            else if panel == FeedbackP then
+                -- A sent note starts fresh; an unsent draft is kept.
+                ( { m | feedback = if model.feedback.sent then emptyFeedback else model.feedback }, Cmd.none )
+
             else
                 ( m, Cmd.none )
 
         ClosePanel ->
             ( { model | panel = Nothing, form = emptyForm }, Cmd.none )
+
+        FeedbackKind k ->
+            let
+                fb =
+                    model.feedback
+            in
+            ( { model | feedback = { fb | kind = k } }, Cmd.none )
+
+        FeedbackText t ->
+            let
+                fb =
+                    model.feedback
+            in
+            ( { model | feedback = { fb | text = String.left feedbackMax t } }, Cmd.none )
+
+        SendFeedback ->
+            if model.form.busy || String.length (String.trim model.feedback.text) < 3 then
+                ( model, Cmd.none )
+
+            else
+                ( { model | form = { emptyForm | busy = True } }
+                , rpc "sendFeedback"
+                    [ ( "token", JE.string model.token )
+                    , ( "name", JE.string model.name )
+                    , ( "kind", JE.string model.feedback.kind )
+                    , ( "message", JE.string model.feedback.text )
+                    ]
+                    FeedbackSent
+                    (D.succeed ())
+                )
+
+        FeedbackSent (Ok ()) ->
+            ( { model | form = emptyForm, feedback = { emptyFeedback | sent = True } }, Cmd.none )
+
+        FeedbackSent (Err e) ->
+            ( { model | form = { emptyForm | error = Just e } }, Cmd.none )
 
         FormName v ->
             ( { model | form = setFormName v model.form }, Cmd.none )
@@ -2977,6 +3036,9 @@ panelView panel model =
                 , div [ class "actions" ] [ button [ class "btn primary big", E.onClick ClosePanel ] [ text "Got it" ] ]
                 ]
 
+        FeedbackP ->
+            feedbackSheet sheet errorLine model
+
         ModeP ->
             sheet "Play with friends"
                 [ p [ class "muted" ] [ text "Pick the game for this room. It stays that way, so friends know what they're joining." ]
@@ -3813,6 +3875,7 @@ home model =
                 , friendsCard model
                 , favsCard model
                 , runsCard model
+                , feedbackCard
                 , installHint model
                 ]
             ]
@@ -3860,6 +3923,130 @@ scoreList model scores =
                         "Shows up when you're online."
                     )
                 ]
+
+
+feedbackMax : Int
+feedbackMax =
+    1000
+
+
+feedbackCard : Html Msg
+feedbackCard =
+    button [ class "card daily-card feedback-card", E.onClick (OpenPanel FeedbackP) ]
+        [ span [ class "daily-icon", A.attribute "aria-hidden" "true" ] [ text "💡" ]
+        , span [ class "daily-text" ]
+            [ b [] [ text "Ideas & feedback" ]
+            , span [] [ text "Ask for a feature, report a bug, or tell us what you think" ]
+            ]
+        , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
+        ]
+
+
+feedbackSheet : (String -> List (Html Msg) -> Html Msg) -> Html Msg -> Model -> Html Msg
+feedbackSheet sheet errorLine model =
+    let
+        fb =
+            model.feedback
+
+        kinds =
+            [ ( "idea", "💡", "Idea" ), ( "bug", "🐞", "Bug" ), ( "other", "💬", "Other" ) ]
+
+        placeholder =
+            case fb.kind of
+                "bug" ->
+                    "What happened? What were you doing when it went wrong?"
+
+                "other" ->
+                    "Tell us anything!"
+
+                _ ->
+                    "What should we add? A hopper, a world, a mode…"
+
+        left =
+            feedbackMax - String.length fb.text
+    in
+    if fb.sent then
+        sheet "Thank you!"
+            [ div [ class "remember" ]
+                [ span [ class "remember-icon", A.attribute "aria-hidden" "true" ] [ text "💌" ]
+                , p [] [ text "Got it. We read every note, and the best ideas end up in the game." ]
+                ]
+            , div [ class "actions" ]
+                [ button [ class "btn primary big", E.onClick ClosePanel ] [ text "Back to hopping" ]
+                , button [ class "link", E.onClick (OpenPanel FeedbackP) ] [ text "Send another" ]
+                ]
+            ]
+
+    else
+        sheet "Ideas & feedback"
+            [ p [ class "muted" ] [ text "Want something new in Jump!, or found something broken? Tell us here." ]
+            , Html.form [ class "auth-form feedback-form", E.onSubmit SendFeedback ]
+                [ div [ class "feedback-kinds", A.attribute "role" "radiogroup", A.attribute "aria-label" "What kind of note" ]
+                    (List.map
+                        (\( k, icon, label ) ->
+                            button
+                                [ A.type_ "button"
+                                , classList [ ( "feedback-kind", True ), ( "on", fb.kind == k ) ]
+                                , A.attribute "role" "radio"
+                                , A.attribute "aria-checked"
+                                    (if fb.kind == k then
+                                        "true"
+
+                                     else
+                                        "false"
+                                    )
+                                , E.onClick (FeedbackKind k)
+                                ]
+                                [ span [ A.attribute "aria-hidden" "true" ] [ text icon ], text label ]
+                        )
+                        kinds
+                    )
+                , textarea
+                    [ A.value fb.text
+                    , E.onInput FeedbackText
+                    , A.placeholder placeholder
+                    , A.attribute "aria-label" "Your note"
+                    , A.maxlength feedbackMax
+                    , A.rows 5
+                    ]
+                    []
+                , if left < 150 then
+                    span [ class "feedback-left" ] [ text (String.fromInt left ++ " left") ]
+
+                  else
+                    text ""
+                , errorLine
+                , if model.online then
+                    button [ class "btn primary big", A.type_ "submit", A.disabled (model.form.busy || String.length (String.trim fb.text) < 3) ]
+                        [ text
+                            (if model.form.busy then
+                                "Sending…"
+
+                             else
+                                "Send"
+                            )
+                        ]
+
+                  else
+                    p [ class "notice" ] [ text "You're offline. Your note will wait here until you're back." ]
+                ]
+            , p [ class "sheet-foot" ]
+                [ text
+                    (case model.account of
+                        Just name ->
+                            "Sent as " ++ name ++ "."
+
+                        Nothing ->
+                            (if String.trim model.name == "" then
+                                ""
+
+                             else
+                                "Sent as " ++ model.name ++ ". "
+                            )
+                                ++ "Please don't share private things like your address."
+                    )
+                ]
+            ]
 
 
 installHint : Model -> Html Msg

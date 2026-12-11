@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::accounts;
 use crate::favorites;
+use crate::feedback;
 use crate::levels;
 use crate::app::App;
 use crate::limits;
@@ -396,6 +397,26 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             app.presence.pulse.bump();
             Ok(json!({"top": with_online(app, scores::top(&app.db.read(), 10, None)?)}))
         }
+        // An idea, a bug or other feedback, from anyone (guests too). From a
+        // banned player it goes nowhere, quietly.
+        "sendFeedback" => {
+            let message = feedback::clean(body["message"].as_str().unwrap_or(""))?;
+            let kind = feedback::clean_kind(&body["kind"]);
+            limit(app, "feedback", ip, limits::FEEDBACK, "Thanks! That's plenty for now. Send more in a little while.")?;
+            let acc = accounts::by_token(&app.db.read(), body["token"].as_str().unwrap_or(""))?;
+            let origin = app.moderation.origin(ip);
+            if !app.moderation.hidden(acc.as_ref().map(|a| a.key.as_str()), &origin.net) {
+                let name = match &acc {
+                    Some(a) => a.name.clone(),
+                    None => clean_name(body["name"].as_str().unwrap_or("")),
+                };
+                feedback::add(
+                    &app.db.write(),
+                    &feedback::Note { kind, message: &message, name: &name, account: acc.as_ref().map(|a| a.key.as_str()), country: &origin.country, net: &origin.net },
+                )?;
+            }
+            Ok(json!({}))
+        }
         // ---- The admin page (admins' claimed names only).
         "adminOverview" => {
             admin(app, body)?;
@@ -422,6 +443,7 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
                 "requests": moderation::friend_requests(&conn, 100)?,
                 "banned": banned,
                 "netBans": moderation::net_bans(&conn)?,
+                "feedback": feedback::list(&conn, 500)?,
             }))
         }
         "adminBan" => {
@@ -471,6 +493,17 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             app.scores.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             app.presence.pulse.bump();
             Ok(json!({"name": name}))
+        }
+        // Mark feedback read (or not), or delete it.
+        "adminFeedback" => {
+            admin(app, body)?;
+            let id = body["id"].as_i64().unwrap_or(-1);
+            let w = app.db.write();
+            let found = if body["delete"].as_bool() == Some(true) { feedback::delete(&w, id)? } else { feedback::set_done(&w, id, body["done"].as_bool().unwrap_or(true))? };
+            if !found {
+                return Err(oops("That note is already gone."));
+            }
+            Ok(json!({}))
         }
         "adminBanNet" => {
             admin(app, body)?;

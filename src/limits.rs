@@ -31,6 +31,8 @@ pub const CLAIM: Rule = Rule::new(10, 3600);
 pub const FIND_ROOM: Rule = Rule::new(20, 300);
 /// Making rooms (or opening a room link nobody is in), per IP.
 pub const NEW_ROOM: Rule = Rule::new(30, 600);
+/// Sending feedback, per IP.
+pub const FEEDBACK: Rule = Rule::new(6, 3600);
 /// Every RPC call, per IP. Search-as-you-type and an offline score queue
 /// are the busiest honest callers.
 pub const RPC: Rule = Rule::new(300, 60);

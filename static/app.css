@@ -546,8 +546,9 @@ input {
 .home-main .friends-card { order: 3; }
 .home-main .favs-card { order: 4; }
 .home-main .runs-card { order: 5; }
-.home-main .install { order: 6; }
-.home-main .board { order: 7; }
+.home-main .feedback-card { order: 6; }
+.home-main .install { order: 7; }
+.home-main .board { order: 8; }
 @media (min-width: 900px) {
   .home-main { flex-direction: row; justify-content: center; align-items: flex-start; }
   .home-col { display: flex; flex-direction: column; gap: 16px; }
@@ -633,6 +634,26 @@ input {
 .friends-incoming { all: unset; cursor: pointer; display: block; margin-top: 10px; padding: 8px 12px; border-radius: 12px; background: #fff4d6; color: #8a5a00; font-weight: 700; font-size: 14px; }
 .friends.mini { margin-top: 8px; }
 .friends-more { margin-top: 8px; font-size: 14px; }
+
+/* ------------------------------------------------------- feedback */
+.feedback-card { background: linear-gradient(120deg, #fff6dc, #ffeef0); }
+.feedback-card .daily-go { color: var(--coral); }
+.feedback-kinds { display: flex; gap: 8px; }
+.feedback-kind {
+  all: unset; cursor: pointer; flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 10px 8px; border-radius: 14px; background: var(--paper-2); border: 3px solid transparent;
+  font-weight: 800; font-size: 15px; color: var(--ink-2); transition: transform 0.12s, border-color 0.12s;
+}
+.feedback-kind:hover { transform: translateY(-1px); }
+.feedback-kind:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+.feedback-kind.on { border-color: var(--sun); background: #fff4cf; color: var(--ink); }
+.feedback-form textarea {
+  font: inherit; font-weight: 700; color: var(--ink); background: #fff;
+  border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px;
+  resize: vertical; min-height: 110px; max-height: 40vh;
+}
+.feedback-form textarea:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+.feedback-left { align-self: flex-end; margin-top: -6px; font-size: 12px; font-weight: 800; color: var(--muted); }
 
 /* ------------------------------------------------------- room modes */
 .mode-choices { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
@@ -793,6 +814,14 @@ input {
 .badge.ok { background: rgba(70, 211, 164, 0.2); color: #17805d; }
 .badge.warn { background: rgba(255, 201, 60, 0.3); color: #8a5a00; }
 .badge.bad { background: rgba(255, 123, 107, 0.22); color: #b8382a; }
+.admin-note-item { padding: 4px 0 6px; border-top: 2px solid var(--line); }
+.admin-note-item:first-of-type { border-top: 0; }
+.admin-note-item .admin-line { border-top: 0; padding: 6px 0; }
+.admin-note-item.done { opacity: 0.6; }
+.admin-note-text { margin: 2px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--paper-2); white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 600; }
+.badge.note-kind { margin-left: 0; background: rgba(140, 130, 160, 0.16); color: var(--ink-2); }
+.badge.note-kind.idea { background: rgba(255, 201, 60, 0.3); color: #8a5a00; }
+.badge.note-kind.bug { background: rgba(255, 123, 107, 0.22); color: #b8382a; }
 .net {
   display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 800;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(43, 36, 51, 0.06); color: var(--ink-2); white-space: nowrap;

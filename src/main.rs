@@ -8,6 +8,7 @@ mod api;
 mod app;
 mod db;
 mod favorites;
+mod feedback;
 mod levels;
 mod limits;
 mod moderation;
@@ -996,6 +997,52 @@ mod tests {
         assert_eq!(v["claimed"], false);
         let (_, v) = send(&app, rpc_req("adminOverview", json!({"token": admin}))).await;
         assert_eq!(v["signups"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn feedback_reaches_the_admin() {
+        let app = app();
+        let claim = |name: &str| rpc_req("claim", json!({"name": name, "password": "hopper123"}));
+        let (_, v) = send(&app, claim("CargoShorts")).await;
+        let admin = v["token"].as_str().unwrap().to_string();
+        moderation::move_account(&app.db.write(), "cargoshorts", "cargo shorts", "cargo shorts").unwrap();
+        let (_, v) = send(&app, claim("Ann")).await;
+        let ann = v["token"].as_str().unwrap().to_string();
+
+        let (s, _) = send(&app, rpc_req("sendFeedback", json!({"kind": "idea", "message": "  a pirate zone!  ", "name": "Bo"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = send(&app, rpc_req("sendFeedback", json!({"token": ann, "kind": "bug", "message": "logs vanish"}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = send(&app, rpc_req("sendFeedback", json!({"message": " "}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+
+        let (_, v) = send(&app, rpc_req("adminOverview", json!({"token": admin}))).await;
+        let fb = v["feedback"].as_array().unwrap();
+        assert_eq!(fb.len(), 2);
+        assert_eq!(fb[0]["name"], "Ann");
+        assert_eq!(fb[0]["kind"], "bug");
+        assert_eq!(fb[0]["claimed"], true);
+        assert_eq!(fb[1]["name"], "Bo");
+        assert_eq!(fb[1]["message"], "a pirate zone!");
+        assert_eq!(fb[1]["claimed"], false);
+        let id = fb[1]["id"].as_i64().unwrap();
+
+        let (s, _) = send(&app, rpc_req("adminFeedback", json!({"token": ann, "id": id, "delete": true}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "admins only");
+        let (s, _) = send(&app, rpc_req("adminFeedback", json!({"token": admin, "id": id, "done": true}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = send(&app, rpc_req("adminFeedback", json!({"token": admin, "id": fb[0]["id"], "delete": true}))).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, v) = send(&app, rpc_req("adminOverview", json!({"token": admin}))).await;
+        assert_eq!(v["feedback"].as_array().unwrap().len(), 1);
+        assert_eq!(v["feedback"][0]["done"], true);
+
+        // A handful an hour from one network, then "slow down".
+        for _ in 0..4 {
+            send(&app, rpc_req("sendFeedback", json!({"message": "more hats"}))).await;
+        }
+        let (s, _) = send(&app, rpc_req("sendFeedback", json!({"message": "more hats"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

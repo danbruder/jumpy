@@ -48,6 +48,20 @@ type alias Request =
     { from : String, to : String, accepted : Bool, at : String }
 
 
+type alias Note =
+    { id : Int
+    , kind : String
+    , message : String
+    , name : String
+    , claimed : Bool
+    , gone : Bool
+    , country : String
+    , net : String
+    , at : String
+    , done : Bool
+    }
+
+
 type alias NetBan =
     { net : String, ban : Int, note : String }
 
@@ -61,6 +75,7 @@ type alias Overview =
     , requests : List Request
     , banned : List ( String, Int )
     , netBans : List NetBan
+    , feedback : List Note
     }
 
 
@@ -101,6 +116,19 @@ overviewDecoder =
 
         field name dec =
             D.map2 (|>) (D.field name dec)
+
+        note =
+            D.succeed Note
+                |> field "id" D.int
+                |> field "kind" D.string
+                |> field "message" D.string
+                |> field "name" D.string
+                |> field "claimed" D.bool
+                |> field "gone" D.bool
+                |> field "country" D.string
+                |> field "net" D.string
+                |> field "at" D.string
+                |> field "done" D.bool
     in
     D.succeed Overview
         |> field "players" D.int
@@ -111,6 +139,7 @@ overviewDecoder =
         |> field "requests" (D.list (D.map4 Request (D.field "from" D.string) (D.field "to" D.string) (D.field "accepted" D.bool) (D.field "at" D.string)))
         |> field "banned" (D.list (D.map2 Tuple.pair (D.field "name" D.string) (D.field "ban" D.int)))
         |> field "netBans" (D.list (D.map3 NetBan (D.field "net" D.string) (D.field "ban" D.int) (D.field "note" D.string)))
+        |> field "feedback" (D.list note)
 
 
 
@@ -121,6 +150,7 @@ type Tab
     = Live
     | Players
     | Friends
+    | Feedback
     | Bans
 
 
@@ -131,6 +161,8 @@ type Ask
     | Rename String
     | Ban String Int
     | BanNet String Int
+    | MarkNote Int Bool
+    | DeleteNote Int
 
 
 type alias Model =
@@ -211,6 +243,19 @@ send token renameTo ask =
 
                 BanNet net level ->
                     ( "adminBanNet", [ tok, ( "net", JE.string net ), ( "ban", JE.int level ) ], "Network " ++ net ++ banSaid level )
+
+                MarkNote id done ->
+                    ( "adminFeedback"
+                    , [ tok, ( "id", JE.int id ), ( "done", JE.bool done ) ]
+                    , if done then
+                        "Marked done."
+
+                      else
+                        "Back in new."
+                    )
+
+                DeleteNote id ->
+                    ( "adminFeedback", [ tok, ( "id", JE.int id ), ( "delete", JE.bool True ) ], "Note deleted." )
     in
     rpc method fields (Done said) (D.succeed ())
 
@@ -264,6 +309,9 @@ update token msg model =
                     update token (Act a) model
 
                 BanNet _ 0 ->
+                    update token (Act a) model
+
+                MarkNote _ _ ->
                     update token (Act a) model
 
                 Rename name ->
@@ -338,6 +386,9 @@ view now me model =
 
                     Friends ->
                         friendsTab now d
+
+                    Feedback ->
+                        feedbackTab now model d
 
                     Bans ->
                         bansTab d
@@ -418,6 +469,7 @@ tabs model d =
         [ tab Live "Live" (List.length d.rooms)
         , tab Players "Players" 0
         , tab Friends "Friends" 0
+        , tab Feedback "Feedback" (List.length (List.filter (not << .done) d.feedback))
         , tab Bans "Bans" (List.length d.banned + List.length d.netBans)
         ]
 
@@ -767,6 +819,73 @@ bansTab d =
         ]
 
 
+feedbackTab : Float -> Model -> Overview -> Html Msg
+feedbackTab now model d =
+    let
+        ( fresh, done ) =
+            List.partition (not << .done) d.feedback
+
+        kindBadge k =
+            case k of
+                "idea" ->
+                    span [ class "badge note-kind idea" ] [ text "💡 Idea" ]
+
+                "bug" ->
+                    span [ class "badge note-kind bug" ] [ text "🐞 Bug" ]
+
+                _ ->
+                    span [ class "badge note-kind" ] [ text "💬 Other" ]
+
+        noteView n =
+            div [ classList [ ( "admin-note-item", True ), ( "done", n.done ) ] ]
+                [ div [ class "admin-line" ]
+                    [ kindBadge n.kind
+                    , b [] [ text n.name ]
+                    , if not n.claimed then
+                        span [ class "muted small" ] [ text "guest" ]
+
+                      else if n.gone then
+                        span [ class "muted small" ] [ text "deleted" ]
+
+                      else
+                        text ""
+                    , span [ class "muted small" ] [ text (flag n.country) ]
+                    , span [ class "grow" ] []
+                    , span [ class "muted small" ] [ text (ago now n.at) ]
+                    ]
+                , p [ class "admin-note-text" ] [ text n.message ]
+                , div [ class "admin-line" ]
+                    [ span [ class "net" ] [ text ("🌐 " ++ n.net) ]
+                    , span [ class "grow" ] []
+                    , button [ class "btn small", E.onClick (Ask (MarkNote n.id (not n.done))), A.disabled model.busy ]
+                        [ text
+                            (if n.done then
+                                "Back to new"
+
+                             else
+                                "Done ✓"
+                            )
+                        ]
+                    , button [ class "btn small danger", E.onClick (Ask (DeleteNote n.id)), A.disabled model.busy ] [ text "Delete" ]
+                    ]
+                ]
+    in
+    div [ class "admin-wide" ]
+        [ card ("New feedback (" ++ String.fromInt (List.length fresh) ++ ")")
+            (if List.isEmpty fresh then
+                [ empty "All caught up. New ideas and bug reports from players show up here." ]
+
+             else
+                List.map noteView fresh
+            )
+        , if List.isEmpty done then
+            text ""
+
+          else
+            card ("Done (" ++ String.fromInt (List.length done) ++ ")") (List.map noteView done)
+        ]
+
+
 levelBadge : Int -> Html msg
 levelBadge lvl =
     if lvl >= 2 then
@@ -789,6 +908,12 @@ confirmSheet model ask =
 
                 Ban name _ ->
                     ( "Hard ban " ++ name ++ "?", "They're signed out everywhere and can't sign in again until you lift it.", "Hard ban" )
+
+                MarkNote _ _ ->
+                    ( "", "", "" )
+
+                DeleteNote _ ->
+                    ( "Delete this note?", "It's gone for good. Mark it done instead to keep it.", "Delete" )
 
                 BanNet net lvl ->
                     if lvl >= 2 then
