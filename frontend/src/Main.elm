@@ -260,6 +260,8 @@ type alias Room =
     , seats : List Seat
     , mode : String
     , zones : List Int
+    , level : Maybe String
+    , goal : Int
     }
 
 
@@ -371,7 +373,13 @@ type alias Model =
     , levelNote : Maybe String
     , levelDraft : String
     , copiedLevel : Maybe String
+    , friendLevels : List FriendLevel
     }
+
+
+{-| A level a friend built. -}
+type alias FriendLevel =
+    { by : String, code : String, name : String }
 
 
 {-| The live view: counts, friends, who's online, new scores.
@@ -563,6 +571,7 @@ init flags url key =
             , levelNote = Nothing
             , levelDraft = ""
             , copiedLevel = Nothing
+            , friendLevels = []
             }
 
         ( routed, cmd ) =
@@ -603,6 +612,9 @@ route url model =
                 Daily ->
                     soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
 
+                LevelPlay _ ->
+                    soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
+
                 _ ->
                     Cmd.none
     in
@@ -617,7 +629,7 @@ route url model =
             ( { left | page = Leaderboard, full = [], fullMore = False, fullLoading = True, shop = False }, Cmd.batch [ leaving, fetchFull model 0 ] )
 
         [ "favorites" ] ->
-            ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [], syncLevels model model.levels [] ] )
+            ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [], syncLevels model model.levels [], fetchFriendLevels model ] )
 
         [ "build" ] ->
             ( { left | page = BuilderPage, shop = False }, leaving )
@@ -786,7 +798,13 @@ startParty room model =
     { model
         | run =
             Just
-                { world = World.initWith room.zones room.seed
+                { world =
+                    case Maybe.andThen Level.parse room.level of
+                        Just rows ->
+                            Level.world rows
+
+                        Nothing ->
+                            World.initWith room.zones room.seed
                 , startAt = room.startAt
                 , me =
                     if mine then
@@ -898,6 +916,9 @@ type Msg
     | CopyLevel String
     | LevelDraft String
     | AddLevelCode
+    | GotFriendLevels (Result String (List FriendLevel))
+    | SaveFriendLevel FriendLevel
+    | RaceLevel String
     | Unfav Fav
     | InstallReady Bool
     | Install
@@ -1315,7 +1336,7 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs, syncLevels m2 m2.levels [] ])
+            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs, syncLevels m2 m2.levels [], fetchFriendLevels m2 ])
 
         GotAuth _ (Err e) ->
             let
@@ -1333,7 +1354,7 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs, syncLevels m2 m2.levels [] ] )
+            ( m2, Cmd.batch [ saveName acc.name, wallet m2, fetchFriends m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs, syncLevels m2 m2.levels [], fetchFriendLevels m2 ] )
 
         GotMe (Err e) ->
             if e == "Please sign in again." then
@@ -1561,13 +1582,34 @@ update msg model =
                 Just (Builder.CopyIt c) ->
                     ( m, copyText c )
 
+                Just (Builder.FriendsIt c) ->
+                    update (RaceLevel c) m
+
                 Nothing ->
                     ( m, Cmd.none )
+
+        RaceLevel c ->
+            ( model
+            , Http.post
+                { url = "/rpc/createRoom"
+                , body = Http.jsonBody (JE.object [ ( "mode", JE.string "race" ), ( "zones", JE.list JE.int model.biomes ), ( "level", JE.string c ) ])
+                , expect = Http.expectJson RoomCreated (D.field "id" D.string)
+                }
+            )
 
         GotLevels (Ok l) ->
             ( { model | levels = l }, saveLevels l )
 
         GotLevels (Err _) ->
+            ( model, Cmd.none )
+
+        SaveFriendLevel l ->
+            saveLevel l.code (l.name ++ " (" ++ l.by ++ ")") Nothing model
+
+        GotFriendLevels (Ok l) ->
+            ( { model | friendLevels = l }, Cmd.none )
+
+        GotFriendLevels (Err _) ->
             ( model, Cmd.none )
 
         RemoveLevel c ->
@@ -1905,7 +1947,7 @@ sendPos model run me =
             wsSend (JE.object [ ( "type", JE.string "pos" ), ( "x", JE.float me.x ), ( "y", JE.int me.y ), ( "best", JE.int me.best ) ])
 
         _ ->
-            if model.account /= Nothing && builtCode model == Nothing then
+            if model.account /= Nothing then
                 soloSend
                     (JE.object
                         [ ( "type", JE.string "soloPos" )
@@ -1916,6 +1958,7 @@ sendPos model run me =
                         , ( "best", JE.int me.best )
                         , ( "skin", JE.string model.skin )
                         , ( "zones", JE.list JE.int run.world.zones )
+                        , ( "level", builtCode model |> Maybe.map JE.string |> Maybe.withDefault JE.null )
                         ]
                     )
 
@@ -2466,7 +2509,7 @@ step model t run =
         finished =
             case World.planGoal world of
                 Just goal ->
-                    me3.dead == Nothing && me3.hop >= 1 && me3.y >= goal && not run.watching
+                    me3.dead == Nothing && me3.hop >= 1 && me3.y >= goal && not run.watching && run.slot == Nothing
 
                 Nothing ->
                     False
@@ -2571,11 +2614,18 @@ step model t run =
                   else
                     Cmd.none
                 , if finished then
-                    sound "best"
+                    Cmd.batch
+                        [ sound "best"
+                        , if model.account /= Nothing then
+                            soloSend (JE.object [ ( "type", JE.string "soloOut" ), ( "how", JE.string "finish" ), ( "best", JE.int me3.y ) ])
+
+                          else
+                            Cmd.none
+                        ]
 
                   else
                     Cmd.none
-                , if resend && not built then
+                , if resend then
                     sendPos model run me3
 
                   else
@@ -2592,9 +2642,17 @@ step model t run =
                                     wsSend (JE.object [ ( "type", JE.string "out" ), ( "best", JE.int me3.best ), ( "how", JE.string (Maybe.withDefault "" how) ) ])
 
                             _ ->
-                                if run.explore || built then
-                                    -- Exploring or a built level: it doesn't count.
+                                if run.explore then
+                                    -- Exploring: you're back in a second, and it doesn't count.
                                     Cmd.none
+
+                                else if built then
+                                    -- A built level never counts, but friends watching see it.
+                                    if model.account /= Nothing then
+                                        soloSend (JE.object [ ( "type", JE.string "soloOut" ), ( "how", JE.string (Maybe.withDefault "" how) ), ( "best", JE.int me3.best ) ])
+
+                                    else
+                                        Cmd.none
 
                                 else
                                     Cmd.batch
@@ -3107,7 +3165,10 @@ friendAvatar f =
 
 roomStatus : Friend -> String
 roomStatus f =
-    (if f.roomMode == "race" then
+    (if f.roomMode == "level" then
+        "playing a built level"
+
+     else if f.roomMode == "race" then
         "in a race room"
 
      else
@@ -3424,7 +3485,7 @@ stage model =
                 , taken = run.taken
                 , goal =
                     if run.race then
-                        Just raceGoal
+                        Just (goalOf model)
 
                     else
                         World.planGoal run.world
@@ -3448,6 +3509,13 @@ stage model =
                 , taken = Set.empty
                 , goal = Nothing
                 }
+
+
+{-| The row that wins this room's race: a built level's flag, or row 100.
+-}
+goalOf : Model -> Int
+goalOf model =
+    model.room |> Maybe.map .goal |> Maybe.withDefault raceGoal
 
 
 {-| The finish row in a race (the server agrees).
@@ -4054,6 +4122,9 @@ deathLine how =
         "left" ->
             "Left the room."
 
+        "finish" ->
+            "🏁 Made it to the flag!"
+
         _ ->
             "Out!"
 
@@ -4200,7 +4271,7 @@ partyHud id model =
                                     [ text
                                         (String.fromInt (liveBest model s)
                                             ++ (if race then
-                                                    "/" ++ String.fromInt raceGoal
+                                                    "/" ++ String.fromInt (goalOf model)
 
                                                 else
                                                     ""
@@ -4224,7 +4295,12 @@ partyHud id model =
         modePicker =
             let
                 ( title, blurb ) =
-                    modeInfo race
+                    case model.room |> Maybe.andThen .level of
+                        Just _ ->
+                            ( "Built level", "A level someone built. Respawn when you're hit. First to the 🏁 on row " ++ String.fromInt (goalOf model) ++ " wins." )
+
+                        Nothing ->
+                            modeInfo race
             in
             div [ class "mode-badge" ]
                 [ span [ class "mode-icon", A.attribute "aria-hidden" "true" ]
@@ -4388,7 +4464,7 @@ partyHud id model =
                                 [ text
                                     (case roundWinner seats of
                                         Just w ->
-                                            if race && w.best < raceGoal then
+                                            if race && w.best < goalOf model then
                                                 "Race over"
 
                                             else if race then
@@ -4638,6 +4714,7 @@ roomDecoder =
         (D.field "you" (D.nullable D.int))
         (D.field "full" D.bool)
         |> D.andThen (\f -> D.map3 (\seats mode zones -> f seats mode zones) (D.field "seats" (D.list seatDecoder)) (D.oneOf [ D.field "mode" D.string, D.succeed "normal" ]) (D.oneOf [ D.field "zones" (D.list D.int), D.succeed [] ]))
+        |> D.andThen (\f -> D.map2 f (D.oneOf [ D.field "level" (D.nullable D.string), D.succeed Nothing ]) (D.oneOf [ D.field "goal" D.int, D.succeed raceGoal ]))
 
 
 posDecoder : D.Decoder ( Int, ( Float, Int ), Int )
@@ -4809,6 +4886,7 @@ favsCard model =
 
           else
             ul [ class "fav-list" ] (List.map (favRow model False) (List.take 5 model.favs))
+        , friendLevelsList model False
         , a [ class "btn small build-link", A.href "/build" ]
             [ text
                 (if List.isEmpty model.levels then
@@ -4858,6 +4936,7 @@ favoritesPage model =
               else
                 text ""
             ]
+        , friendLevelsCard model True
         , levelsCard model
         ]
 
@@ -5031,6 +5110,7 @@ levelHud c model =
                                 , p [ class "muted" ] [ text name ]
                                 , div [ class "actions" ]
                                     [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Play again" ]
+                                    , button [ class "btn", E.onClick (RaceLevel c), A.disabled (not model.online) ] [ text "👯 Race friends" ]
                                     , a [ class "btn", A.href ("/build/" ++ c) ] [ text "Edit level" ]
                                     ]
                                 ]
@@ -5065,3 +5145,78 @@ levelHud c model =
 dedupe : List Int -> List Int
 dedupe =
     List.foldl (\z acc -> if List.member z acc then acc else acc ++ [ z ]) []
+
+
+
+-- LEVELS FRIENDS BUILT
+
+
+fetchFriendLevels : Model -> Cmd Msg
+fetchFriendLevels model =
+    if model.account /= Nothing && model.token /= "" && model.online then
+        rpc "friendLevels"
+            [ ( "token", JE.string model.token ) ]
+            GotFriendLevels
+            (D.field "levels"
+                (D.list
+                    (D.map3 FriendLevel
+                        (D.field "by" D.string)
+                        (D.field "code" D.string)
+                        (D.field "name" D.string)
+                    )
+                )
+            )
+
+    else
+        Cmd.none
+
+
+friendLevelRow : Model -> Bool -> FriendLevel -> Html Msg
+friendLevelRow model full l =
+    let
+        mine =
+            List.any (\x -> x.code == l.code) model.levels
+    in
+    li [ class "fav level-row" ]
+        [ span [ class "fav-info" ]
+            [ span [ class "level-name" ] [ text l.name ]
+            , span [ class "fav-seed" ] [ text ("by " ++ l.by ++ " · " ++ levelSummary l.code) ]
+            ]
+        , if full then
+            button
+                [ class "fav-copy", E.onClick (SaveFriendLevel l), A.disabled mine ]
+                [ text (if mine then "Saved" else "Save") ]
+
+          else
+            text ""
+        , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "Play" ]
+        ]
+
+
+{-| On the home card: the latest few, if friends have built any. -}
+friendLevelsList : Model -> Bool -> Html Msg
+friendLevelsList model full =
+    if List.isEmpty model.friendLevels then
+        text ""
+
+    else
+        div [ class "friend-levels" ]
+            [ h3 [ class "friend-levels-head" ] [ text "👯 Friends' levels" ]
+            , ul [ class "fav-list" ] (List.map (friendLevelRow model full) (List.take 3 model.friendLevels))
+            ]
+
+
+friendLevelsCard : Model -> Bool -> Html Msg
+friendLevelsCard model full =
+    if model.account == Nothing then
+        text ""
+
+    else
+        div [ class "card favs-page levels-card" ]
+            [ h2 [] [ text "👯 Levels friends made" ]
+            , if List.isEmpty model.friendLevels then
+                p [ class "muted" ] [ text "When your friends save levels they build, they show up here." ]
+
+              else
+                ul [ class "fav-list" ] (List.map (friendLevelRow model full) model.friendLevels)
+            ]

@@ -125,6 +125,11 @@ pub struct State {
     race: bool,
     /// The zones the room's world goes through, picked by whoever made it.
     zones: Vec<u8>,
+    /// A built level the room plays instead (its code), always as a race
+    /// to the level's flag.
+    level: Option<String>,
+    /// The row that wins a race.
+    goal: i64,
 }
 
 pub struct Room {
@@ -169,9 +174,21 @@ impl Hub {
         self.pulse.bump();
     }
 
-    /// Whether a room is a race (first to the goal) rather than classic.
-    pub fn is_race(&self, id: &str) -> bool {
-        self.rooms.lock().unwrap().get(id).is_some_and(|r| r.state.lock().unwrap().race)
+    /// A room's mode for friends' lists: classic, race, or a built level.
+    pub fn mode(&self, id: &str) -> &'static str {
+        match self.rooms.lock().unwrap().get(id) {
+            Some(r) => {
+                let s = r.state.lock().unwrap();
+                if s.level.is_some() {
+                    "level"
+                } else if s.race {
+                    "race"
+                } else {
+                    "classic"
+                }
+            }
+            None => "classic",
+        }
     }
 
     /// Whether the room has no seat left for a newcomer.
@@ -193,7 +210,7 @@ impl Hub {
         let room = rooms.entry(id.to_string()).or_insert_with(|| {
             Arc::new(Room {
                 id: id.to_string(),
-                state: Mutex::new(State { seats: vec![], phase: Phase::Lobby, round: 0, seed: 0, start_at: 0, empty_since: Some(now_ms()), race: false, zones: DEFAULT_ZONES.to_vec() }),
+                state: Mutex::new(State { seats: vec![], phase: Phase::Lobby, round: 0, seed: 0, start_at: 0, empty_since: Some(now_ms()), race: false, zones: DEFAULT_ZONES.to_vec(), level: None, goal: RACE_GOAL }),
                 tx: broadcast::channel(256).0,
             })
         });
@@ -204,14 +221,17 @@ impl Hub {
     /// room is using.
     /// The mode is set here, for good: a race room or a classic one.
     /// None when too many rooms are open.
-    pub fn open_new(&self, race: bool, zones: Vec<u8>) -> Option<String> {
+    /// A built level (a cleaned code) makes it a race to that level's flag.
+    pub fn open_new(&self, race: bool, zones: Vec<u8>, level: Option<String>) -> Option<String> {
         loop {
             let code = (100_000 + crate::util::random_u32() % 900_000).to_string();
             if !self.rooms.lock().unwrap().contains_key(&code) {
                 let room = self.room(&code)?;
                 let mut st = room.state.lock().unwrap();
-                st.race = race;
+                st.race = race || level.is_some();
                 st.zones = zones;
+                st.goal = level.as_deref().and_then(crate::levels::rows).map_or(RACE_GOAL, |n| n as i64 + 1);
+                st.level = level;
                 return Some(code);
             }
         }
@@ -286,7 +306,7 @@ impl Hub {
                 }
                 Some(json!({
                     "id": r.id,
-                    "mode": if s.race { "race" } else { "classic" },
+                    "mode": if s.level.is_some() { "level" } else if s.race { "race" } else { "classic" },
                     "phase": s.phase.name(),
                     "seats": s.seats.iter().map(|x| json!({
                         "name": x.name, "claimed": x.account.is_some(), "key": x.account,
@@ -324,7 +344,8 @@ impl Hub {
             "full": you.is_none() && s.seats.len() >= MAX_PLAYERS,
             "mode": if s.race { "race" } else { "normal" },
             "zones": s.zones,
-            "goal": RACE_GOAL,
+            "goal": s.goal,
+            "level": s.level,
             "seats": seats.iter().map(|x| json!({
                 "slot": x.slot, "name": x.name, "online": x.conns > 0,
                 "playing": x.playing, "alive": x.alive, "best": x.best, "how": x.how,
@@ -395,11 +416,12 @@ impl Hub {
             Action::Pos { x, y, best } => {
                 let playing = s.phase == Phase::Playing;
                 let race = s.race;
+                let goal = s.goal;
                 let (slot, won) = match s.seats.iter_mut().find(|x| x.pid == pid) {
                     Some(seat) if playing && seat.alive => {
                         seat.best = seat.best.max(best.clamp(0, scores::MAX_SCORE));
                         // First to the goal takes the race.
-                        let won = race && seat.best >= RACE_GOAL;
+                        let won = race && seat.best >= goal;
                         if won {
                             seat.wins += 1;
                         }
@@ -596,8 +618,8 @@ mod tests {
     #[test]
     fn race_to_the_goal() {
         let hub = Hub::new(Db::temp(), Pulse::default());
-        let id = hub.open_new(true, ZONES.to_vec()).unwrap();
-        assert!(hub.is_race(&id));
+        let id = hub.open_new(true, ZONES.to_vec(), None).unwrap();
+        assert_eq!(hub.mode(&id), "race");
         let room = hub.room(&id).unwrap();
         join(&hub, &room, "a").unwrap();
         join(&hub, &room, "b").unwrap();
@@ -614,6 +636,26 @@ mod tests {
         hub.leave(&room, "b");
         let kept: i64 = hub.db.read().query_row("SELECT count(*) FROM scores", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 0, "races never count toward the leaderboard");
+    }
+
+    #[test]
+    fn built_level_is_a_race_to_its_flag() {
+        let hub = Hub::new(Db::temp(), Pulse::default());
+        // Meadow rg, volcano wwp, city lrfx: nine rows, the flag on row 10.
+        let id = hub.open_new(false, ZONES.to_vec(), Some("G42HAPJE8TFG".into())).unwrap();
+        assert_eq!(hub.mode(&id), "level");
+        let room = hub.room(&id).unwrap();
+        join(&hub, &room, "a").unwrap();
+        join(&hub, &room, "b").unwrap();
+        let v = hub.view(&room, None);
+        assert_eq!((v["mode"].as_str(), v["goal"].as_i64(), v["level"].as_str()), (Some("race"), Some(10), Some("G42HAPJE8TFG")));
+        hub.act(&room, "a", Action::Start).unwrap();
+        hub.act(&room, "b", Action::Pos { x: 4.0, y: 9, best: 9 }).unwrap();
+        assert_eq!(hub.view(&room, None)["phase"], "playing");
+        hub.act(&room, "b", Action::Pos { x: 4.0, y: 10, best: 10 }).unwrap();
+        let v = hub.view(&room, None);
+        assert_eq!(v["phase"], "over");
+        assert_eq!(v["seats"][1]["wins"], 1);
     }
 
     #[test]

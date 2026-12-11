@@ -93,7 +93,7 @@ fn friends_json(app: &App, me: &str) -> Result<Vec<Value>> {
                 "inRoom": room.is_some(),
                 "roomFull": room.as_ref().is_some_and(|r| app.hub.is_full(r)),
                 "solo": friend && room.is_none() && app.solos.playing(&f.key),
-                "roomMode": room.as_ref().map(|r| if app.hub.is_race(r) { "race" } else { "classic" }),
+                "roomMode": room.as_ref().map(|r| app.hub.mode(r)),
             })
         })
         .collect())
@@ -187,7 +187,8 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
         "createRoom" => {
             limit(app, "newroom", ip, limits::NEW_ROOM, "You've made a lot of rooms. Wait a few minutes and try again.")?;
             let race = body["mode"].as_str() == Some("race");
-            let id = app.hub.open_new(race, crate::rooms::clean_zones(&body["zones"])).ok_or_else(|| oops(crate::rooms::TOO_MANY))?;
+            let level = levels::clean_code(&body["level"]);
+            let id = app.hub.open_new(race, crate::rooms::clean_zones(&body["zones"]), level).ok_or_else(|| oops(crate::rooms::TOO_MANY))?;
             Ok(json!({"id": id}))
         }
 
@@ -354,6 +355,11 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
                 }
             }
             Ok(json!({"levels": levels::list(&app.db.read(), &me.key)?}))
+        }
+        // The latest levels your friends built.
+        "friendLevels" => {
+            let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            Ok(json!({"levels": levels::friends(&app.db.read(), &me.key, 50)?}))
         }
         // Your best (as the leaderboard shows it) and your average.
         "myStats" => {

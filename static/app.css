@@ -1001,3 +1001,5 @@ button.bl-name:hover { background: var(--paper-2); }
   .level-row .fav-info { flex-basis: 100%; }
 }
 a.chip-btn { text-decoration: none; }
+.friend-levels { margin-top: 12px; }
+.friend-levels-head { font-family: var(--display); font-size: 15px; margin: 0 0 4px; color: var(--ink-2); }

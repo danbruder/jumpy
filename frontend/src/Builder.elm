@@ -88,6 +88,7 @@ type Msg
     | Play
     | Save
     | Copy
+    | Friends
 
 
 {-| What the page around the builder has to do.
@@ -96,6 +97,7 @@ type Out
     = PlayIt String
     | SaveIt { code : String, name : String, replaces : Maybe String }
     | CopyIt String
+    | FriendsIt String
 
 
 update : Msg -> Model -> ( Model, Maybe Out )
@@ -177,6 +179,13 @@ update msg model =
                 ( { model | editing = Just (code model), saved = True }
                 , Just (SaveIt { code = code model, name = nameOr model, replaces = model.editing })
                 )
+
+        Friends ->
+            if List.isEmpty model.rows then
+                ( model, Nothing )
+
+            else
+                ( model, Just (FriendsIt (code model)) )
 
         Copy ->
             if List.isEmpty model.rows then
@@ -336,6 +345,7 @@ view now wrap homeLink model =
                                 "Copy code"
                             )
                         ]
+                    , button [ class "link-btn", E.onClick (wrap Friends), A.disabled (n == 0), A.title "Make a room where friends race you through this level" ] [ text "👯 With friends" ]
                     , button [ class "link-btn danger", E.onClick (wrap Clear), A.disabled (n == 0) ] [ text "Clear" ]
                     ]
                 ]

@@ -22,7 +22,8 @@ Backend (`src/`):
   tags and countries (DB-IP file baked into the image; never raw IPs),
   how players arrived. `/admin` (frontend `Admin.elm`) uses the admin RPCs;
   admins are `ADMIN_NAMES` (default "cargo shorts").
-- `levels.rs`: levels a claimed name built (code + name), RPC `levels`.
+- `levels.rs`: levels a claimed name built (code + name), RPCs `levels` and
+  `friendLevels`. A room made with a level code races to that level's flag.
 - `scores.rs`: the leaderboard (SQLite). `db.rs` + `src/migrations/`.
 
 Frontend (`frontend/src/`):

@@ -20,14 +20,23 @@ const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// builder (first character 0 to B: one world, rows three bits each, then a
 /// 1) still count.
 pub fn clean_code(v: &Value) -> Option<String> {
-    let s: Vec<u8> = v.as_str()?.bytes().filter(u8::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
+    decode(v.as_str()?).map(|(code, _)| code)
+}
+
+/// How many rows a level code has (Nothing if it isn't one).
+pub fn rows(code: &str) -> Option<usize> {
+    decode(code).map(|(_, n)| n)
+}
+
+fn decode(raw: &str) -> Option<(String, usize)> {
+    let s: Vec<u8> = raw.bytes().filter(u8::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
     let mut bits = Vec::with_capacity(s.len() * 5);
     for c in &s {
         let d = ALPHABET.iter().position(|a| a == c)?;
         bits.extend((0..5).rev().map(|i| (d >> i) & 1));
     }
     let num = |b: &[usize]| b.iter().fold(0, |acc, x| acc * 2 + x);
-    let ok = if num(bits.get(..5)?) < 12 {
+    let (ok, n) = if num(bits.get(..5)?) < 12 {
         legacy(&bits[5..])
     } else {
         let (mut i, mut rows, mut world) = (0, 0, None);
@@ -53,15 +62,15 @@ pub fn clean_code(v: &Value) -> Option<String> {
                 _ => return None,
             }
         }
-        (1..=MAX_ROWS).contains(&rows) && bits.len() - i < 5 && bits[i..].iter().all(|b| *b == 0)
+        ((1..=MAX_ROWS).contains(&rows) && bits.len() - i < 5 && bits[i..].iter().all(|b| *b == 0), rows)
     };
-    ok.then(|| String::from_utf8(s).unwrap_or_default())
+    ok.then(|| (String::from_utf8(s).unwrap_or_default(), n))
 }
 
 /// The first builder's rows: three bits each, then a 1, then under 5 zeros.
-fn legacy(bits: &[usize]) -> bool {
-    let Some(end) = bits.iter().rposition(|b| *b == 1) else { return false };
-    end % 3 == 0 && (1..=MAX_ROWS).contains(&(end / 3)) && bits.len() - end <= 5
+fn legacy(bits: &[usize]) -> (bool, usize) {
+    let Some(end) = bits.iter().rposition(|b| *b == 1) else { return (false, 0) };
+    (end % 3 == 0 && (1..=MAX_ROWS).contains(&(end / 3)) && bits.len() - end <= 5, end / 3)
 }
 
 /// A level's name: trimmed, no control characters, at most 30 characters.
@@ -105,6 +114,27 @@ pub fn list(conn: &Connection, account: &str) -> Result<Vec<Value>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The latest levels your friends built, newest first: who, the code, its
+/// name. Names friends typed pass the message check (rude words, links,
+/// numbers) or show as "A level".
+pub fn friends(conn: &Connection, me: &str, limit: i64) -> Result<Vec<Value>> {
+    let keys: Vec<(String, String)> =
+        crate::accounts::friends(conn, me)?.into_iter().filter(|f| f.status == "friend").map(|f| (f.key, f.name)).collect();
+    let mut out = vec![];
+    let mut st = conn.prepare("SELECT code, name, created_at FROM built_levels WHERE account = ?1 ORDER BY created_at DESC LIMIT ?2")?;
+    for (key, who) in keys {
+        let rows = st.query_map(params![key, limit], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?;
+        for row in rows {
+            let (code, name, at) = row?;
+            let name = crate::names::message(&name).unwrap_or_else(|_| "A level".into());
+            out.push(json!({"by": who, "code": code, "name": name, "at": at}));
+        }
+    }
+    out.sort_by_key(|v| std::cmp::Reverse(v["at"].as_i64().unwrap_or(0)));
+    out.truncate(limit as usize);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +152,15 @@ mod tests {
         assert_eq!(l[0]["name"], "Splashier");
         remove(&w, "ada", "08B8G").unwrap();
         assert_eq!(list(&w, "ada").unwrap().len(), 1);
+
+        // Friends see each other's levels; others don't.
+        crate::accounts::claim(&w, "Bo", "hopper123", crate::accounts::Wallet { coins: 0, owned: &[], skin: "pip" }).unwrap();
+        assert!(friends(&w, "bo", 10).unwrap().is_empty());
+        crate::accounts::befriend(&w, "bo", "Ada").unwrap();
+        assert!(friends(&w, "bo", 10).unwrap().is_empty(), "not until accepted");
+        crate::accounts::accept(&w, "ada", "Bo").unwrap();
+        let l = friends(&w, "bo", 10).unwrap();
+        assert_eq!((l[0]["by"].as_str(), l[0]["code"].as_str(), l[0]["name"].as_str()), (Some("Ada"), Some("19BEY"), Some("Splashier")));
     }
 
     #[test]
@@ -135,6 +174,8 @@ mod tests {
         assert_eq!(clean_code(&json!("GZ")), None, "no rows");
         assert_eq!(clean_code(&json!("G41AG")), None, "no end");
         assert_eq!(clean_code(&json!("ZZZZ")), None);
+        assert_eq!(rows("G42HAPJE8TFG"), Some(9));
+        assert_eq!(rows("19BEY"), Some(6));
         assert_eq!(clean_code(&json!("1")), None);
         assert_eq!(clean_code(&json!("Z9BEY")), None, "no such world");
         assert_eq!(clean_code(&json!("10000")), None, "no end mark");

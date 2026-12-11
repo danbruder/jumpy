@@ -25,6 +25,8 @@ struct Run {
     best: i64,
     dead: Option<String>,
     zones: Vec<u8>,
+    /// A built level's code, when that's what they're playing.
+    level: Option<String>,
 }
 
 #[derive(Clone)]
@@ -59,6 +61,8 @@ pub struct Hop<'a> {
     pub skin: &'a str,
     /// The zones their world goes through.
     pub zones: Vec<u8>,
+    /// A built level's code (cleaned), when that's what they're playing.
+    pub level: Option<String>,
 }
 
 impl Solos {
@@ -69,14 +73,14 @@ impl Solos {
         let y = h.y.clamp(-10, MAX_SCORE);
         let best = h.best.clamp(0, MAX_SCORE);
         let mut runs = self.runs.lock().unwrap();
-        let fresh = runs.get(key).is_none_or(|r| r.seed != h.seed || r.dead.is_some());
+        let fresh = runs.get(key).is_none_or(|r| r.seed != h.seed || r.level != h.level || r.dead.is_some());
         if fresh {
             let round = runs.get(key).map_or(1, |r| r.round + 1);
             let t = if h.t.is_finite() { h.t.clamp(0.0, 86_400.0) } else { 0.0 };
             let skin = if SKINS.contains(&h.skin) { h.skin } else { "pip" };
             runs.insert(
                 key.to_string(),
-                Run { name: name.into(), skin: skin.into(), seed: h.seed, start_at: now_ms() - (t * 1000.0) as i64, round, x, y, best, dead: None, zones: h.zones },
+                Run { name: name.into(), skin: skin.into(), seed: h.seed, start_at: now_ms() - (t * 1000.0) as i64, round, x, y, best, dead: None, zones: h.zones, level: h.level },
             );
             drop(runs);
             let _ = self.tx.send((key.into(), Event::Changed));
@@ -201,7 +205,8 @@ impl Solos {
             "full": false,
             "mode": "normal",
             "zones": r.zones,
-            "goal": crate::rooms::RACE_GOAL,
+            "level": r.level,
+            "goal": r.level.as_deref().and_then(crate::levels::rows).map_or(crate::rooms::RACE_GOAL, |n| n as i64 + 1),
             "seats": [{
                 "slot": 0, "name": r.name, "online": true, "playing": true, "alive": r.dead.is_none(),
                 "best": r.best, "how": r.dead, "skin": r.skin, "wins": 0,
@@ -219,7 +224,7 @@ mod tests {
     fn runs_start_move_and_end() {
         let s = Solos::default();
         let mut rx = s.tx.subscribe();
-        let hop = |y| Hop { seed: 42, t: 3.0, x: 5.0, y, best: y, skin: "frog", zones: vec![0, 10] };
+        let hop = |y| Hop { seed: 42, t: 3.0, x: 5.0, y, best: y, skin: "frog", zones: vec![0, 10], level: None };
         assert!(s.hop("dan", "Dan", hop(1)));
         assert!(!s.hop("dan", "Dan", hop(2)));
         assert!(s.playing("dan"));
