@@ -34,6 +34,8 @@ pub const NEW_ROOM: Rule = Rule::new(30, 600);
 /// Sending feedback, per IP.
 pub const FEEDBACK: Rule = Rule::new(6, 3600);
 /// Voting on ideas, per claimed name.
+/// Inviting friends to your room: plenty for a party, not enough to spam.
+pub const INVITE: Rule = Rule::new(20, 300);
 pub const VOTE: Rule = Rule::new(60, 60);
 /// Every RPC call, per IP. Search-as-you-type and an offline score queue
 /// are the busiest honest callers.

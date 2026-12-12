@@ -33,6 +33,13 @@ module World exposing
     , buggy
     , fireTruck
     , ambulance
+    , toothbrush
+    , birthdayCar
+    , birthdayTruck
+    , starCar
+    , paradeFloat
+    , birthday
+    , birthdaySign
     , boulder
     , pumpkin
     , ghost
@@ -257,6 +264,56 @@ ufo =
     39
 
 
+{-| The legendary toothbrush car: golden, sparkly and very, very rare.
+Any world's truck lane might get one.
+-}
+toothbrush : Int
+toothbrush =
+    41
+
+
+{-| The Birthday world's own: a little car with a cake on its roof and a
+truck carrying a giant wrapped present.
+-}
+birthdayCar : Int
+birthdayCar =
+    42
+
+
+birthdayTruck : Int
+birthdayTruck =
+    43
+
+
+{-| The Fourth of July's own: a star-spangled car and a parade float.
+-}
+starCar : Int
+starCar =
+    44
+
+
+paradeFloat : Int
+paradeFloat =
+    45
+
+
+{-| The Birthday world (13). It isn't one you pick: once in a long while
+it takes a zone's place, as a surprise. Its traffic is friendly (cars stop
+for you), its trees are cakes, its logs are candles, and 15 rows in
+there's a big Happy Birthday sign.
+-}
+birthday : Int
+birthday =
+    13
+
+
+{-| The row of the Happy Birthday sign, if row y is it.
+-}
+birthdaySign : Row -> Bool
+birthdaySign r =
+    r.zone == birthday && modBy zoneLength r.y == 15
+
+
 {-| An ambulance, out as often as the fire trucks.
 -}
 ambulance : Int
@@ -458,12 +515,14 @@ planGoal world =
 
 
 {-| Every zone, in the order a world goes through them: meadow (0), beach
-(9), city (10), desert (2), volcano (4), snow (1), night (3), sakura (6),
-Crimson Forest (11), North Pole (7), the Moon (12), Rainbow Realm (5).
+(9), city (10), desert (2), volcano (4), snow (1), night (3), Fourth of
+July (14), sakura (6), Crimson Forest (11), North Pole (7), the Moon (12),
+Rainbow Realm (5). The Birthday world (13) isn't here: it only turns up
+by surprise (see `zoneAt`).
 -}
 allZones : List Int
 allZones =
-    [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5 ]
+    [ 0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 5 ]
 
 
 {-| The zones on until someone picks their own: everything but the
@@ -534,10 +593,6 @@ nextPlanned world =
             else
                 Array.get (y - 1) world.plan |> Maybe.withDefault ( 'g', 0 )
 
-        -- Each row is built as if its world went on forever.
-        zs =
-            [ rowZone ]
-
         -- Try a few rolls of the dice until a row comes out the way it
         -- was asked for (a road that isn't a race lane, a river with logs).
         until ok kind =
@@ -545,7 +600,7 @@ nextPlanned world =
                 go k =
                     let
                         tried =
-                            build (hash world.seed (y * 131 + k)) zs y kind g prev
+                            build (hash world.seed (y * 131 + k)) (always rowZone) y kind g prev
                     in
                     if ok tried || k > 40 then
                         tried
@@ -556,7 +611,7 @@ nextPlanned world =
             go 0
 
         grassRow =
-            build world.seed zs y Grass g prev
+            build world.seed (always rowZone) y Grass g prev
 
         prevPads =
             prev |> Maybe.map .pads |> Maybe.withDefault []
@@ -692,7 +747,13 @@ nextEndless world =
                     -- mostly road, the beach, rainbow and volcano mostly
                     -- water (or lava), sakura loves its trains.
                     ( railP, roadP ) =
-                        case zone world.zones y of
+                        case zoneAt world.seed world.zones y of
+                            13 ->
+                                ( 0.0, 0.6 )
+
+                            14 ->
+                                ( 0.18, 0.62 )
+
                             9 ->
                                 ( 0.1, 0.45 )
 
@@ -733,14 +794,14 @@ nextEndless world =
 
         -- Zone borders are grass, so each zone's hazards stay its own.
         ( kind, left ) =
-            if gateway y then
+            if gateway y || (zoneAt world.seed world.zones y == birthday && modBy zoneLength y == 15) then
                 ( Grass, 0 )
 
             else
                 ( kind0, left0 )
 
         made =
-            build world.seed world.zones y kind g prev |> withCoins (r 80) (r 81)
+            build world.seed (zoneAt world.seed world.zones) y kind g prev |> withCoins (r 80) (r 81)
     in
     { world
         | rows = Array.push made world.rows
@@ -753,11 +814,11 @@ nextEndless world =
     }
 
 
-build : Int -> List Int -> Int -> Kind -> Gen -> Maybe Row -> Row
-build seed zones y kind g prev =
+build : Int -> (Int -> Int) -> Int -> Kind -> Gen -> Maybe Row -> Row
+build seed zoneOf y kind g prev =
     let
         isCity =
-            zone zones y == 10
+            zoneOf y == 10
 
         r =
             rand seed y
@@ -773,11 +834,12 @@ build seed zones y kind g prev =
                 -1
 
         base =
-            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999, coins = [], zone = zone zones y, entry = zoneStart y && zone zones (y - 1) /= zone zones y }
+            { y = y, kind = kind, trees = [], pads = [], dir = dir, speed = 0, movers = [], period = 0, phase = 0, look = pick (r 11) 0 999, coins = [], zone = zoneOf y, entry = zoneStart y && zoneOf (y - 1) /= zoneOf y }
     in
     case kind of
         Grass ->
-            if y < 3 then
+            if y < 3 || (base.zone == birthday && modBy zoneLength y == 15) then
+                -- The start, and the Birthday world's party row.
                 { base | trees = [] }
 
             else
@@ -826,7 +888,7 @@ build seed zones y kind g prev =
                     pick (r 16) 2 (if truck then 3 else 4)
 
                 z =
-                    zone zones y
+                    zoneOf y
 
                 -- Each zone has its own specials: a long one for truck
                 -- lanes and a short one for car lanes. City stretches
@@ -887,6 +949,9 @@ build seed zones y kind g prev =
                             12 ->
                                 moonRover
 
+                            14 ->
+                                paradeFloat
+
                             9 ->
                                 surfVan
 
@@ -938,6 +1003,9 @@ build seed zones y kind g prev =
                             12 ->
                                 Just ufo
 
+                            14 ->
+                                Just starCar
+
                             9 ->
                                 Just crab
 
@@ -955,7 +1023,10 @@ build seed zones y kind g prev =
                         k =
                             r (60 + i)
                     in
-                    if truck && k < 0.07 then
+                    if truck && r (90 + i) < 0.012 then
+                        toothbrush
+
+                    else if truck && k < 0.07 then
                         hotDog
 
                     else if truck && k < 0.2 then
@@ -972,7 +1043,11 @@ build seed zones y kind g prev =
                             _ ->
                                 pick (r (30 + i)) 0 5
             in
-            if y >= 8 && r 23 < 0.02 then
+            if z == birthday then
+                -- Only birthday cars and trucks here.
+                { base | speed = speed * 0.85, movers = spread (r 17) n len (cycleFor len) (\_ -> if truck then birthdayTruck else birthdayCar) (\i -> r (40 + i)) }
+
+            else if y >= 8 && r 23 < 0.02 then
                 -- Breakfast: very rare, and bacon and eggs come together.
                 { base | speed = speed, movers = spread (r 17) 4 1.3 (cycleFor 1.3) (\i -> if modBy 2 i == 0 then bacon else egg) (\i -> r (40 + i)) }
 
@@ -1035,7 +1110,7 @@ build seed zones y kind g prev =
                         , movers =
                             spread (r 17) 3 len 20 (always (if isCity && r 22 < 0.35 then waterTaxi else 0)) (\i -> r (40 + i))
                                 -- Deeper in, some logs bob under now and then.
-                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < (if zone zones y == 4 then 0.4 else 0.2) })
+                                |> List.indexedMap (\i m -> { m | sinks = y > 60 && i > 0 && r (70 + i) < (if zoneOf y == 4 then 0.4 else 0.2) })
                     }
 
         Rail ->
@@ -1067,6 +1142,22 @@ zone zs y =
             max 1 (List.length zs)
     in
     List.drop (modBy n (max 0 y // zoneLength)) zs |> List.head |> Maybe.withDefault 0
+
+
+{-| The zone row y is really in: usually `zone`, but about one zone in
+forty (never the first) is the Birthday world instead, for that seed.
+-}
+zoneAt : Int -> List Int -> Int -> Int
+zoneAt seed zs y =
+    let
+        k =
+            max 0 y // zoneLength
+    in
+    if k >= 1 && toFloat (hash (hash seed 0xB17D) k) / 4294967296 < 0.025 then
+        birthday
+
+    else
+        zone zs y
 
 
 {-| Rows in a zone.
@@ -1276,7 +1367,11 @@ check world t x y =
             Safe
 
         Road ->
-            if List.any (\m -> overlaps (x + 0.22) (x + 0.78) (moverX r t m + 0.05) (moverX r t m + m.len - 0.05)) r.movers then
+            if r.zone == birthday then
+                -- Birthday traffic always stops to let you cross.
+                Safe
+
+            else if List.any (\m -> overlaps (x + 0.22) (x + 0.78) (moverX r t m + 0.05) (moverX r t m + m.len - 0.05)) r.movers then
                 Squashed
 
             else

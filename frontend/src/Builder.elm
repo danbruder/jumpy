@@ -219,11 +219,13 @@ worlds =
     , ( 4, "🌋", "Volcano" )
     , ( 1, "❄️", "Winter" )
     , ( 3, "🌙", "Night" )
+    , ( 14, "🎆", "4th of July" )
     , ( 6, "🌸", "Sakura" )
     , ( 11, "🍁", "Crimson" )
     , ( 7, "🎅", "North Pole" )
     , ( 12, "🚀", "Moon" )
     , ( 5, "🌈", "Rainbow" )
+    , ( 13, "🎂", "Birthday" )
     ]
 
 

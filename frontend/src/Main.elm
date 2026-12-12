@@ -389,6 +389,8 @@ type alias Model =
     , watchers : Int
     , watcherNames : List String
     , says : List Say
+    , invite : Maybe { from : String, room : String, at : Float }
+    , invited : List String
     , sayDraft : String
     , sayNote : Maybe ( String, Float )
     , cheers : List Cheer
@@ -496,6 +498,9 @@ skins =
     , ( "panda", "Panda", 20 )
     , ( "fish", "Fish", 20 )
     , ( "penguin", "Penguin", 20 )
+    , ( "tropical", "Tropical Fish", 25 )
+    , ( "turtle", "Sea Turtle", 30 )
+    , ( "squid", "Squid", 40 )
     , ( "fox", "Fox", 25 )
     , ( "parrot", "Parrot", 25 )
     , ( "giraffe", "Giraffe", 30 )
@@ -506,9 +511,11 @@ skins =
     , ( "ninja", "Ninja", 45 )
     , ( "hotsauce", "Hot Sauce", 50 )
     , ( "dolphin", "Dolphin", 55 )
+    , ( "whale", "Whale", 65 )
     , ( "astronaut", "Astronaut", 70 )
     , ( "unicorn", "Unicorn", 60 )
     , ( "duck", "Duck", 80 )
+    , ( "lava", "Lava", 90 )
     , ( "ev", "Electric SUV", 100 )
     , ( "cat", "Cat", 120 )
     , ( "starship", "Starship", 150 )
@@ -618,6 +625,8 @@ init flags url key =
             , watchers = 0
             , watcherNames = []
             , says = []
+            , invite = Nothing
+            , invited = []
             , sayDraft = ""
             , sayNote = Nothing
             , cheers = []
@@ -1044,6 +1053,10 @@ type Msg
     | SendEmote Int
     | SayDraft String
     | SaySend
+    | InviteFriend String
+    | Invited String (Result String ())
+    | AcceptInvite
+    | DismissInvite
     | NewDay String
     | ToggleFav
     | GotFavs (Result String (List Fav))
@@ -1241,8 +1254,42 @@ update msg model =
                         ( Ok "say", Ok ( from, txt ) ) ->
                             ( { model | says = List.take 2 ({ from = from, text = txt, at = model.now } :: List.filter (\x -> model.now - x.at < 5000) model.says) }, Cmd.none )
 
+                        ( Ok "invite", _ ) ->
+                            case D.decodeValue (D.map2 Tuple.pair (D.field "from" D.string) (D.field "room" D.string)) v of
+                                Ok ( from, room ) ->
+                                    if model.page == Party room then
+                                        ( model, Cmd.none )
+
+                                    else
+                                        ( { model | invite = Just { from = from, room = room, at = model.now } }, sound "coin" )
+
+                                Err _ ->
+                                    ( model, Cmd.none )
+
                         _ ->
                             gotLive v model
+
+        InviteFriend who ->
+            ( { model | invited = who :: model.invited }
+            , rpc "invite" [ ( "token", JE.string model.token ), ( "name", JE.string who ) ] (Invited who) (D.succeed ())
+            )
+
+        Invited _ (Ok ()) ->
+            ( model, Cmd.none )
+
+        Invited who (Err e) ->
+            ( { model | invited = List.filter (\n -> n /= who) model.invited, notice = Just e }, Cmd.none )
+
+        AcceptInvite ->
+            case model.invite of
+                Just inv ->
+                    ( { model | invite = Nothing, panel = Nothing }, Nav.pushUrl model.key ("/r/" ++ inv.room) )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        DismissInvite ->
+            ( { model | invite = Nothing }, Cmd.none )
 
         SayDraft s ->
             ( { model | sayDraft = String.left 60 s, sayNote = Nothing }, Cmd.none )
@@ -2699,7 +2746,14 @@ step model t run =
                 if h >= 1 then
                     case landed.queued of
                         Just d ->
-                            startHop world d landed
+                            -- Landing in a river waits a frame, so the water
+                            -- gets its say before the next hop (spamming
+                            -- hops used to skip right over it).
+                            if (World.row landed.y world).kind == World.River then
+                                ( landed, False )
+
+                            else
+                                startHop world d landed
 
                         Nothing ->
                             ( landed, False )
@@ -2708,7 +2762,12 @@ step model t run =
                     ( landed, False )
 
             else
-                ( me0, False )
+                case ( me0.queued, me0.dead ) of
+                    ( Just d, Nothing ) ->
+                        startHop world d me0
+
+                    _ ->
+                        ( { me0 | queued = Nothing }, False )
 
         -- Ride the log.
         me2 =
@@ -2881,6 +2940,10 @@ step model t run =
         cheer =
             not run.cheered && soloPage model.page && prevBest >= 5 && me3.best > prevBest && me3.dead == Nothing
 
+        -- 15 rows into the Birthday world: a party!
+        party =
+            me3.dead == Nothing && me3.y > run.me.y && World.birthdaySign (World.row me3.y world)
+
         cmds =
             Cmd.batch
                 [ if hopped then
@@ -2893,7 +2956,7 @@ step model t run =
 
                   else
                     Cmd.none
-                , if cheer then
+                , if cheer || party then
                     sound "best"
 
                   else
@@ -3005,6 +3068,12 @@ step model t run =
                    )
                 ++ (if cheer || finished then
                         [ { x = me3.x, y = toFloat me3.y, kind = "confetti", at = t } ]
+
+                    else
+                        []
+                   )
+                ++ (if party then
+                        List.map (\cx -> { x = cx, y = toFloat me3.y, kind = "confetti", at = t }) [ 1, 3, 5, 7, 9 ]
 
                     else
                         []
@@ -3154,8 +3223,31 @@ view model =
 
             Nothing ->
                 text ""
+        , inviteToast model
         ]
     }
+
+
+{-| A friend's invite to their party room, in the corner: Join or not.
+-}
+inviteToast : Model -> Html Msg
+inviteToast model =
+    case model.invite of
+        Just inv ->
+            if model.now - inv.at < 30000 then
+                div [ class "invite-toast", A.attribute "role" "status" ]
+                    [ span [ class "invite-text" ] [ text "🎉 ", b [] [ text inv.from ], text " invited you to their party room!" ]
+                    , div [ class "invite-actions" ]
+                        [ button [ class "btn primary small", E.onClick AcceptInvite ] [ text "Join" ]
+                        , button [ class "link", E.onClick DismissInvite, A.attribute "aria-label" "No thanks" ] [ text "Not now" ]
+                        ]
+                    ]
+
+            else
+                text ""
+
+        Nothing ->
+            text ""
 
 
 accountArea : Model -> Html Msg
@@ -3655,6 +3747,12 @@ zoneName z =
 
         12 ->
             "🚀 The Moon"
+
+        13 ->
+            "🎂 Birthday Bash"
+
+        14 ->
+            "🎆 Fourth of July"
 
         10 ->
             "🏙️ The Big City"
@@ -4694,6 +4792,41 @@ watchHud model =
         ]
 
 
+{-| In a party room's lobby: online friends who aren't here yet, each
+with an Invite button (it pops a note up in the corner of their screen).
+-}
+inviteList : List { a | name : String } -> Model -> Html Msg
+inviteList seats model =
+    let
+        here =
+            List.map (.name >> String.toLower) seats
+
+        mates =
+            model.friends
+                |> List.filter (\f -> f.status == "friend" && f.online && not (List.member (String.toLower f.name) here))
+                |> List.sortBy (\f -> String.toLower f.name)
+    in
+    if model.account == Nothing || List.isEmpty mates || List.length seats >= 4 then
+        text ""
+
+    else
+        div [ class "invite-list" ]
+            (div [ class "invite-label" ] [ text "Invite a friend" ]
+                :: List.map
+                    (\f ->
+                        div [ class "invite-row" ]
+                            [ span [] [ i [ class "online-dot" ] [], text f.name ]
+                            , if List.member f.name model.invited then
+                                span [ class "muted" ] [ text "Invited ✓" ]
+
+                              else
+                                button [ class "btn small", E.onClick (InviteFriend f.name) ] [ text "Invite" ]
+                            ]
+                    )
+                    (List.take 6 mates)
+            )
+
+
 partyHud : String -> Model -> Html Msg
 partyHud id model =
     let
@@ -4858,6 +4991,7 @@ partyHud id model =
                                     (List.range 0 3)
                                 )
                             , modePicker
+                            , inviteList seats model
                             , notice model
                             , if youIn then
                                 button [ class "btn primary big", E.onClick StartRound ] [ text "Start!" ]

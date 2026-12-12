@@ -176,6 +176,12 @@ palette z =
         4 ->
             { grassA = "#6e5a54", grassB = "#66524c", road = "#3a3336", roadEdge = "#2d272a", dash = "#a0705a", water = "#ff6b2c", waterEdge = "#e2481b", streak = "#ffc94d", rail = "#5c4b45" }
 
+        13 ->
+            { grassA = "#ffdcea", grassB = "#ffd1e3", road = "#7a5c8a", roadEdge = "#664a75", dash = "#fff3a8", water = "#8fd8ff", waterEdge = "#74c6f0", streak = "#ffffff", rail = "#e6c8d8" }
+
+        14 ->
+            { grassA = "#9fd46a", grassB = "#95cb60", road = "#3d4a6b", roadEdge = "#2f3a56", dash = "#ffffff", water = "#3f7fd0", waterEdge = "#3168b3", streak = "#a9cdf7", rail = "#c9bca8" }
+
         3 ->
             { grassA = "#3f6e55", grassB = "#39664e", road = "#2d313d", roadEdge = "#242833", dash = "#5a6070", water = "#24557d", waterEdge = "#1d4a6e", streak = "#4b84b0", rail = "#5e5a55" }
 
@@ -416,6 +422,38 @@ tuft r c =
             _ ->
                 Nothing
 
+    else if zone == 13 then
+        -- Birthday: sprinkles everywhere.
+        if modBy 3 h == 0 then
+            Just
+                (rect
+                    [ A.x (f x), A.y (f y), A.width "0.1", A.height "0.035", A.rx "0.017"
+                    , A.fill (List.drop (modBy 5 (h // 3)) [ "#ff6fa8", "#ffd23f", "#4fc3f7", "#7ed957", "#b28bff" ] |> List.head |> Maybe.withDefault "#ff6fa8")
+                    , A.transform ("rotate(" ++ String.fromInt (modBy 180 (h // 7)) ++ " " ++ f x ++ " " ++ f y ++ ")")
+                    ]
+                    []
+                )
+
+        else
+            Nothing
+
+    else if zone == 14 then
+        -- Fourth of July: little stars in the grass, and the odd sparkler.
+        case modBy 9 h of
+            0 ->
+                Just (star x y 0.07 (if modBy 2 (h // 9) == 0 then "#ffffff" else "#e8413a"))
+
+            1 ->
+                Just
+                    (g []
+                        [ rect [ A.x (f x), A.y (f (y - 0.12)), A.width "0.02", A.height "0.2", A.fill "#8a8f9c" ] []
+                        , star (x + 0.01) (y - 0.14) 0.08 "#fff3a8"
+                        ]
+                    )
+
+            _ ->
+                Nothing
+
     else if zone == 7 then
         -- North Pole: snow sparkles and the odd dropped present.
         case modBy 8 h of
@@ -611,6 +649,25 @@ pad zone y c =
             ]
 
 
+    else if zone == 13 then
+        -- A floating frosted cookie with sprinkles.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.58)), A.rx "0.42", A.ry "0.32", A.fill "#c98a4a" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.42", A.ry "0.32", A.fill "#e8b273" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.48)), A.rx "0.32", A.ry "0.23", A.fill "#ff9cc8" ] []
+            , rect [ A.x (f (cx - 0.15)), A.y (f (y + 0.4)), A.width "0.08", A.height "0.03", A.fill "#ffd23f" ] []
+            , rect [ A.x (f (cx + 0.06)), A.y (f (y + 0.46)), A.width "0.08", A.height "0.03", A.fill "#4fc3f7" ] []
+            , rect [ A.x (f (cx - 0.04)), A.y (f (y + 0.56)), A.width "0.08", A.height "0.03", A.fill "#7ed957" ] []
+            ]
+
+    else if zone == 14 then
+        -- A big floating star.
+        g []
+            [ star cx (y + 0.56) 0.42 "#c4302a"
+            , star cx (y + 0.5) 0.42 "#e8413a"
+            , star cx (y + 0.5) 0.2 "#ffffff"
+            ]
+
     else if zone == 12 then
         -- A little ringed planet to hop on.
         g []
@@ -793,10 +850,34 @@ layer t taken r pips fx =
         zone =
             r.zone
 
+        -- Birthday cars stop short of any hopper in their lane.
+        carX m =
+            let
+                x0 =
+                    World.moverX r t m
+            in
+            if zone == World.birthday then
+                List.foldl
+                    (\p x ->
+                        if r.dir > 0 && x < p.x + 0.4 && x + m.len > p.x - 0.1 then
+                            p.x - 0.1 - m.len
+
+                        else if r.dir < 0 && x + m.len > p.x + 0.6 && x < p.x + 1.1 then
+                            p.x + 1.1
+
+                        else
+                            x
+                    )
+                    x0
+                    pips
+
+            else
+                x0
+
         movers =
             case r.kind of
                 Road ->
-                    List.map (\m -> vehicle r (World.moverX r t m) y m) r.movers
+                    List.map (\m -> vehicle r (carX m) y m) r.movers
                         ++ (if zone == 3 || zone == 8 then
                                 List.map (\m -> headlight r (World.moverX r t m) y m) (List.filter (\m -> not (unlit m.look)) r.movers)
 
@@ -822,6 +903,18 @@ layer t taken r pips fx =
 
                 Grass ->
                     [ lazy2 trees r.look r ]
+                        ++ (if World.birthdaySign r then
+                                [ birthdaySign t y ]
+
+                            else
+                                []
+                           )
+                        ++ (if zone == 14 && modBy 4 r.y == 2 then
+                                [ firework t r y ]
+
+                            else
+                                []
+                           )
 
         coins =
             r.coins
@@ -1128,6 +1221,16 @@ tree zone x y h =
         12 ->
             moon x y h
 
+        13 ->
+            cake x y h
+
+        14 ->
+            if modBy 3 (h // 5) == 0 then
+                flagpole x y h
+
+            else
+                leafy [ ( "#4fae5a", "#3c8f47" ), ( "#5dbb63", "#46994d" ), ( "#3f9e6a", "#2f7f53" ) ] x y h
+
         3 ->
             leafy [ ( "#2f6b48", "#245638" ), ( "#357553", "#285f43" ), ( "#2a6150", "#1f4c3e" ) ] x y h
 
@@ -1409,6 +1512,12 @@ bunting zone y =
 
                 3 ->
                     [ "#ffe27a", "#7fa7c9", "#a78bfa" ]
+
+                13 ->
+                    [ "#ff8fc8", "#ffd65c", "#8fd8ff", "#b8f2a0", "#c9a6ff" ]
+
+                14 ->
+                    [ "#e8413a", "#ffffff", "#2f5fb3" ]
 
                 _ ->
                     [ "#ff6b6b", "#ffd166", "#4ecdc4" ]
@@ -2679,6 +2788,12 @@ zoneCarColors zone city =
             9 ->
                 [ ( "#ff7f6b", "#e0604d" ), ( "#3fc1d6", "#2aa0b4" ), ( "#ffd65c", "#e6b83a" ), ( "#7ed9b0", "#5cbb91" ), ( "#ffffff", "#dfe4ea" ), ( "#ff9fc4", "#e57ea4" ) ]
 
+            13 ->
+                [ ( "#ff9cc8", "#e67aa8" ), ( "#ffe08a", "#e6c266" ), ( "#9fdcff", "#7bbce6" ), ( "#c9a6ff", "#a886e6" ), ( "#b8f2a0", "#94d47c" ), ( "#ffb38a", "#e6936a" ) ]
+
+            14 ->
+                [ ( "#e8413a", "#c22e28" ), ( "#f4f5f8", "#d4d8e0" ), ( "#2f5fb3", "#244a8c" ), ( "#e8413a", "#c22e28" ), ( "#2f5fb3", "#244a8c" ), ( "#f4f5f8", "#d4d8e0" ) ]
+
             6 ->
                 [ ( "#f7b6c8", "#dd93a8" ), ( "#fbf3ea", "#ddd3c6" ), ( "#d9534f", "#b53e3a" ), ( "#3d4a6b", "#2c3752" ), ( "#e8c9a0", "#c9a87d" ), ( "#9cc5a1", "#7aa680" ) ]
 
@@ -2697,7 +2812,7 @@ wheelless look =
 -}
 unlit : Int -> Bool
 unlit look =
-    wheelless look || List.member look [ World.pumpkin, World.ladybug, World.cottonCandy, World.present ]
+    wheelless look || List.member look [ World.pumpkin, World.ladybug, World.cottonCandy, World.present, World.toothbrush ]
 
 
 {-| The everyday car shape: a body with a cabin on top and a windscreen.
@@ -3231,6 +3346,464 @@ ladybug right x y len =
         ++ [ ellipse [ A.cx (f (shellX + 0.3)), A.cy (f (y + 0.12)), A.rx "0.12", A.ry "0.04", A.fill "rgba(255,255,255,0.4)" ] [] ]
 
 
+{-| The legendary toothbrush car: a golden handle, a head of mint-and-white
+bristles at the front, a swirl of toothpaste on top, and sparkles.
+-}
+toothbrush : Bool -> Float -> Float -> Float -> List (Svg msg)
+toothbrush right x y len =
+    let
+        headW =
+            0.8
+
+        headX =
+            if right then
+                x + len - headW
+
+            else
+                x
+
+        handleX =
+            if right then
+                x
+
+            else
+                x + headW - 0.1
+
+        handleW =
+            len - headW + 0.1
+
+        bristle i =
+            let
+                bx =
+                    headX + 0.06 + toFloat i * 0.1
+            in
+            rect [ A.x (f bx), A.y (f (y + 0.0)), A.width "0.08", A.height "0.46", A.rx "0.03", A.fill (if modBy 2 i == 0 then "#ffffff" else "#6fd6d0") ] []
+
+        sparkle ( sx, sy, sr ) =
+            Svg.path
+                [ A.d ("M" ++ f sx ++ " " ++ f (sy - sr) ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f (sx + sr) ++ " " ++ f sy ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f sx ++ " " ++ f (sy + sr) ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f (sx - sr) ++ " " ++ f sy ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f sx ++ " " ++ f (sy - sr) ++ " Z")
+                , A.fill "#fff6b0"
+                ]
+                []
+
+        pasteX =
+            headX + 0.08
+    in
+    [ ellipse [ A.cx (f (x + len / 2)), A.cy (f (y + 0.45)), A.rx (f (len * 0.6)), A.ry "0.5", A.fill "rgba(255,220,90,0.3)" ] []
+    , rect [ A.x (f handleX), A.y (f (y + 0.26)), A.width (f handleW), A.height "0.52", A.rx "0.22", A.fill "#d49a1a" ] []
+    , rect [ A.x (f handleX), A.y (f (y + 0.26)), A.width (f handleW), A.height "0.4", A.rx "0.2", A.fill "#f6c53a" ] []
+    , rect [ A.x (f (handleX + 0.2)), A.y (f (y + 0.38)), A.width (f (handleW - 0.5)), A.height "0.06", A.rx "0.03", A.fill "rgba(255,255,255,0.55)" ] []
+    , rect [ A.x (f (handleX + handleW * 0.35)), A.y (f (y + 0.47)), A.width (f (handleW * 0.3)), A.height "0.12", A.rx "0.06", A.fill "#7a5cff" ] []
+    , rect [ A.x (f headX), A.y (f (y + 0.4)), A.width (f headW), A.height "0.38", A.rx "0.12", A.fill "#d49a1a" ] []
+    , rect [ A.x (f headX), A.y (f (y + 0.4)), A.width (f headW), A.height "0.3", A.rx "0.1", A.fill "#f6c53a" ] []
+    ]
+        ++ List.map bristle (List.range 0 6)
+        ++ [ Svg.path
+                [ A.d ("M" ++ f pasteX ++ " " ++ f (y + 0.02) ++ " q0.1 -0.18 0.2 -0.04 q0.1 -0.18 0.2 -0.04 q0.1 -0.18 0.24 -0.02 q-0.32 0.08 -0.64 0.1 z")
+                , A.fill "#ffffff"
+                ]
+                []
+           , Svg.path [ A.d ("M" ++ f (pasteX + 0.08) ++ " " ++ f (y - 0.04) ++ " q0.12 -0.08 0.22 0 q0.1 -0.08 0.22 0"), A.stroke "#4fb3ff", A.strokeWidth "0.035", A.fill "none", A.strokeLinecap "round" ] []
+           ]
+        ++ List.map sparkle [ ( x + len * 0.3, y + 0.16, 0.09 ), ( x + len * 0.6, y + 0.22, 0.06 ), ( x + len * 0.15, y + 0.82, 0.05 ) ]
+
+
+-- BIRTHDAY AND THE FOURTH OF JULY
+
+
+{-| A five-pointed star centred at (cx, cy).
+-}
+star : Float -> Float -> Float -> String -> Svg msg
+star cx cy r color =
+    let
+        pt k =
+            let
+                a =
+                    -pi / 2 + toFloat k * pi / 5
+
+                d =
+                    if modBy 2 k == 0 then
+                        r
+
+                    else
+                        r * 0.45
+            in
+            f (cx + cos a * d) ++ " " ++ f (cy + sin a * d)
+    in
+    Svg.polygon [ A.points (String.join " " (List.map pt (List.range 0 9))), A.fill color ] []
+
+
+{-| A birthday cake where a tree would be: one or two tiers, dripping
+frosting, sprinkles and lit candles.
+-}
+cake : Float -> Float -> Int -> Svg msg
+cake x y h =
+    let
+        looks =
+            [ ( "#ffb3d1", "#e68fb3", "#ffffff" ), ( "#fff1c9", "#e6d2a0", "#ff8fc8" ), ( "#c9e8ff", "#a3cbe8", "#ffffff" ), ( "#8a5a3b", "#6b442c", "#ffd1e6" ) ]
+
+        ( top, side, icing ) =
+            List.drop (modBy 4 (h // 8)) looks |> List.head |> Maybe.withDefault ( "#ffb3d1", "#e68fb3", "#ffffff" )
+
+        tall =
+            modBy 2 (h // 32) == 0
+
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.84
+
+        tier w hgt bottom =
+            [ rect [ A.x (f (cx - w / 2)), A.y (f (bottom - hgt)), A.width (f w), A.height (f hgt), A.rx "0.06", A.fill side ] []
+            , rect [ A.x (f (cx - w / 2)), A.y (f (bottom - hgt - 0.04)), A.width (f w), A.height "0.16", A.rx "0.06", A.fill top ] []
+            , Svg.path [ A.d ("M" ++ f (cx - w / 2) ++ " " ++ f (bottom - hgt + 0.04) ++ " q" ++ f (w / 8) ++ " 0.14 " ++ f (w / 4) ++ " 0 q" ++ f (w / 8) ++ " 0.1 " ++ f (w / 4) ++ " 0 q" ++ f (w / 8) ++ " 0.14 " ++ f (w / 4) ++ " 0 q" ++ f (w / 8) ++ " 0.1 " ++ f (w / 4) ++ " 0 v-0.08 h" ++ f -w ++ " z"), A.fill icing ] []
+            ]
+
+        lowerTop =
+            base - 0.36
+
+        upperTop =
+            lowerTop - 0.3
+
+        topY =
+            if tall then
+                upperTop
+
+            else
+                lowerTop
+
+        candleAt dx =
+            g []
+                [ rect [ A.x (f (cx + dx - 0.025)), A.y (f (topY - 0.22)), A.width "0.05", A.height "0.2", A.rx "0.02", A.fill (if dx < 0 then "#4fc3f7" else "#ffd23f") ] []
+                , ellipse [ A.cx (f (cx + dx)), A.cy (f (topY - 0.27)), A.rx "0.035", A.ry "0.06", A.fill "#ff9b2e" ] []
+                , ellipse [ A.cx (f (cx + dx)), A.cy (f (topY - 0.26)), A.rx "0.018", A.ry "0.03", A.fill "#fff3a8" ] []
+                ]
+    in
+    g []
+        ([ ellipse [ A.cx (f (x + 0.55)), A.cy (f (y + 0.84)), A.rx "0.44", A.ry "0.14", A.fill "rgba(120,40,80,0.18)" ] []
+         , ellipse [ A.cx (f cx), A.cy (f (base - 0.02)), A.rx "0.44", A.ry "0.1", A.fill "#ffffff" ] []
+         ]
+            ++ tier 0.76 0.36 base
+            ++ (if tall then
+                    tier 0.5 0.3 lowerTop
+
+                else
+                    []
+               )
+            ++ List.map candleAt [ -0.12, 0.12 ]
+        )
+
+
+{-| A candle floating on its side for birthday rivers: striped wax and a
+little flame at the front.
+-}
+candle : Bool -> Float -> Float -> World.Mover -> Svg msg
+candle right x y m =
+    let
+        ( wax, shade, stripe ) =
+            case modBy 3 (round (m.at * 7)) of
+                0 ->
+                    ( "#ffb3d1", "#e68fb3", "#ffffff" )
+
+                1 ->
+                    ( "#9fdcff", "#7bbce6", "#ffffff" )
+
+                _ ->
+                    ( "#fff1a8", "#e6d47e", "#ff8fc8" )
+
+        wickX =
+            if right then
+                x + m.len + 0.02
+
+            else
+                x - 0.02
+
+        flameX =
+            if right then
+                wickX + 0.14
+
+            else
+                wickX - 0.14
+
+        stripes =
+            List.range 0 (floor (m.len / 0.35) - 1)
+                |> List.map
+                    (\i ->
+                        let
+                            sx =
+                                x + 0.18 + toFloat i * 0.35
+                        in
+                        Svg.path [ A.d ("M" ++ f sx ++ " " ++ f (y + 0.2) ++ " l0.16 0.5"), A.stroke stripe, A.strokeWidth "0.07", A.strokeLinecap "round" ] []
+                    )
+    in
+    g []
+        ([ rect [ A.x (f x), A.y (f (y + 0.22)), A.width (f m.len), A.height "0.62", A.rx "0.14", A.fill shade ] []
+         , rect [ A.x (f x), A.y (f (y + 0.16)), A.width (f m.len), A.height "0.56", A.rx "0.14", A.fill wax ] []
+         ]
+            ++ stripes
+            ++ [ rect [ A.x (f (x + 0.1)), A.y (f (y + 0.22)), A.width (f (m.len - 0.2)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.5)" ] []
+               , rect [ A.x (f (min wickX (wickX + (if right then 0 else -0.08)))), A.y (f (y + 0.42)), A.width "0.08", A.height "0.03", A.fill "#3b2f2a" ] []
+               , ellipse [ A.cx (f flameX), A.cy (f (y + 0.43)), A.rx "0.12", A.ry "0.08", A.fill "#ff9b2e" ] []
+               , ellipse [ A.cx (f flameX), A.cy (f (y + 0.43)), A.rx "0.06", A.ry "0.04", A.fill "#fff3a8" ] []
+               ]
+        )
+
+
+{-| A little car with a cake on its roof and a balloon tied on.
+-}
+birthdayCar : Float -> Float -> Float -> List (Svg msg)
+birthdayCar x y len =
+    let
+        cx =
+            x + len / 2
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.22)), A.width (f len), A.height "0.6", A.rx "0.2", A.fill "#e67aa8" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.22)), A.width (f len), A.height "0.46", A.rx "0.2", A.fill "#ff9cc8" ] []
+    , rect [ A.x (f (cx - 0.3)), A.y (f (y + 0.02)), A.width "0.6", A.height "0.34", A.rx "0.06", A.fill "#ffffff" ] []
+    , rect [ A.x (f (cx - 0.3)), A.y (f (y - 0.02)), A.width "0.6", A.height "0.12", A.rx "0.06", A.fill "#fff1c9" ] []
+    , Svg.path [ A.d ("M" ++ f (cx - 0.3) ++ " " ++ f (y + 0.08) ++ " q0.075 0.1 0.15 0 q0.075 0.1 0.15 0 q0.075 0.1 0.15 0 q0.075 0.1 0.15 0"), A.stroke "#ff6fa8", A.strokeWidth "0.04", A.fill "none" ] []
+    , rect [ A.x (f (cx - 0.02)), A.y (f (y - 0.18)), A.width "0.04", A.height "0.16", A.fill "#4fc3f7" ] []
+    , ellipse [ A.cx (f cx), A.cy (f (y - 0.22)), A.rx "0.03", A.ry "0.05", A.fill "#ff9b2e" ] []
+    , Svg.path [ A.d ("M" ++ f (x + 0.15) ++ " " ++ f (y + 0.3) ++ " q-0.1 -0.3 0 -0.55"), A.stroke "#ffffff", A.strokeWidth "0.015", A.fill "none" ] []
+    , ellipse [ A.cx (f (x + 0.15)), A.cy (f (y - 0.38)), A.rx "0.13", A.ry "0.16", A.fill "#ffd23f" ] []
+    , ellipse [ A.cx (f (x + 0.11)), A.cy (f (y - 0.43)), A.rx "0.03", A.ry "0.05", A.fill "rgba(255,255,255,0.6)" ] []
+    ]
+
+
+{-| A truck carrying a giant wrapped present, bow and all.
+-}
+birthdayTruck : Bool -> Float -> Float -> Float -> List (Svg msg)
+birthdayTruck right x y len =
+    let
+        cabX =
+            if right then
+                x + len - 0.72
+
+            else
+                x
+
+        boxX =
+            if right then
+                x
+
+            else
+                x + 0.78
+
+        boxW =
+            len - 0.78
+
+        bx =
+            boxX + boxW / 2
+    in
+    [ rect [ A.x (f boxX), A.y (f (y - 0.1)), A.width (f boxW), A.height "0.86", A.rx "0.06", A.fill "#7f6be0" ] []
+    , rect [ A.x (f boxX), A.y (f (y - 0.1)), A.width (f boxW), A.height "0.66", A.rx "0.06", A.fill "#a08cff" ] []
+    , rect [ A.x (f (bx - 0.07)), A.y (f (y - 0.1)), A.width "0.14", A.height "0.86", A.fill "#ffd23f" ] []
+    , rect [ A.x (f boxX), A.y (f (y + 0.2)), A.width (f boxW), A.height "0.12", A.fill "#ffd23f" ] []
+    , ellipse [ A.cx (f (bx - 0.14)), A.cy (f (y - 0.16)), A.rx "0.15", A.ry "0.09", A.fill "#ffc21a", A.transform ("rotate(-20 " ++ f (bx - 0.14) ++ " " ++ f (y - 0.16) ++ ")") ] []
+    , ellipse [ A.cx (f (bx + 0.14)), A.cy (f (y - 0.16)), A.rx "0.15", A.ry "0.09", A.fill "#ffc21a", A.transform ("rotate(20 " ++ f (bx + 0.14) ++ " " ++ f (y - 0.16) ++ ")") ] []
+    , circle [ A.cx (f bx), A.cy (f (y - 0.13)), A.r "0.06", A.fill "#ffd23f" ] []
+    , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.72", A.rx "0.16", A.fill "#e67aa8" ] []
+    , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.56", A.rx "0.16", A.fill "#ff9cc8" ] []
+    , rect [ A.x (f (if right then cabX + 0.42 else cabX + 0.1)), A.y (f (y + 0.13)), A.width "0.2", A.height "0.4", A.rx "0.06", A.fill "#cfe8ff" ] []
+    ]
+
+
+{-| A blue car with white stars and a red racing stripe.
+-}
+starCar : Bool -> Float -> Float -> Float -> List (Svg msg)
+starCar right x y len =
+    [ rect [ A.x (f x), A.y (f (y + 0.12)), A.width (f len), A.height "0.7", A.rx "0.2", A.fill "#244a8c" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.12)), A.width (f len), A.height "0.54", A.rx "0.2", A.fill "#2f5fb3" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.4)), A.width (f len), A.height "0.1", A.fill "#e8413a" ] []
+    , rect [ A.x (f (x + 0.3)), A.y (f y), A.width (f (len - 0.6)), A.height "0.44", A.rx "0.14", A.fill "#f4f5f8" ] []
+    , rect [ A.x (f (if right then x + len - 0.55 else x + 0.35)), A.y (f (y + 0.06)), A.width "0.2", A.height "0.3", A.rx "0.05", A.fill "#cfe8ff" ] []
+    , star (x + 0.25) (y + 0.26) 0.08 "#ffffff"
+    , star (x + len - 0.25) (y + 0.26) 0.08 "#ffffff"
+    , star (x + len / 2) (y + 0.66) 0.07 "#ffffff"
+    ]
+
+
+{-| A parade float: a flatbed in a red, white and blue skirt, with a big
+star and two little flags waving.
+-}
+paradeFloat : Bool -> Float -> Float -> Float -> List (Svg msg)
+paradeFloat right x y len =
+    let
+        cabX =
+            if right then
+                x + len - 0.66
+
+            else
+                x
+
+        bedX =
+            if right then
+                x
+
+            else
+                x + 0.7
+
+        bedW =
+            len - 0.7
+
+        skirt i =
+            rect [ A.x (f (bedX + toFloat i * 0.2)), A.y (f (y + 0.34)), A.width "0.2", A.height "0.44", A.fill (if modBy 2 i == 0 then "#e8413a" else "#ffffff") ] []
+
+        flag fx =
+            g []
+                [ rect [ A.x (f fx), A.y (f (y - 0.5)), A.width "0.03", A.height "0.6", A.fill "#8a8f9c" ] []
+                , rect [ A.x (f (fx + 0.03)), A.y (f (y - 0.5)), A.width "0.26", A.height "0.17", A.fill "#e8413a" ] []
+                , rect [ A.x (f (fx + 0.03)), A.y (f (y - 0.45)), A.width "0.26", A.height "0.04", A.fill "#ffffff" ] []
+                , rect [ A.x (f (fx + 0.03)), A.y (f (y - 0.5)), A.width "0.11", A.height "0.09", A.fill "#2f5fb3" ] []
+                ]
+    in
+    List.map skirt (List.range 0 (floor (bedW / 0.2) - 1))
+        ++ [ rect [ A.x (f bedX), A.y (f (y + 0.1)), A.width (f bedW), A.height "0.26", A.rx "0.05", A.fill "#2f5fb3" ] []
+           , star (bedX + bedW / 2) (y - 0.05) 0.34 "#ffffff"
+           , star (bedX + bedW / 2) (y - 0.05) 0.2 "#e8413a"
+           , flag (bedX + 0.1)
+           , flag (bedX + bedW - 0.35)
+           , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.66", A.height "0.76", A.rx "0.16", A.fill "#c22e28" ] []
+           , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.66", A.height "0.58", A.rx "0.16", A.fill "#e8413a" ] []
+           , rect [ A.x (f (if right then cabX + 0.36 else cabX + 0.1)), A.y (f (y + 0.14)), A.width "0.2", A.height "0.32", A.rx "0.05", A.fill "#cfe8ff" ] []
+           ]
+
+
+{-| A flagpole flying a stars-and-stripes flag.
+-}
+flagpole : Float -> Float -> Int -> Svg msg
+flagpole x y h =
+    let
+        px =
+            x + 0.3
+
+        top =
+            y - 0.7
+
+        stripe i =
+            rect [ A.x (f (px + 0.04)), A.y (f (top + 0.04 + toFloat i * 0.06)), A.width "0.5", A.height "0.06", A.fill (if modBy 2 i == 0 then "#e8413a" else "#ffffff") ] []
+    in
+    g []
+        ([ ellipse [ A.cx (f (x + 0.5)), A.cy (f (y + 0.82)), A.rx "0.32", A.ry "0.1", A.fill "rgba(30,60,20,0.22)" ] []
+         , rect [ A.x (f (px - 0.12)), A.y (f (y + 0.66)), A.width "0.28", A.height "0.14", A.rx "0.03", A.fill "#b9b2a6" ] []
+         , rect [ A.x (f px), A.y (f top), A.width "0.05", A.height (f (y + 0.72 - top)), A.fill "#c9ccd4" ] []
+         , circle [ A.cx (f (px + 0.025)), A.cy (f (top - 0.03)), A.r "0.05", A.fill "#ffd23f" ] []
+         ]
+            ++ List.map stripe (List.range 0 6)
+            ++ [ rect [ A.x (f (px + 0.04)), A.y (f (top + 0.04)), A.width "0.22", A.height "0.24", A.fill "#2f5fb3" ] []
+               , circle [ A.cx (f (px + 0.1)), A.cy (f (top + 0.1)), A.r "0.02", A.fill "#ffffff" ] []
+               , circle [ A.cx (f (px + 0.2)), A.cy (f (top + 0.1)), A.r "0.02", A.fill "#ffffff" ] []
+               , circle [ A.cx (f (px + 0.15)), A.cy (f (top + 0.17)), A.r "0.02", A.fill "#ffffff" ] []
+               , circle [ A.cx (f (px + 0.1)), A.cy (f (top + 0.23)), A.r "0.02", A.fill "#ffffff" ] []
+               , circle [ A.cx (f (px + 0.2)), A.cy (f (top + 0.23)), A.r "0.02", A.fill "#ffffff" ] []
+               ]
+        )
+
+
+{-| A tiny flag stuck in a log on the Fourth of July.
+-}
+flagOnLog : Float -> Float -> World.Mover -> Svg msg
+flagOnLog x y m =
+    let
+        fx =
+            x + m.len / 2
+    in
+    g []
+        [ rect [ A.x (f fx), A.y (f (y - 0.16)), A.width "0.025", A.height "0.44", A.fill "#6b442c" ] []
+        , rect [ A.x (f (fx + 0.025)), A.y (f (y - 0.16)), A.width "0.24", A.height "0.15", A.fill "#e8413a" ] []
+        , rect [ A.x (f (fx + 0.025)), A.y (f (y - 0.11)), A.width "0.24", A.height "0.04", A.fill "#ffffff" ] []
+        , rect [ A.x (f (fx + 0.025)), A.y (f (y - 0.16)), A.width "0.1", A.height "0.08", A.fill "#2f5fb3" ] []
+        ]
+
+
+{-| Fireworks bursting over the Fourth of July, each row's on its own beat.
+-}
+firework : Float -> Row -> Float -> Svg msg
+firework t r y =
+    let
+        period =
+            2.6 + toFloat (modBy 7 r.look) * 0.2
+
+        k =
+            (t + toFloat (modBy 13 r.look) * 0.37) / period - toFloat (floor ((t + toFloat (modBy 13 r.look) * 0.37) / period))
+
+        round_ =
+            floor ((t + toFloat (modBy 13 r.look) * 0.37) / period)
+
+        cx =
+            1 + toFloat (modBy 9 (World.hash r.look round_))
+
+        cy =
+            y - 1.6
+
+        color =
+            List.drop (modBy 4 (World.hash (r.look + 7) round_)) [ "#ff5a4f", "#ffffff", "#5aa0ff", "#ffd23f" ] |> List.head |> Maybe.withDefault "#ff5a4f"
+    in
+    if k > 0.45 then
+        g [] []
+
+    else
+        let
+            kk =
+                k / 0.45
+        in
+        g [ A.opacity (f (1 - kk * kk)) ]
+            (List.map
+                (\i ->
+                    let
+                        a =
+                            toFloat i * pi / 6
+
+                        d =
+                            0.2 + kk * 0.9
+                    in
+                    circle [ A.cx (f (cx + cos a * d)), A.cy (f (cy + sin a * d + kk * kk * 0.3)), A.r "0.05", A.fill color ] []
+                )
+                (List.range 0 11)
+            )
+
+
+{-| The big Happy Birthday sign: two posts, a banner across the road and
+balloons bobbing at both ends.
+-}
+birthdaySign : Float -> Float -> Svg msg
+birthdaySign t y =
+    let
+        left =
+            0.6
+
+        right =
+            toFloat World.cols - 0.6
+
+        bannerY =
+            y - 0.95
+
+        balloon bx c phase =
+            let
+                by =
+                    bannerY - 0.55 + sin (t * 2 + phase) * 0.06
+            in
+            g []
+                [ Svg.path [ A.d ("M" ++ f bx ++ " " ++ f (by + 0.2) ++ " q0.06 0.2 0 0.4"), A.stroke "#ffffff", A.strokeWidth "0.015", A.fill "none" ] []
+                , ellipse [ A.cx (f bx), A.cy (f by), A.rx "0.17", A.ry "0.21", A.fill c ] []
+                , ellipse [ A.cx (f (bx - 0.05)), A.cy (f (by - 0.07)), A.rx "0.04", A.ry "0.06", A.fill "rgba(255,255,255,0.55)" ] []
+                ]
+    in
+    g [ A.class "birthday-sign" ]
+        [ rect [ A.x (f (left - 0.04)), A.y (f bannerY), A.width "0.08", A.height (f (y + 0.8 - bannerY)), A.fill "#c9a6ff" ] []
+        , rect [ A.x (f (right - 0.04)), A.y (f bannerY), A.width "0.08", A.height (f (y + 0.8 - bannerY)), A.fill "#c9a6ff" ] []
+        , rect [ A.x (f (left - 0.1)), A.y (f (bannerY - 0.18)), A.width (f (right - left + 0.2)), A.height "0.84", A.rx "0.16", A.fill "#e0559a" ] []
+        , rect [ A.x (f (left - 0.1)), A.y (f (bannerY - 0.22)), A.width (f (right - left + 0.2)), A.height "0.78", A.rx "0.16", A.fill "#ff7ab8" ] []
+        , rect [ A.x (f (left - 0.1)), A.y (f (bannerY - 0.16)), A.width (f (right - left + 0.2)), A.height "0.06", A.fill "rgba(255,255,255,0.35)" ] []
+        , Svg.text_ [ A.x (f ((left + right) / 2)), A.y (f (bannerY + 0.38)), A.textAnchor "middle", A.class "birthday-text" ] [ Svg.text "🎂 HAPPY BIRTHDAY! 🎉" ]
+        , balloon 2.4 "#ffd23f" 0
+        , balloon 2.85 "#4fc3f7" 1.3
+        , balloon 8.15 "#7ed957" 2.1
+        , balloon 8.6 "#c9a6ff" 0.7
+        ]
+
+
 {-| A raft of sun-bleached planks lashed with rope, for desert rivers.
 -}
 plankRaft : Float -> Float -> World.Mover -> Svg msg
@@ -3438,6 +4011,21 @@ vehicle r x y m =
 
                     else if m.look == World.scooter then
                         scooter right x y len
+
+                    else if m.look == World.toothbrush then
+                        toothbrush right x y len
+
+                    else if m.look == World.birthdayCar then
+                        birthdayCar x y len
+
+                    else if m.look == World.birthdayTruck then
+                        birthdayTruck right x y len
+
+                    else if m.look == World.starCar then
+                        starCar right x y len
+
+                    else if m.look == World.paradeFloat then
+                        paradeFloat right x y len
 
                     else if len > 2 then
                         let
@@ -3864,6 +4452,12 @@ floater zone city right t x y m =
 
             else if zone == 5 then
                 cloud (x + dx) y m
+
+            else if zone == 13 && not city then
+                candle right (x + dx) y m
+
+            else if zone == 14 && not city then
+                g [] [ log (x + dx) y m, flagOnLog (x + dx) y m ]
 
             else if city && m.look == World.cruise then
                 cruiseShip right (x + dx) y m
@@ -4458,6 +5052,13 @@ pip p =
                     , circle [ A.cx (f (cx + 0.16 + ex)), A.cy (f (by - 0.58)), A.r "0.025", A.fill "none", A.stroke "rgba(255,255,255,0.85)", A.strokeWidth "0.012" ] []
                     ]
 
+                "tropical" ->
+                    [ ellipse [ A.cx (f (cx + ex * 1.3)), A.cy (f (by + 0.1 + ey)), A.rx "0.035", A.ry (f (0.04 * squash)), A.fill "#c2452a" ] [] ]
+
+                "whale" ->
+                    -- A wide, happy whale grin.
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.2 + ex) ++ " " ++ f (by + 0.06 + ey) ++ " q0.2 0.13 0.4 0"), A.stroke "#1f3a6b", A.strokeWidth "0.028", A.fill "none", A.strokeLinecap "round" ] [] ]
+
                 "dolphin" ->
                     [ ellipse [ A.cx (f (cx + ex * 1.4)), A.cy (f (by + 0.1 + ey)), A.rx "0.12", A.ry (f (0.065 * squash)), A.fill "#9fd3ee" ] []
                     , Svg.path [ A.d ("M" ++ f (cx - 0.08 + ex * 1.4) ++ " " ++ f (by + 0.1 + ey) ++ " q0.08 0.05 0.16 0"), A.stroke "#2b2433", A.strokeWidth "0.022", A.fill "none", A.strokeLinecap "round" ] []
@@ -4571,7 +5172,7 @@ pip p =
                     else
                         underEyes
                             ++ [ eye -0.12, eye 0.12 ]
-                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "starship", "dolphin", "fish" ] then
+                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "starship", "dolphin", "fish", "lava", "squid", "tropical", "whale", "turtle" ] then
                                     cheeks
 
                                 else
@@ -4628,6 +5229,51 @@ pip p =
                     , ellipse [ A.cx (f (cx + 0.24)), A.cy (f (by + 0.06)), A.rx "0.05", A.ry (f (0.045 * squash)), A.fill "#c98a3a" ] []
                     , ellipse [ A.cx (f (cx + 0.1)), A.cy (f (by - ry * 0.7)), A.rx "0.05", A.ry (f (0.035 * squash)), A.fill "#c98a3a" ] []
                     , ellipse [ A.cx (f (cx - 0.15)), A.cy (f (by + ry * 0.6)), A.rx "0.05", A.ry (f (0.04 * squash)), A.fill "#c98a3a" ] []
+                    ]
+
+                "lava" ->
+                    -- Dark cooled crust, with glowing cracks between.
+                    [ ellipse [ A.cx (f (cx - 0.2)), A.cy (f (by - ry * 0.45)), A.rx "0.1", A.ry (f (0.06 * squash)), A.fill "#5a2a1c" ] []
+                    , ellipse [ A.cx (f (cx + 0.19)), A.cy (f (by + ry * 0.5)), A.rx "0.09", A.ry (f (0.055 * squash)), A.fill "#5a2a1c" ] []
+                    , ellipse [ A.cx (f (cx - 0.16)), A.cy (f (by + ry * 0.55)), A.rx "0.07", A.ry (f (0.045 * squash)), A.fill "#5a2a1c" ] []
+                    , ellipse [ A.cx (f (cx + 0.22)), A.cy (f (by - ry * 0.35)), A.rx "0.06", A.ry (f (0.04 * squash)), A.fill "#5a2a1c" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.3) ++ " " ++ f (by + 0.02) ++ " l0.08 0.03 l0.05 -0.04 M" ++ f (cx + 0.3) ++ " " ++ f (by + 0.05) ++ " l-0.07 -0.02 l-0.04 0.05"), A.stroke "#ffd23f", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round", A.strokeLinejoin "round" ] []
+                    ]
+
+                "squid" ->
+                    -- Freckles, and curly tentacles below.
+                    List.map (\( dx, dy ) -> circle [ A.cx (f (cx + dx)), A.cy (f (by + dy)), A.r "0.03", A.fill "#d9619a" ] []) [ ( -0.22, -0.12 ), ( 0.2, -0.16 ), ( -0.05, -0.2 ), ( 0.24, 0.02 ) ]
+                        ++ List.map
+                            (\k ->
+                                let
+                                    tx =
+                                        cx - 0.21 + toFloat k * 0.14
+                                in
+                                Svg.path [ A.d ("M" ++ f tx ++ " " ++ f (by + ry * 0.75) ++ " q-0.05 0.12 0.02 0.2 q0.04 0.05 -0.03 0.08"), A.stroke shade, A.strokeWidth "0.055", A.fill "none", A.strokeLinecap "round" ] []
+                            )
+                            (List.range 0 3)
+
+                "tropical" ->
+                    -- Bold blue stripes edged in black.
+                    [ rect [ A.x (f (cx - rx * 0.62)), A.y (f (by - ry * 0.8)), A.width "0.1", A.height (f (ry * 1.6)), A.rx "0.05", A.fill "#2b2433" ] []
+                    , rect [ A.x (f (cx - rx * 0.62 + 0.02)), A.y (f (by - ry * 0.78)), A.width "0.06", A.height (f (ry * 1.56)), A.rx "0.03", A.fill "#2f7fe0" ] []
+                    , rect [ A.x (f (cx + rx * 0.62 - 0.1)), A.y (f (by - ry * 0.8)), A.width "0.1", A.height (f (ry * 1.6)), A.rx "0.05", A.fill "#2b2433" ] []
+                    , rect [ A.x (f (cx + rx * 0.62 - 0.08)), A.y (f (by - ry * 0.78)), A.width "0.06", A.height (f (ry * 1.56)), A.rx "0.03", A.fill "#2f7fe0" ] []
+                    ]
+
+                "whale" ->
+                    -- A pale, grooved belly.
+                    [ ellipse [ A.cx (f cx), A.cy (f (by + ry * 0.52)), A.rx (f (rx * 0.7)), A.ry (f (ry * 0.42)), A.fill "#dbe8f7" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.12) ++ " " ++ f (by + ry * 0.45) ++ " h0.24 M" ++ f (cx - 0.14) ++ " " ++ f (by + ry * 0.62) ++ " h0.28"), A.stroke "#b4c8e2", A.strokeWidth "0.02", A.strokeLinecap "round" ] []
+                    ]
+
+                "turtle" ->
+                    -- A domed shell with plates, worn on top.
+                    [ ellipse [ A.cx (f cx), A.cy (f (by - ry * 0.62)), A.rx (f (rx * 0.95)), A.ry (f (ry * 0.5)), A.fill "#3f7a3a" ] []
+                    , ellipse [ A.cx (f cx), A.cy (f (by - ry * 0.68)), A.rx (f (rx * 0.85)), A.ry (f (ry * 0.42)), A.fill "#5c9a46" ] []
+                    , circle [ A.cx (f cx), A.cy (f (by - ry * 0.72)), A.r "0.06", A.fill "#a3c96a" ] []
+                    , circle [ A.cx (f (cx - 0.15)), A.cy (f (by - ry * 0.64)), A.r "0.045", A.fill "#a3c96a" ] []
+                    , circle [ A.cx (f (cx + 0.15)), A.cy (f (by - ry * 0.64)), A.r "0.045", A.fill "#a3c96a" ] []
                     ]
 
                 "dragon" ->
@@ -4750,6 +5396,40 @@ pip p =
                     , Svg.path [ A.d ("M" ++ f (cx - 0.235) ++ " " ++ f (top + 0.07) ++ " l0.015 -0.14 l0.09 0.08 z"), A.fill "#fff3e6" ] []
                     , Svg.path [ A.d ("M" ++ f (cx + 0.26) ++ " " ++ f (top + 0.12) ++ " l-0.03 -0.27 l-0.18 0.16 z"), A.fill shade ] []
                     , Svg.path [ A.d ("M" ++ f (cx + 0.235) ++ " " ++ f (top + 0.07) ++ " l-0.015 -0.14 l-0.09 0.08 z"), A.fill "#fff3e6" ] []
+                    ]
+
+                "lava" ->
+                    -- A little flame flickering on top.
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.1) ++ " " ++ f (top + 0.06) ++ " Q" ++ f (cx - 0.13) ++ " " ++ f (top - 0.1) ++ " " ++ f (cx - 0.02) ++ " " ++ f (top - 0.24) ++ " Q" ++ f (cx + 0.01) ++ " " ++ f (top - 0.12) ++ " " ++ f (cx + 0.06) ++ " " ++ f (top - 0.16) ++ " Q" ++ f (cx + 0.14) ++ " " ++ f (top - 0.04) ++ " " ++ f (cx + 0.1) ++ " " ++ f (top + 0.06) ++ " Z"), A.fill "#ffb22e" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.05) ++ " " ++ f (top + 0.06) ++ " Q" ++ f (cx - 0.06) ++ " " ++ f (top - 0.04) ++ " " ++ f (cx) ++ " " ++ f (top - 0.12) ++ " Q" ++ f (cx + 0.07) ++ " " ++ f (top - 0.02) ++ " " ++ f (cx + 0.05) ++ " " ++ f (top + 0.06) ++ " Z"), A.fill "#fff1a8" ] []
+                    ]
+
+                "squid" ->
+                    -- A pointy hood with two fins.
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.2) ++ " " ++ f (top + 0.12) ++ " L" ++ f cx ++ " " ++ f (top - 0.24) ++ " L" ++ f (cx + 0.2) ++ " " ++ f (top + 0.12) ++ " Z"), A.fill body, A.strokeLinejoin "round" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.12) ++ " " ++ f (top - 0.04) ++ " l-0.16 0.02 l0.12 0.1 z M" ++ f (cx + 0.12) ++ " " ++ f (top - 0.04) ++ " l0.16 0.02 l-0.12 0.1 z"), A.fill shade ] []
+                    ]
+
+                "tropical" ->
+                    -- A tall fin on top and side fins, tipped in blue.
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.14) ++ " " ++ f (top + 0.08) ++ " Q" ++ f (cx - 0.04) ++ " " ++ f (top - 0.26) ++ " " ++ f (cx + 0.16) ++ " " ++ f (top - 0.12) ++ " Q" ++ f (cx + 0.1) ++ " " ++ f (top) ++ " " ++ f (cx + 0.14) ++ " " ++ f (top + 0.08) ++ " Z"), A.fill "#2f7fe0" ] []
+                    , ellipse [ A.cx (f (cx - rx * 1.02)), A.cy (f (by + ry * 0.2)), A.rx "0.09", A.ry (f (0.05 * squash)), A.fill "#2f7fe0", A.transform ("rotate(30 " ++ f (cx - rx * 1.02) ++ " " ++ f (by + ry * 0.2) ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + rx * 1.02)), A.cy (f (by + ry * 0.2)), A.rx "0.09", A.ry (f (0.05 * squash)), A.fill "#2f7fe0", A.transform ("rotate(-30 " ++ f (cx + rx * 1.02) ++ " " ++ f (by + ry * 0.2) ++ ")") ] []
+                    ]
+
+                "whale" ->
+                    -- A spout of water, and two flippers.
+                    [ Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (top + 0.02) ++ " v-0.16 M" ++ f cx ++ " " ++ f (top - 0.12) ++ " q-0.08 -0.08 -0.16 -0.02 M" ++ f cx ++ " " ++ f (top - 0.12) ++ " q0.08 -0.08 0.16 -0.02"), A.stroke "#9fd8ff", A.strokeWidth "0.045", A.fill "none", A.strokeLinecap "round" ] []
+                    , circle [ A.cx (f (cx - 0.17)), A.cy (f (top - 0.1)), A.r "0.03", A.fill "#c9ecff" ] []
+                    , circle [ A.cx (f (cx + 0.17)), A.cy (f (top - 0.1)), A.r "0.03", A.fill "#c9ecff" ] []
+                    , ellipse [ A.cx (f (cx - rx * 0.98)), A.cy (f (by + ry * 0.35)), A.rx "0.11", A.ry (f (0.05 * squash)), A.fill shade, A.transform ("rotate(30 " ++ f (cx - rx * 0.98) ++ " " ++ f (by + ry * 0.35) ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + rx * 0.98)), A.cy (f (by + ry * 0.35)), A.rx "0.11", A.ry (f (0.05 * squash)), A.fill shade, A.transform ("rotate(-30 " ++ f (cx + rx * 0.98) ++ " " ++ f (by + ry * 0.35) ++ ")") ] []
+                    ]
+
+                "turtle" ->
+                    -- Flippers out the sides.
+                    [ ellipse [ A.cx (f (cx - rx * 1.0)), A.cy (f (by + ry * 0.3)), A.rx "0.1", A.ry (f (0.05 * squash)), A.fill shade, A.transform ("rotate(30 " ++ f (cx - rx) ++ " " ++ f (by + ry * 0.3) ++ ")") ] []
+                    , ellipse [ A.cx (f (cx + rx * 1.0)), A.cy (f (by + ry * 0.3)), A.rx "0.1", A.ry (f (0.05 * squash)), A.fill shade, A.transform ("rotate(-30 " ++ f (cx + rx) ++ " " ++ f (by + ry * 0.3) ++ ")") ] []
                     ]
 
                 "giraffe" ->
@@ -5069,6 +5749,21 @@ skinColors p =
 
         "fish" ->
             ( "#ff8c3a", "#e06d22" )
+
+        "lava" ->
+            ( "#ff6a1f", "#d94a12" )
+
+        "squid" ->
+            ( "#f6a0c8", "#dc7fab" )
+
+        "tropical" ->
+            ( "#ffd23f", "#e8b21f" )
+
+        "whale" ->
+            ( "#4f86d6", "#3a69b5" )
+
+        "turtle" ->
+            ( "#8fd17a", "#6cb25a" )
 
         "astronaut" ->
             ( "#f6f7fb", "#cfd5df" )

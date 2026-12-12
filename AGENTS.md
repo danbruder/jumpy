@@ -8,7 +8,7 @@ four. See README.md. Rust server + Elm app, built like `cheese`.
 Backend (`src/`):
 - `main.rs`: routes (`/rpc/{method}`, `/ws/{id}`, `/r/{id}`, assets), the
   room socket loop, embedded/dev static files.
-- `api.rs`: RPC methods (rooms, scores, accounts, friends, knocks).
+- `api.rs`: RPC methods (rooms, scores, accounts, friends, room invites, knocks).
 - `accounts.rs`: claimed names (argon2 passwords; no email and no
   recovery), sessions, wallets, friends. Only claimed names make the
   leaderboards. `presence.rs`: which tabs/accounts are online.

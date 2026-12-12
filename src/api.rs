@@ -287,6 +287,26 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             app.presence.pulse.bump();
             Ok(json!({}))
         }
+        // Invite a friend to the room you're in: a little note pops up in the
+        // corner of their screen with a Join button.
+        "invite" => {
+            let b: FriendIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            limit(app, "invite", &me.key, limits::INVITE, "That's a lot of invites! Give your friends a moment.")?;
+            let them = accounts::key_of(&b.name);
+            if !accounts::are_friends(&app.db.read(), &me.key, &them)? {
+                return Err(oops("You can only invite friends."));
+            }
+            let room = app.hub.where_is(&me.key).ok_or_else(|| oops("Join a room first, then invite friends to it."))?;
+            if !app.presence.online(&them) {
+                return Err(oops("They're not online right now."));
+            }
+            // From a shadow-banned connection, the invite goes nowhere.
+            if app.moderation.net_ban(&app.moderation.net(ip)) == moderation::NONE {
+                app.solos.invite(&them, &me.name, &room);
+            }
+            Ok(json!({}))
+        }
         // The room a friend is playing in, to go straight in if there's space.
         "friendRoom" => {
             let b: FriendIn = parse(body)?;

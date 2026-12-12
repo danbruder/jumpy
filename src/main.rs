@@ -843,6 +843,17 @@ mod tests {
         let (s, v) = send(&app, rpc_req("friendRoom", json!({"token": token, "name": "bo"}))).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
         assert!(v["error"].as_str().unwrap().contains("not in a room"));
+        // Invites: only from a room you're in, only to friends.
+        let (s, v) = send(&app, rpc_req("invite", json!({"token": token, "name": "bo"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(v["error"].as_str().unwrap().contains("Join a room first"));
+        let (s, _) = send(&app, rpc_req("invite", json!({"token": token, "name": "nobody"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "not a friend");
+        let mut notes = app.solos.cheers.subscribe();
+        app.solos.invite("bo", "Pip", "123456");
+        let (to, msg) = notes.try_recv().unwrap();
+        assert_eq!(to, "bo");
+        assert_eq!(serde_json::from_str::<Value>(&msg).unwrap(), json!({"type": "invite", "from": "Pip", "room": "123456"}));
         let (s, _) = send(&app, rpc_req("logout", json!({"token": token}))).await;
         assert_eq!(s, StatusCode::OK);
         let (s, _) = send(&app, rpc_req("me", json!({"token": token}))).await;

@@ -49,10 +49,12 @@ pieces =
 
 
 {-| The worlds in code order: a code's first character is one of these.
+Slot 12 is the repeat token and 15 the end, so they hold no world (-1);
+the Birthday world (13) and the Fourth of July (14) came later.
 -}
 worldOrder : List Int
 worldOrder =
-    [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5 ]
+    [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5, -1, 13, 14 ]
 
 
 {-| Crockford's base 32: no I, L, O or U, so codes read out loud cleanly.

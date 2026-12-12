@@ -75,10 +75,10 @@ suite =
             \_ ->
                 let
                     world =
-                        World.ensure 1500 (World.init 11)
+                        World.ensure 3000 (World.init 11)
 
                     looks =
-                        List.range 0 1500 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
+                        List.range 0 3000 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
                 in
                 Expect.equal [ True, True, True ] [ List.member World.hotDog looks, List.member World.burger looks, List.member World.doubleDecker looks ]
         , test "wide roads come later: at most two lanes for the first 90 rows, three until 280" <|
@@ -207,11 +207,42 @@ suite =
                     lengthsOk =
                         List.all (\( _, n ) -> n == 30) middle && List.length middle > 10
                 in
-                Expect.equal ( [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5, 0 ], True, True )
-                    ( List.map Tuple.first runs |> List.take 13
+                Expect.equal ( [ 0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 5, 0 ], True, True )
+                    ( List.map Tuple.first runs |> List.take 14
                     , lengthsOk
                     , World.zone World.allZones 29 == 0 && World.zone World.allZones 30 == 9
                     )
+        , test "the Birthday world is a rare surprise: friendly roads and a party row" <|
+            \_ ->
+                let
+                    zonesOf seed =
+                        let
+                            w =
+                                World.ensure 1200 (World.init seed)
+                        in
+                        ( w, List.range 1 39 |> List.map (\k -> (World.row (k * 30 + 5) w).zone) )
+
+                    all =
+                        List.map zonesOf (List.range 1 60)
+
+                    bdays =
+                        all |> List.concatMap Tuple.second |> List.filter (\z -> z == World.birthday) |> List.length
+
+                    friendly =
+                        all
+                            |> List.all
+                                (\( w, _ ) ->
+                                    List.range 0 1200
+                                        |> List.map (\y -> World.row y w)
+                                        |> List.filter (\r -> r.zone == World.birthday)
+                                        |> List.all
+                                            (\r ->
+                                                (r.kind /= World.Road || List.all (\t -> World.check w (toFloat t * 0.37) 5 r.y == World.Safe) (List.range 0 40))
+                                                    && (not (World.birthdaySign r) || (r.kind == World.Grass && List.isEmpty r.trees))
+                                            )
+                                )
+                in
+                Expect.equal ( True, True, True ) ( bdays > 10, bdays < 140, friendly )
         , test "some logs sink deeper in, and you can't stand on one under water" <|
             \_ ->
                 let

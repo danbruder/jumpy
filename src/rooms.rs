@@ -86,10 +86,10 @@ struct Seat {
 
 /// Hoppers a page may play as; anything else shows as the default.
 /// Every zone, in the order a world goes through them.
-pub const ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5];
+pub const ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 5];
 
 /// The zones a world uses until someone picks: all but the Crimson Forest.
-pub const DEFAULT_ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 6, 7, 5];
+pub const DEFAULT_ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 14, 6, 7, 5];
 
 /// The zones a page asked for, in world order. None (or nothing valid)
 /// means all of them.
@@ -103,7 +103,7 @@ pub fn clean_zones(v: &Value) -> Vec<u8> {
     }
 }
 
-pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn", "peppermint", "hotsauce", "astronaut", "starship", "dolphin", "fish", "ev"];
+pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn", "peppermint", "hotsauce", "astronaut", "starship", "dolphin", "fish", "ev", "lava", "squid", "tropical", "whale", "turtle"];
 /// How many emoji there are to send (the page has the pictures).
 pub const EMOTES: u8 = 4;
 
