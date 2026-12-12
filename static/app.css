@@ -544,8 +544,7 @@ input {
 .home-main .hero { order: 1; }
 .home-main .daily-card { order: 2; }
 .home-main .friends-card { order: 3; }
-.home-main .favs-card { order: 4; }
-.home-main .runs-card { order: 5; }
+.home-main .me-card { order: 4; }
 .home-main .feedback-card { order: 6; }
 .home-main .install { order: 7; }
 .home-main .board { order: 8; }
@@ -891,7 +890,6 @@ input {
 }
 
 /* Your runs: a small line graph of recent scores. */
-.runs-card { padding: 14px 16px 10px; }
 .runs-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .runs-head .muted { font-size: 13px; }
 .runs-graph { display: block; width: 100%; height: auto; margin-top: 6px; overflow: visible; }
@@ -1081,3 +1079,44 @@ a.chip-btn { text-decoration: none; }
 .idea-text.clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
 .idea-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted); }
 .idea-done { color: #1f9a6f; font-weight: 700; }
+
+/* ------------------------------------------------------------- me card */
+.card.me-card { text-align: left; }
+.me-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.me-head h2 { margin: 0; font-size: 22px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-pip { width: 40px; height: 40px; flex: 0 0 40px; display: grid; place-items: center; }
+.me-pip svg { width: 40px; height: 40px; }
+.me-card .runs { margin: 6px 0 4px; }
+.me-sub { font-family: var(--display); font-size: 16px; margin: 12px 0 8px; color: var(--ink-2); }
+.me-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.me-tile { appearance: none; border: 0; cursor: pointer; font: inherit; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 4px 10px; border-radius: 16px; background: var(--paper-2); box-shadow: 0 3px 0 rgba(43, 36, 51, 0.1); color: var(--ink); }
+.me-tile:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(43, 36, 51, 0.1); }
+.me-tile-icon { font-size: 28px; line-height: 1; }
+.me-tile b { font-size: 20px; line-height: 1.1; }
+.me-tile span:last-child { font-size: 13px; font-weight: 800; color: var(--ink-2); }
+.me-card .build-link { display: block; width: 100%; margin-top: 12px; text-align: center; }
+
+/* ------------------------------------------------------------ levels page */
+.levels-page h2 { margin: 0 0 12px; }
+.lv-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+.lv-tab { appearance: none; border: 0; cursor: pointer; font: inherit; font-weight: 800; font-size: 15px; padding: 10px 4px; border-radius: 14px; background: var(--paper-2); color: var(--ink-2); display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.lv-tab.on { background: var(--sun); color: var(--ink); box-shadow: 0 3px 0 var(--sun-deep); }
+.lv-count { font-size: 12px; background: rgba(255, 255, 255, 0.7); border-radius: 999px; padding: 1px 7px; }
+.lv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.lv { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border-radius: 16px; background: var(--paper-2); flex-wrap: wrap; }
+.lv-pic { font-size: 24px; line-height: 1; letter-spacing: -2px; flex: 0 0 auto; }
+.lv-info { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
+.lv-name { font-weight: 800; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-btns { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.lv-btns a { text-decoration: none; }
+.lv-btns .btn.small { padding: 8px 16px; font-size: 16px; }
+.lv-small { appearance: none; border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 800; padding: 7px 10px; border-radius: 999px; background: #fff; color: var(--ink-2); white-space: nowrap; }
+.lv .lv-x { width: 30px; height: 30px; font-size: 13px; box-shadow: none; background: transparent; color: var(--muted); }
+.lv-empty { text-align: center; padding: 18px 8px; color: var(--ink-2); }
+.lv-empty-icon { font-size: 40px; display: block; }
+.lv-empty p { margin: 6px 0 0; font-weight: 700; }
+.levels-page .build-link { display: block; text-align: center; margin: 0 0 12px; }
+.code-box { margin-top: 14px; text-align: center; }
+.code-box .link { font-size: 14px; }
+.code-box .seed-form { margin-top: 8px; }

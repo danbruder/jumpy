@@ -391,7 +391,17 @@ type alias Model =
     , levelDraft : String
     , copiedLevel : Maybe String
     , friendLevels : List FriendLevel
+    , levelTab : LevelTab
+    , levelBack : String
+    , codeBox : Bool
     }
+
+
+{-| The tabs on the levels page. -}
+type LevelTab
+    = FavTab
+    | MadeTab
+    | FriendsTab
 
 
 {-| A level a friend built. -}
@@ -591,6 +601,9 @@ init flags url key =
             , levelDraft = ""
             , copiedLevel = Nothing
             , friendLevels = []
+            , levelTab = FavTab
+            , levelBack = "/"
+            , codeBox = False
             }
 
         ( routed, cmd ) =
@@ -648,6 +661,9 @@ route url model =
             ( { left | page = Leaderboard, full = [], fullMore = False, fullLoading = True, shop = False }, Cmd.batch [ leaving, fetchFull model 0 ] )
 
         [ "favorites" ] ->
+            route { url | path = "/levels" } model
+
+        [ "levels" ] ->
             ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [], syncLevels model model.levels [], fetchFriendLevels model ] )
 
         [ "build" ] ->
@@ -672,7 +688,24 @@ route url model =
             in
             case Level.parse lc of
                 Just _ ->
-                    ( startSolo { left | page = LevelPlay lc, shop = False }, leaving )
+                    let
+                        -- Back goes where you came from: the builder only
+                        -- if you were building it, never for a friend's.
+                        back =
+                            case model.page of
+                                BuilderPage ->
+                                    "/build"
+
+                                Favorites ->
+                                    "/levels"
+
+                                LevelPlay _ ->
+                                    model.levelBack
+
+                                _ ->
+                                    "/"
+                    in
+                    ( startSolo { left | page = LevelPlay lc, shop = False, levelBack = back }, leaving )
 
                 Nothing ->
                     ( { left | page = Home, notice = Just "That level code didn't work.", shop = False }, Cmd.batch [ leaving, fetchScores, fetchDaily model.today ] )
@@ -952,7 +985,9 @@ type Msg
     | LevelDraft String
     | AddLevelCode
     | GotFriendLevels (Result String (List FriendLevel))
-    | SaveFriendLevel FriendLevel
+    | OpenLevels LevelTab
+    | ToggleCodeBox
+    | RemixLevel String String
     | RaceLevel String
     | Unfav Fav
     | InstallReady Bool
@@ -1656,7 +1691,7 @@ update msg model =
                         ( m, cmd ) =
                             addFav { seed = seed, zones = zones, at = model.now } model
                     in
-                    ( { m | favSeed = "", favNote = Just ("Saved level " ++ World.levelCode seed zones ++ ": " ++ zoneIcons zones) }, cmd )
+                    ( { m | favSeed = "", favNote = Just ("Added " ++ zoneWords zones ++ " to your favorites!") }, cmd )
 
                 Nothing ->
                     ( { model | favNote = Just "That code isn't a level. Check it and try again." }, Cmd.none )
@@ -1680,7 +1715,7 @@ update msg model =
                     saveLevel sv.code sv.name sv.replaces m
 
                 Just (Builder.CopyIt c) ->
-                    ( m, copyText c )
+                    ( m, copyText (model.origin ++ "/level/" ++ c) )
 
                 Just (Builder.FriendsIt c) ->
                     update (RaceLevel c) m
@@ -1703,8 +1738,26 @@ update msg model =
         GotLevels (Err _) ->
             ( model, Cmd.none )
 
-        SaveFriendLevel l ->
-            saveLevel l.code (l.name ++ " (" ++ l.by ++ ")") Nothing model
+        OpenLevels tab ->
+            ( { model | levelTab = tab, codeBox = False, levelNote = Nothing, favNote = Nothing }
+            , if model.page == Favorites then
+                Cmd.none
+
+              else
+                Nav.pushUrl model.key "/levels"
+            )
+
+        ToggleCodeBox ->
+            ( { model | codeBox = not model.codeBox }, Cmd.none )
+
+        RemixLevel c name ->
+            -- A friend's level is theirs: you get your own copy to change.
+            case Builder.fromCode c Nothing of
+                Just b ->
+                    ( { model | builder = { b | name = String.left 30 (name ++ " remix") } }, Nav.pushUrl model.key "/build" )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         GotFriendLevels (Ok l) ->
             ( { model | friendLevels = l }, Cmd.none )
@@ -1721,7 +1774,8 @@ update msg model =
 
         CopyLevel c ->
             -- Copied in today's (shortest) spelling.
-            ( { model | copiedLevel = Just c }, copyText (Level.parse c |> Maybe.map Level.code |> Maybe.withDefault c) )
+            -- A link anyone can tap, in today's (shortest) spelling.
+            ( { model | copiedLevel = Just c }, copyText (model.origin ++ "/level/" ++ (Level.parse c |> Maybe.map Level.code |> Maybe.withDefault c)) )
 
         LevelDraft v ->
             ( { model | levelDraft = String.left 220 v, levelNote = Nothing }, Cmd.none )
@@ -2284,11 +2338,11 @@ myStats model =
             { best = max model.best model.localRuns.best, runs = model.localRuns.runs, total = model.localRuns.total, recent = model.localRuns.recent }
 
 
-{-| A card with a line graph of your recent runs, oldest on the left, with
-your average as a dashed line.
+{-| A line graph of your recent runs, oldest on the left, with your
+average as a dashed line.
 -}
-runsCard : Model -> Html Msg
-runsCard model =
+runsGraph : Model -> Html Msg
+runsGraph model =
     let
         st =
             myStats model
@@ -2337,12 +2391,12 @@ runsCard model =
             pts |> List.indexedMap Tuple.pair |> List.foldl (\( i, v ) ( bi, bv ) -> if v >= bv then ( i, v ) else ( bi, bv )) ( 0, -1 )
     in
     if n < 2 then
-        text ""
+        p [ class "muted small-note" ] [ text "Play a few runs and your scores show up here as a line." ]
 
     else
-        div [ class "card runs-card" ]
+        div [ class "runs" ]
             [ div [ class "runs-head" ]
-                [ b [] [ text "Your runs" ]
+                [ b [] [ text "📈 My runs" ]
                 , span [ class "muted" ] [ text ("Last " ++ String.fromInt n ++ " runs · dashed line: average " ++ String.fromInt (round avg)) ]
                 ]
             , Svg.svg [ SA.viewBox ("0 0 " ++ String.fromFloat w ++ " " ++ String.fromFloat h), SA.class "runs-graph", A.attribute "role" "img", A.attribute "aria-label" ("Your last " ++ String.fromInt n ++ " scores, best " ++ String.fromInt (Tuple.second bestI)) ]
@@ -2936,7 +2990,7 @@ view model =
             BuilderPage ->
                 Builder.view model.now
                     BuilderMsg
-                    (a [ class "icon-btn", A.href "/favorites", A.attribute "aria-label" "Back to my levels", A.title "My levels" ] [ text "←" ])
+                    (button [ class "icon-btn", E.onClick (OpenLevels MadeTab), A.attribute "aria-label" "Back to my levels", A.title "My levels" ] [ text "←" ])
                     model.builder
 
             LevelPlay c ->
@@ -3917,8 +3971,7 @@ home model =
                     , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
                     ]
                 , friendsCard model
-                , favsCard model
-                , runsCard model
+                , meCard model
                 , feedbackCard model
                 , installHint model
                 ]
@@ -5108,50 +5161,52 @@ favButton model run =
         [ text (if on then "★" else "☆") ]
 
 
-favRow : Model -> Bool -> Fav -> Html Msg
-favRow model full fav =
-    li [ class "fav" ]
-        [ span [ class "fav-info" ]
-            [ span [ class "fav-zones", A.title (fav.zones |> List.map zoneName |> String.join ", ") ] [ text (zoneIcons fav.zones) ]
-            , span [ class "fav-seed" ] [ text (World.levelCode fav.seed fav.zones) ]
+{-| "Meadow, Beach and City": a favorite's name is the worlds it goes
+through.
+-}
+zoneWords : List Int -> String
+zoneWords zones =
+    let
+        names =
+            zones |> List.map (zoneName >> String.words >> List.drop 1 >> List.filter (\w -> w /= "The") >> String.join " ")
+    in
+    case List.reverse names of
+        [] ->
+            "A level"
+
+        [ one ] ->
+            one
+
+        last :: rest ->
+            String.join ", " (List.reverse rest) ++ " and " ++ last
+
+
+{-| One level in a list: its worlds as a big picture, its name, a small
+line under it, and its buttons (Play last, always).
+-}
+levelTile : String -> String -> String -> List (Html Msg) -> Html Msg
+levelTile icons name sub buttons =
+    li [ class "lv" ]
+        [ span [ class "lv-pic", A.attribute "aria-hidden" "true" ] [ text icons ]
+        , span [ class "lv-info" ]
+            [ span [ class "lv-name" ] [ text name ]
+            , if sub == "" then
+                text ""
+
+              else
+                span [ class "lv-sub" ] [ text sub ]
             ]
-        , if full then
-            button [ class "fav-copy", E.onClick (CopySeed fav) ]
-                [ text (if Maybe.map (sameLevel fav) model.copiedSeed == Just True then "Copied!" else "Copy code") ]
-
-          else
-            text ""
-        , button [ class "btn primary small", E.onClick (PlayFav fav) ] [ text "Play" ]
-        , if full then
-            button [ class "icon-btn unfav", E.onClick (Unfav fav), A.attribute "aria-label" "Remove from favorites", A.title "Remove" ] [ text "✕" ]
-
-          else
-            text ""
+        , span [ class "lv-btns" ] buttons
         ]
 
 
-favsCard : Model -> Html Msg
-favsCard model =
-    div [ class "card favs-card" ]
-        [ div [ class "card-head" ]
-            [ h2 [] [ text "⭐ Favorite levels" ]
-            , button [ class "link see-all", E.onClick (Go "/favorites") ] [ text "See all →" ]
-            ]
-        , if List.isEmpty model.favs then
-            p [ class "muted small-note" ] [ text "Tap ☆ while you play to save a level you like." ]
-
-          else
-            ul [ class "fav-list" ] (List.map (favRow model False) (List.take 5 model.favs))
-        , friendLevelsList model False
-        , a [ class "btn small build-link", A.href "/build" ]
-            [ text
-                (if List.isEmpty model.levels then
-                    "🛠️ Build your own level"
-
-                 else
-                    "🛠️ Build a level · " ++ String.fromInt (List.length model.levels) ++ " made"
-                )
-            ]
+favRow : Model -> Fav -> Html Msg
+favRow _ fav =
+    levelTile (zoneIcons fav.zones)
+        (zoneWords fav.zones)
+        ""
+        [ button [ class "icon-btn lv-x", E.onClick (Unfav fav), A.attribute "aria-label" "Take out of favorites", A.title "Take out of favorites" ] [ text "✕" ]
+        , button [ class "btn primary small", E.onClick (PlayFav fav) ] [ text "▶ Play" ]
         ]
 
 
@@ -5187,45 +5242,152 @@ ideasPage model =
         ]
 
 
+{-| On home: you. Your runs, and your levels behind three big buttons. -}
+meCard : Model -> Html Msg
+meCard model =
+    let
+        tile tab icon label count =
+            button [ class "me-tile", E.onClick (OpenLevels tab) ]
+                [ span [ class "me-tile-icon", A.attribute "aria-hidden" "true" ] [ text icon ]
+                , b [] [ text (String.fromInt count) ]
+                , span [] [ text label ]
+                ]
+    in
+    div [ class "card me-card" ]
+        [ div [ class "me-head" ]
+            [ span [ class "me-pip", A.attribute "aria-hidden" "true" ] [ Draw.skinPreview model.skin 0 ]
+            , h2 [] [ text (Maybe.withDefault "Me" model.account) ]
+            ]
+        , runsGraph model
+        , h3 [ class "me-sub" ] [ text "🎮 My levels" ]
+        , div [ class "me-tiles" ]
+            [ tile FavTab "⭐" "Favorites" (List.length model.favs)
+            , tile MadeTab "🛠️" "I made" (List.length model.levels)
+            , tile FriendsTab "👯" "Friends made" (List.length model.friendLevels)
+            ]
+        , a [ class "btn primary build-link", A.href "/build" ] [ text "🛠️ Build a level" ]
+        ]
+
+
+{-| The levels page: three tabs, each a plain list with big Play buttons.
+Codes stay out of sight; "Got a code?" opens a box to type one.
+-}
 favoritesPage : Model -> Html Msg
 favoritesPage model =
+    let
+        tab t label count =
+            button
+                [ classList [ ( "lv-tab", True ), ( "on", model.levelTab == t ) ]
+                , E.onClick (OpenLevels t)
+                , A.attribute "aria-pressed" (if model.levelTab == t then "true" else "false")
+                ]
+                [ text label, span [ class "lv-count" ] [ text (String.fromInt count) ] ]
+
+        empty icon line extra =
+            div [ class "lv-empty" ] (span [ class "lv-empty-icon", A.attribute "aria-hidden" "true" ] [ text icon ] :: p [] [ text line ] :: extra)
+
+        note n =
+            case n of
+                Just t ->
+                    p [ class "fav-note" ] [ text t ]
+
+                Nothing ->
+                    text ""
+
+        codeBox form =
+            div [ class "code-box" ]
+                [ button [ class "link", E.onClick ToggleCodeBox ] [ text (if model.codeBox then "Hide" else "Got a level code?") ]
+                , if model.codeBox then
+                    form
+
+                  else
+                    text ""
+                ]
+
+        body =
+            case model.levelTab of
+                FavTab ->
+                    [ if List.isEmpty model.favs then
+                        empty "⭐" "No favorites yet. While you play, tap the ☆ at the top to keep that level here." []
+
+                      else
+                        ul [ class "lv-list" ] (List.map (favRow model) model.favs)
+                    , note model.favNote
+                    , if model.account == Nothing && not (List.isEmpty model.favs) then
+                        p [ class "muted small-note" ] [ text "Saved on this device. Claim your name to keep them everywhere." ]
+
+                      else
+                        text ""
+                    , codeBox
+                        (Html.form [ class "name-form seed-form", E.onSubmit AddSeed ]
+                            [ input
+                                [ A.value model.favSeed
+                                , E.onInput FavSeedInput
+                                , A.placeholder "Type the code"
+                                , A.attribute "aria-label" "Level code"
+                                , A.attribute "autocapitalize" "characters"
+                                , A.autocomplete False
+                                , A.spellcheck False
+                                ]
+                                []
+                            , button [ class "btn small", A.type_ "submit", A.disabled (model.favSeed == "") ] [ text "Add" ]
+                            ]
+                        )
+                    ]
+
+                MadeTab ->
+                    [ a [ class "btn primary build-link", A.href "/build" ] [ text "🛠️ Build a new level" ]
+                    , if List.isEmpty model.levels then
+                        empty "🛠️" "You haven't made a level yet. Tap Build, add some rows, then tap Save." []
+
+                      else
+                        ul [ class "lv-list" ] (List.map (levelRow model) model.levels)
+                    , note model.levelNote
+                    , codeBox (levelCodeForm model)
+                    ]
+
+                FriendsTab ->
+                    [ if model.account == Nothing then
+                        empty "👯" "Claim your name and add friends. Levels they make show up here." []
+
+                      else if List.isEmpty model.friendLevels then
+                        empty "👯" "Nothing yet. When your friends make levels, they show up here." []
+
+                      else
+                        ul [ class "lv-list" ] (List.map (friendLevelRow model) model.friendLevels)
+                    ]
+    in
     div [ class "overlay home" ]
         [ div [ class "top-bar" ]
             [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ]
             , muteButton model
             ]
-        , div [ class "card favs-page" ]
-            [ h2 [] [ text "⭐ Favorite levels" ]
-            , Html.form [ class "name-form seed-form", E.onSubmit AddSeed ]
-                [ input
-                    [ A.value model.favSeed
-                    , E.onInput FavSeedInput
-                    , A.placeholder "Level code, like 4BQ2K9X7"
-                    , A.attribute "aria-label" "Level code", A.attribute "autocapitalize" "characters", A.autocomplete False, A.spellcheck False
+        , div [ class "card favs-page levels-page" ]
+            (h2 [] [ text "🎮 My levels" ]
+                :: div [ class "lv-tabs" ]
+                    [ tab FavTab "⭐ Favorites" (List.length model.favs)
+                    , tab MadeTab "🛠️ I made" (List.length model.levels)
+                    , tab FriendsTab "👯 Friends" (List.length model.friendLevels)
                     ]
-                    []
-                , button [ class "btn small", A.type_ "submit", A.disabled (model.favSeed == "") ] [ text "Add" ]
-                ]
-            , p [ class "muted small-note" ] [ text "Each code holds the level and its worlds, so it plays exactly the same for anyone, whatever worlds they have picked." ]
-            , case model.favNote of
-                Just note ->
-                    p [ class "fav-note" ] [ text note ]
+                :: body
+            )
+        ]
 
-                Nothing ->
-                    text ""
-            , if List.isEmpty model.favs then
-                p [ class "muted" ] [ text "No favorites yet. Tap ☆ while you play to save the level you're on." ]
 
-              else
-                ul [ class "fav-list" ] (List.map (favRow model True) model.favs)
-            , if model.account == Nothing then
-                p [ class "muted small-note" ] [ text "These are saved on this device. Claim your name to keep them everywhere." ]
-
-              else
-                text ""
+levelCodeForm : Model -> Html Msg
+levelCodeForm model =
+    Html.form [ class "name-form seed-form", E.onSubmit AddLevelCode ]
+        [ input
+            [ A.value model.levelDraft
+            , E.onInput LevelDraft
+            , A.placeholder "Type the code"
+            , A.attribute "aria-label" "Built level code"
+            , A.attribute "autocapitalize" "off"
+            , A.autocomplete False
+            , A.spellcheck False
             ]
-        , friendLevelsCard model True
-        , levelsCard model
+            []
+        , button [ class "btn small", A.type_ "submit", A.disabled (model.levelDraft == "") ] [ text "Add" ]
         ]
 
 
@@ -5289,63 +5451,37 @@ syncLevels model add remove =
 
 levelRow : Model -> Level.Saved -> Html Msg
 levelRow model l =
-    li [ class "fav level-row" ]
-        [ span [ class "fav-info" ]
-            [ span [ class "level-name" ] [ text l.name ]
-            , span [ class "fav-seed" ] [ text (levelSummary l.code) ]
-            ]
-        , button [ class "fav-copy", E.onClick (CopyLevel l.code) ]
-            [ text (if model.copiedLevel == Just l.code then "Copied!" else "Copy code") ]
-        , a [ class "fav-copy", A.href ("/build/" ++ l.code) ] [ text "Edit" ]
-        , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "Play" ]
-        , button [ class "icon-btn unfav", E.onClick (RemoveLevel l.code), A.attribute "aria-label" ("Remove " ++ l.name), A.title "Remove" ] [ text "✕" ]
+    levelTile (levelIcons l.code)
+        l.name
+        (levelSize l.code)
+        [ button [ class "icon-btn lv-x", E.onClick (RemoveLevel l.code), A.attribute "aria-label" ("Remove " ++ l.name), A.title "Remove" ] [ text "✕" ]
+        , button [ class "lv-small", E.onClick (CopyLevel l.code), A.title "Copy a link to send a friend" ]
+            [ text (if model.copiedLevel == Just l.code then "✓ Copied" else "🔗 Share") ]
+        , a [ class "lv-small", A.href ("/build/" ++ l.code) ] [ text "✏️ Edit" ]
+        , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "▶ Play" ]
         ]
 
 
-{-| "🏖️ 12 rows" for a level code.
--}
-levelSummary : String -> String
-levelSummary c =
+{-| The worlds a built level goes through, as emoji. -}
+levelIcons : String -> String
+levelIcons c =
     case Level.parse c of
         Just rows ->
-            zoneIcons (dedupe (List.map Tuple.second rows)) ++ " " ++ plural (List.length rows) "row" "rows" ++ " · " ++ Level.code rows
+            zoneIcons (dedupe (List.map Tuple.second rows) |> List.take 3)
 
         Nothing ->
-            c
+            "🛠️"
 
 
-levelsCard : Model -> Html Msg
-levelsCard model =
-    div [ class "card favs-page levels-card" ]
-        [ div [ class "card-head" ]
-            [ h2 [] [ text "🛠️ Levels you made" ]
-            , a [ class "btn small primary", A.href "/build" ] [ text "+ Build a level" ]
-            ]
-        , if List.isEmpty model.levels then
-            p [ class "muted" ] [ text "Nothing yet. Build a level, tap Save, and it shows up here." ]
+{-| "12 rows" for a level code. -}
+levelSize : String -> String
+levelSize c =
+    case Level.parse c of
+        Just rows ->
+            plural (List.length rows) "row" "rows"
 
-          else
-            ul [ class "fav-list" ] (List.map (levelRow model) model.levels)
-        , Html.form [ class "name-form seed-form", E.onSubmit AddLevelCode ]
-            [ input
-                [ A.value model.levelDraft
-                , E.onInput LevelDraft
-                , A.placeholder "A built level's code, like 19BEY"
-                , A.attribute "aria-label" "Built level code"
-                , A.attribute "autocapitalize" "off"
-                , A.autocomplete False
-                , A.spellcheck False
-                ]
-                []
-            , button [ class "btn small", A.type_ "submit", A.disabled (model.levelDraft == "") ] [ text "Add" ]
-            ]
-        , case model.levelNote of
-            Just note ->
-                p [ class "fav-note" ] [ text note ]
-
-            Nothing ->
-                text ""
-        ]
+        Nothing ->
+            ""
 
 
 {-| Playing a level you built: no fog, no score, reach the flag.
@@ -5376,10 +5512,27 @@ levelHud c model =
                                 String.trim model.builder.name
 
                             else
-                                "Built level"
+                                case model.friendLevels |> List.filter (\l -> l.code == c) |> List.head of
+                                    Just l ->
+                                        l.name ++ " by " ++ l.by
+
+                                    Nothing ->
+                                        "Built level"
+
+                -- Only your own levels open in the builder. Someone
+                -- else's you can remix into a copy of your own.
+                mine =
+                    model.levelBack == "/build" || List.any (\l -> l.code == c) model.levels
+
+                editBtn =
+                    if mine then
+                        a [ class "btn", A.href (if model.levelBack == "/build" then "/build" else "/build/" ++ c) ] [ text "✏️ Edit level" ]
+
+                    else
+                        button [ class "btn", E.onClick (RemixLevel c (model.friendLevels |> List.filter (\l -> l.code == c) |> List.head |> Maybe.map .name |> Maybe.withDefault "Level")) ] [ text "🎨 Remix" ]
             in
             div [ class "hud" ]
-                [ a [ class "home-link", A.href ("/build/" ++ c), A.attribute "aria-label" "Back to the builder" ] [ text "←" ]
+                [ a [ class "home-link", A.href model.levelBack, A.attribute "aria-label" "Back" ] [ text "←" ]
                 , muteButton model
                 , div [ class "score" ] [ b [] [ text (String.fromInt (min goal run.me.best) ++ "/" ++ String.fromInt goal) ] ]
                 , div [ class "chips" ] [ div [ class "best-chip" ] [ text ("🛠️ " ++ name) ] ]
@@ -5399,7 +5552,7 @@ levelHud c model =
                                 , div [ class "actions" ]
                                     [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Play again" ]
                                     , button [ class "btn", E.onClick (RaceLevel c), A.disabled (not model.online) ] [ text "👯 Race friends" ]
-                                    , a [ class "btn", A.href ("/build/" ++ c) ] [ text "Edit level" ]
+                                    , editBtn
                                     ]
                                 ]
                             ]
@@ -5412,7 +5565,7 @@ levelHud c model =
                                     , div [ class "big-score" ] [ text (String.fromInt (min goal run.me.best) ++ "/" ++ String.fromInt goal) ]
                                     , div [ class "actions" ]
                                         [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Try again" ]
-                                        , a [ class "btn", A.href ("/build/" ++ c) ] [ text "Edit level" ]
+                                        , editBtn
                                         ]
                                     ]
                                 ]
@@ -5459,52 +5612,11 @@ fetchFriendLevels model =
         Cmd.none
 
 
-friendLevelRow : Model -> Bool -> FriendLevel -> Html Msg
-friendLevelRow model full l =
-    let
-        mine =
-            List.any (\x -> x.code == l.code) model.levels
-    in
-    li [ class "fav level-row" ]
-        [ span [ class "fav-info" ]
-            [ span [ class "level-name" ] [ text l.name ]
-            , span [ class "fav-seed" ] [ text ("by " ++ l.by ++ " · " ++ levelSummary l.code) ]
-            ]
-        , if full then
-            button
-                [ class "fav-copy", E.onClick (SaveFriendLevel l), A.disabled mine ]
-                [ text (if mine then "Saved" else "Save") ]
-
-          else
-            text ""
-        , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "Play" ]
+friendLevelRow : Model -> FriendLevel -> Html Msg
+friendLevelRow _ l =
+    levelTile (levelIcons l.code)
+        l.name
+        ("by " ++ l.by ++ " · " ++ levelSize l.code)
+        [ button [ class "lv-small", E.onClick (RemixLevel l.code l.name), A.title "Make your own copy to change" ] [ text "🎨 Remix" ]
+        , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "▶ Play" ]
         ]
-
-
-{-| On the home card: the latest few, if friends have built any. -}
-friendLevelsList : Model -> Bool -> Html Msg
-friendLevelsList model full =
-    if List.isEmpty model.friendLevels then
-        text ""
-
-    else
-        div [ class "friend-levels" ]
-            [ h3 [ class "friend-levels-head" ] [ text "👯 Friends' levels" ]
-            , ul [ class "fav-list" ] (List.map (friendLevelRow model full) (List.take 3 model.friendLevels))
-            ]
-
-
-friendLevelsCard : Model -> Bool -> Html Msg
-friendLevelsCard model full =
-    if model.account == Nothing then
-        text ""
-
-    else
-        div [ class "card favs-page levels-card" ]
-            [ h2 [] [ text "👯 Levels friends made" ]
-            , if List.isEmpty model.friendLevels then
-                p [ class "muted" ] [ text "When your friends save levels they build, they show up here." ]
-
-              else
-                ul [ class "fav-list" ] (List.map (friendLevelRow model full) model.friendLevels)
-            ]
