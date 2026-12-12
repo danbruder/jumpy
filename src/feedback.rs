@@ -1,8 +1,9 @@
 //! Feedback players send from the home page: an idea, a bug, or anything
-//! else. Admins read it all on `/admin`.
+//! else. Admins read it all on `/admin`. Signed-in players see the rest of
+//! it on `/ideas` and vote it up or down, so the most wanted rises.
 
 use anyhow::Result;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::util::oops;
@@ -66,18 +67,26 @@ pub fn add(conn: &Connection, n: &Note) -> Result<()> {
     Ok(())
 }
 
-/// The latest notes, newest first.
+/// Ups and downs on note `f`, counting only claimed names that still
+/// exist and aren't banned (a shadow-banned player's votes count for nothing).
+const TALLY: &str = "(SELECT COUNT(*) FROM feedback_votes v JOIN accounts a ON a.key = v.account AND a.ban = 0 WHERE v.feedback = f.id AND v.vote > 0),
+                (SELECT COUNT(*) FROM feedback_votes v JOIN accounts a ON a.key = v.account AND a.ban = 0 WHERE v.feedback = f.id AND v.vote < 0)";
+
+/// The latest notes, newest first, for admins.
 pub fn list(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
-    let mut st = conn.prepare(
+    let mut st = conn.prepare(&format!(
         "SELECT f.id, f.kind, f.message, f.name, f.account IS NOT NULL, f.country, f.net, f.created_at, f.done,
-                f.account IS NOT NULL AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.key = f.account)
+                f.account IS NOT NULL AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.key = f.account),
+                {TALLY}
          FROM feedback f ORDER BY f.id DESC LIMIT ?1",
-    )?;
+    ))?;
     let rows = st.query_map([limit], |r| {
+        let message = r.get::<_, String>(2)?;
         Ok(json!({
             "id": r.get::<_, i64>(0)?,
             "kind": r.get::<_, String>(1)?,
-            "message": r.get::<_, String>(2)?,
+            "public": crate::names::not_for_kids(&message).is_none(),
+            "message": message,
             "name": r.get::<_, String>(3)?,
             "claimed": r.get::<_, bool>(4)?,
             "country": r.get::<_, String>(5)?,
@@ -85,6 +94,8 @@ pub fn list(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
             "at": r.get::<_, String>(7)?,
             "done": r.get::<_, bool>(8)?,
             "gone": r.get::<_, bool>(9)?,
+            "up": r.get::<_, i64>(10)?,
+            "down": r.get::<_, i64>(11)?,
         }))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -97,6 +108,64 @@ pub fn set_done(conn: &Connection, id: i64, done: bool) -> Result<bool> {
 
 pub fn delete(conn: &Connection, id: i64) -> Result<bool> {
     Ok(conn.execute("DELETE FROM feedback WHERE id = ?1", [id])? > 0)
+}
+
+/// The notes signed-in players see, most wanted first: score (ups minus
+/// downs), then most ups, then newest. Done ones go last. Notes with a
+/// link, contact details or a rude word stay for admins only. Each says
+/// how `me` voted (1, -1 or 0) but never who sent it from where.
+pub fn public(conn: &Connection, me: &str) -> Result<Vec<Value>> {
+    let mut st = conn.prepare(&format!(
+        "SELECT f.id, f.kind, f.message, f.name, f.created_at, f.done,
+                COALESCE((SELECT vote FROM feedback_votes WHERE feedback = f.id AND account = ?1), 0),
+                {TALLY}
+         FROM feedback f ORDER BY f.id DESC LIMIT 2000",
+    ))?;
+    let rows = st.query_map([me], |r| {
+        Ok(json!({
+            "id": r.get::<_, i64>(0)?,
+            "kind": r.get::<_, String>(1)?,
+            "message": r.get::<_, String>(2)?,
+            "name": r.get::<_, String>(3)?,
+            "at": r.get::<_, String>(4)?,
+            "done": r.get::<_, bool>(5)?,
+            "mine": r.get::<_, i64>(6)?,
+            "up": r.get::<_, i64>(7)?,
+            "down": r.get::<_, i64>(8)?,
+        }))
+    })?;
+    let mut notes: Vec<Value> = rows
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|n| crate::names::not_for_kids(n["message"].as_str().unwrap_or("")).is_none())
+        .collect();
+    let key = |n: &Value| {
+        let (up, down) = (n["up"].as_i64().unwrap_or(0), n["down"].as_i64().unwrap_or(0));
+        (n["done"].as_bool().unwrap_or(false), -(up - down), -up)
+    };
+    // Stable, so ties stay newest first.
+    notes.sort_by_key(key);
+    Ok(notes)
+}
+
+/// `account` votes note `id` up (1), down (-1) or takes its vote back (0).
+/// False when there's no such note, or it isn't one players can see.
+pub fn vote(conn: &Connection, id: i64, account: &str, vote: i64) -> Result<bool> {
+    let message: Option<String> =
+        conn.query_row("SELECT message FROM feedback WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    if message.is_none_or(|m| crate::names::not_for_kids(&m).is_some()) {
+        return Ok(false);
+    }
+    if vote == 0 {
+        conn.execute("DELETE FROM feedback_votes WHERE feedback = ?1 AND account = ?2", params![id, account])?;
+    } else {
+        conn.execute(
+            "INSERT INTO feedback_votes (feedback, account, vote, created_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (feedback, account) DO UPDATE SET vote = excluded.vote, created_at = excluded.created_at",
+            params![id, account, vote.signum(), crate::db::now()],
+        )?;
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

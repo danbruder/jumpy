@@ -1053,3 +1053,31 @@ a.chip-btn { text-decoration: none; }
 .fav-info, .fav-seed, .level-name { min-width: 0; max-width: 100%; }
 .fav-seed { overflow-wrap: anywhere; word-break: break-all; white-space: normal; }
 .overlay { overflow-x: hidden; }
+
+/* Everyone's ideas (/ideas): vote up or down, most wanted first. */
+.ideas-page { width: min(560px, 100%); }
+.ideas-page h2 { margin: 0 0 6px; }
+.ideas-page > div > .muted { margin: 0 0 10px; }
+.idea-send { display: block; width: 100%; margin: 0 0 12px; }
+.ideas-locked { text-align: center; }
+.ideas-locked .actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.idea-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.idea-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 14px; background: var(--paper-2); }
+.idea-row.done { opacity: 0.7; }
+.idea-votes { flex: 0 0 44px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.idea-score { font-family: var(--display); font-size: 18px; line-height: 1; }
+.vote {
+  width: 40px; height: 32px; border: 2px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--muted); font-size: 14px; cursor: pointer;
+  transition: transform 0.15s var(--spring), background 0.15s;
+}
+.vote:hover { transform: translateY(-1px); }
+.vote:active { transform: scale(0.92); }
+.vote:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+.vote.up.on { background: var(--mint); border-color: var(--mint); color: #fff; }
+.vote.down.on { background: var(--coral); border-color: var(--coral); color: #fff; }
+.idea-body { flex: 1; min-width: 0; text-align: left; }
+.idea-text { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.idea-text.clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.idea-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted); }
+.idea-done { color: #1f9a6f; font-weight: 700; }

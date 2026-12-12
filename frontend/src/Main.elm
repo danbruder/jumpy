@@ -16,6 +16,7 @@ import Html exposing (..)
 import Html.Attributes as A exposing (class, classList)
 import Html.Events as E
 import Http
+import Ideas
 import Json.Decode as D
 import Json.Encode as JE
 import Level
@@ -153,6 +154,7 @@ type Page
     | Favorites
     | BuilderPage
     | LevelPlay String
+    | IdeasPage
 
 
 {-| A starred level: its seed and the worlds it goes through. -}
@@ -367,6 +369,7 @@ type alias Model =
     , account : Maybe String
     , admin : Bool
     , adminView : Admin.Model
+    , ideas : Ideas.Model
     , panel : Maybe Panel
     , form : Form
     , friends : List Friend
@@ -560,6 +563,7 @@ init flags url key =
             , token = flags.token
             , admin = False
             , adminView = Tuple.first (Admin.init "")
+            , ideas = Ideas.empty
             , account =
                 if flags.token /= "" && flags.account /= "" then
                     Just flags.account
@@ -672,6 +676,17 @@ route url model =
 
                 Nothing ->
                     ( { left | page = Home, notice = Just "That level code didn't work.", shop = False }, Cmd.batch [ leaving, fetchScores, fetchDaily model.today ] )
+
+        [ "ideas" ] ->
+            let
+                ( iv, cmd ) =
+                    if model.account /= Nothing then
+                        Ideas.load model.token
+
+                    else
+                        ( Ideas.empty, Cmd.none )
+            in
+            ( { left | page = IdeasPage, ideas = iv, shop = False }, Cmd.batch [ leaving, Cmd.map IdeasMsg cmd ] )
 
         [ "admin" ] ->
             let
@@ -867,6 +882,7 @@ type Msg
     | UrlChanged Url
     | Go String
     | AdminMsg Admin.Msg
+    | IdeasMsg Ideas.Msg
     | Draft String
     | SaveName
     | NameChecked String (Result Http.Error ( String, Bool ))
@@ -980,6 +996,13 @@ update msg model =
                     Admin.update model.token m model.adminView
             in
             ( { model | adminView = av }, Cmd.map AdminMsg cmd )
+
+        IdeasMsg m ->
+            let
+                ( iv, cmd ) =
+                    Ideas.update model.token m model.ideas
+            in
+            ( { model | ideas = iv }, Cmd.map IdeasMsg cmd )
 
         LinkClicked (Browser.Internal url) ->
             ( model, Nav.pushUrl model.key (Url.toString url) )
@@ -1234,6 +1257,9 @@ update msg model =
                 Favorites ->
                     ( model, Cmd.none )
 
+                IdeasPage ->
+                    ( model, Cmd.none )
+
                 BuilderPage ->
                     ( model, Cmd.none )
 
@@ -1307,7 +1333,14 @@ update msg model =
                 )
 
         FeedbackSent (Ok ()) ->
-            ( { model | form = emptyForm, feedback = { emptyFeedback | sent = True } }, Cmd.none )
+            -- On the ideas page, the new note shows up in the list.
+            ( { model | form = emptyForm, feedback = { emptyFeedback | sent = True } }
+            , if model.page == IdeasPage && model.account /= Nothing then
+                Cmd.map IdeasMsg (Tuple.second (Ideas.load model.token))
+
+              else
+                Cmd.none
+            )
 
         FeedbackSent (Err e) ->
             ( { model | form = { emptyForm | error = Just e } }, Cmd.none )
@@ -1395,7 +1428,15 @@ update msg model =
                 ( m2, zonesCmd ) =
                     adoptZones acc m
             in
-            join m2 |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs, syncLevels m2 m2.levels [], fetchFriendLevels m2 ])
+            join m2
+                |> addCmd
+                    (if m2.page == IdeasPage then
+                        Cmd.map IdeasMsg (Tuple.second (Ideas.load r.token))
+
+                     else
+                        Cmd.none
+                    )
+                |> addCmd (Cmd.batch [ saveAccount { token = r.token, name = acc.name }, saveName acc.name, wallet m2, zonesCmd, fetchStats m2, syncFavs m2 m2.favs, syncLevels m2 m2.levels [], fetchFriendLevels m2 ])
 
         GotAuth _ (Err e) ->
             let
@@ -2889,6 +2930,9 @@ view model =
             Favorites ->
                 favoritesPage model
 
+            IdeasPage ->
+                ideasPage model
+
             BuilderPage ->
                 Builder.view model.now
                     BuilderMsg
@@ -2902,7 +2946,7 @@ view model =
 
           else
             text ""
-        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites && model.page /= BuilderPage then
+        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites && model.page /= BuilderPage && model.page /= IdeasPage then
             zoneBanner model
 
           else
@@ -3875,7 +3919,7 @@ home model =
                 , friendsCard model
                 , favsCard model
                 , runsCard model
-                , feedbackCard
+                , feedbackCard model
                 , installHint model
                 ]
             ]
@@ -3930,13 +3974,33 @@ feedbackMax =
     1000
 
 
-feedbackCard : Html Msg
-feedbackCard =
-    button [ class "card daily-card feedback-card", E.onClick (OpenPanel FeedbackP) ]
+{-| Signed in, it opens everyone's ideas to vote on (and send your own);
+as a guest, straight to the sheet.
+-}
+feedbackCard : Model -> Html Msg
+feedbackCard model =
+    button
+        [ class "card daily-card feedback-card"
+        , E.onClick
+            (if model.account /= Nothing then
+                Go "/ideas"
+
+             else
+                OpenPanel FeedbackP
+            )
+        ]
         [ span [ class "daily-icon", A.attribute "aria-hidden" "true" ] [ text "💡" ]
         , span [ class "daily-text" ]
             [ b [] [ text "Ideas & feedback" ]
-            , span [] [ text "Ask for a feature, report a bug, or tell us what you think" ]
+            , span []
+                [ text
+                    (if model.account /= Nothing then
+                        "Vote for what you want next, or send your own idea"
+
+                     else
+                        "Ask for a feature, report a bug, or tell us what you think"
+                    )
+                ]
             ]
         , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
         ]
@@ -3972,7 +4036,11 @@ feedbackSheet sheet errorLine model =
                 , p [] [ text "Got it. We read every note, and the best ideas end up in the game." ]
                 ]
             , div [ class "actions" ]
-                [ button [ class "btn primary big", E.onClick ClosePanel ] [ text "Back to hopping" ]
+                [ if model.account /= Nothing && model.page /= IdeasPage then
+                    button [ class "btn primary big", E.onClick (Go "/ideas") ] [ text "See what everyone wants" ]
+
+                  else
+                    button [ class "btn primary big", E.onClick ClosePanel ] [ text "Back to hopping" ]
                 , button [ class "link", E.onClick (OpenPanel FeedbackP) ] [ text "Send another" ]
                 ]
             ]
@@ -5083,6 +5151,38 @@ favsCard model =
                  else
                     "🛠️ Build a level · " ++ String.fromInt (List.length model.levels) ++ " made"
                 )
+            ]
+        ]
+
+
+{-| Everyone's ideas and bugs, to vote on. Signed-in players only.
+-}
+ideasPage : Model -> Html Msg
+ideasPage model =
+    div [ class "overlay home" ]
+        [ div [ class "top-bar" ]
+            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ]
+            , muteButton model
+            ]
+        , div [ class "card ideas-page" ]
+            [ h2 [] [ text "💡 Ideas & bugs" ]
+            , case model.account of
+                Just _ ->
+                    div []
+                        [ p [ class "muted" ] [ text "Tap ▲ if you want it, ▼ if you don't. The most wanted go to the top." ]
+                        , button [ class "btn primary idea-send", E.onClick (OpenPanel FeedbackP) ] [ text "＋ Send your idea" ]
+                        , Html.map IdeasMsg (Ideas.view model.ideas)
+                        ]
+
+                Nothing ->
+                    div [ class "ideas-locked" ]
+                        [ p [] [ text "Sign in to see everyone's ideas and vote for your favorites." ]
+                        , div [ class "actions" ]
+                            [ button [ class "btn primary big", E.onClick (OpenPanel ClaimP) ] [ text "Claim your name" ]
+                            , button [ class "link", E.onClick (OpenPanel LoginP) ] [ text "Log in" ]
+                            , button [ class "link", E.onClick (OpenPanel FeedbackP) ] [ text "Just send an idea" ]
+                            ]
+                        ]
             ]
         ]
 

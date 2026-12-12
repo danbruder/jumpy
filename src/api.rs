@@ -417,6 +417,23 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             }
             Ok(json!({}))
         }
+        // Everyone's ideas and bugs, most wanted first, for claimed names only.
+        "ideas" => {
+            let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            Ok(json!({"ideas": feedback::public(&app.db.read(), &me.key)?}))
+        }
+        // Vote an idea up (1), down (-1) or take the vote back (0). One vote
+        // per claimed name per idea.
+        "voteIdea" => {
+            let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            limit(app, "vote", &me.key, limits::VOTE, "Whoa, lots of votes! Take a breather.")?;
+            let id = body["id"].as_i64().ok_or_else(|| oops("That idea is gone."))?;
+            let vote = body["vote"].as_i64().unwrap_or(0).signum();
+            if !feedback::vote(&app.db.write(), id, &me.key, vote)? {
+                return Err(oops("That idea is gone."));
+            }
+            Ok(json!({"ideas": feedback::public(&app.db.read(), &me.key)?}))
+        }
         // ---- The admin page (admins' claimed names only).
         "adminOverview" => {
             admin(app, body)?;

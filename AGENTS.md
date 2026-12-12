@@ -27,6 +27,10 @@ Backend (`src/`):
 - `feedback.rs`: ideas, bug reports and other notes players send from the
   home page (RPC `sendFeedback`, guests too, rate limited per IP); admins
   read them on `/admin`'s Feedback tab (`adminFeedback` marks done/deletes).
+  Claimed names see them on `/ideas` (frontend `Ideas.elm`, RPCs `ideas` and
+  `voteIdea`): one up/down vote each, sorted by ups minus downs. Notes
+  `names::not_for_kids` flags (links, contact details, rude words) stay
+  admin-only.
 - `scores.rs`: the leaderboard (SQLite). `db.rs` + `src/migrations/`.
 
 Frontend (`frontend/src/`):

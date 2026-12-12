@@ -1046,6 +1046,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn signed_in_players_vote_on_ideas() {
+        let app = app();
+        let claim = |name: &str| rpc_req("claim", json!({"name": name, "password": "hopper123"}));
+        let (_, v) = send(&app, claim("Ann")).await;
+        let ann = v["token"].as_str().unwrap().to_string();
+        let (_, v) = send(&app, claim("Bo")).await;
+        let bo = v["token"].as_str().unwrap().to_string();
+        for m in ["a pirate zone", "more hats", "see www.example.com", "a moon zone"] {
+            send(&app, rpc_req("sendFeedback", json!({"message": m, "name": "Cy"}))).await;
+        }
+
+        // Guests can't see the list or vote.
+        let (s, _) = send(&app, rpc_req("ideas", json!({}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _) = send(&app, rpc_req("voteIdea", json!({"id": 1, "vote": 1}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+
+        // Signed in: newest first while nobody has voted; links stay hidden.
+        let (_, v) = send(&app, rpc_req("ideas", json!({"token": ann}))).await;
+        let msgs = |v: &serde_json::Value| v["ideas"].as_array().unwrap().iter().map(|n| n["message"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(msgs(&v), ["a moon zone", "more hats", "a pirate zone"]);
+        assert!(v["ideas"][0].get("net").is_none());
+        let id_of = |v: &serde_json::Value, m: &str| v["ideas"].as_array().unwrap().iter().find(|n| n["message"] == m).unwrap()["id"].as_i64().unwrap();
+        let (pirate, hats, moon) = (id_of(&v, "a pirate zone"), id_of(&v, "more hats"), id_of(&v, "a moon zone"));
+
+        // Two ups beat one up; a down sinks below no votes.
+        send(&app, rpc_req("voteIdea", json!({"token": ann, "id": pirate, "vote": 1}))).await;
+        send(&app, rpc_req("voteIdea", json!({"token": bo, "id": pirate, "vote": 1}))).await;
+        send(&app, rpc_req("voteIdea", json!({"token": bo, "id": hats, "vote": 1}))).await;
+        let (s, v) = send(&app, rpc_req("voteIdea", json!({"token": ann, "id": moon, "vote": -1}))).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(msgs(&v), ["a pirate zone", "more hats", "a moon zone"]);
+        assert_eq!(v["ideas"][0]["up"], 2);
+        assert_eq!(v["ideas"][0]["mine"], 1);
+        assert_eq!(v["ideas"][2]["down"], 1);
+
+        // Voting again changes your vote rather than adding one; 0 takes it back.
+        send(&app, rpc_req("voteIdea", json!({"token": ann, "id": pirate, "vote": -1}))).await;
+        let (_, v) = send(&app, rpc_req("voteIdea", json!({"token": ann, "id": moon, "vote": 0}))).await;
+        // A tie on score goes to the one more people wanted.
+        assert_eq!(msgs(&v), ["more hats", "a pirate zone", "a moon zone"]);
+        let pirate_row = &v["ideas"][1];
+        assert_eq!((pirate_row["up"].as_i64(), pirate_row["down"].as_i64(), pirate_row["mine"].as_i64()), (Some(1), Some(1), Some(-1)));
+        let (_, v) = send(&app, rpc_req("ideas", json!({"token": bo}))).await;
+        assert_eq!(v["ideas"][1]["mine"], 1, "Bo sees their own vote");
+
+        // The hidden one can't be voted on, and neither can one that's gone.
+        let (s, _) = send(&app, rpc_req("voteIdea", json!({"token": ann, "id": 3, "vote": 1}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _) = send(&app, rpc_req("voteIdea", json!({"token": ann, "id": 99, "vote": 1}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn admin_page_is_locked_down() {
         let res = router(app()).oneshot(Request::get("/admin").body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);

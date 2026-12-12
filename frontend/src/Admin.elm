@@ -59,6 +59,9 @@ type alias Note =
     , net : String
     , at : String
     , done : Bool
+    , public : Bool
+    , up : Int
+    , down : Int
     }
 
 
@@ -129,6 +132,9 @@ overviewDecoder =
                 |> field "net" D.string
                 |> field "at" D.string
                 |> field "done" D.bool
+                |> field "public" D.bool
+                |> field "up" D.int
+                |> field "down" D.int
     in
     D.succeed Overview
         |> field "players" D.int
@@ -919,6 +925,11 @@ feedbackTab now model d =
                       else
                         text ""
                     , span [ class "muted small" ] [ text (flag n.country) ]
+                    , if n.public then
+                        span [ class "badge", A.title (String.fromInt n.up ++ " up, " ++ String.fromInt n.down ++ " down") ] [ text ("▲" ++ String.fromInt n.up ++ " ▼" ++ String.fromInt n.down) ]
+
+                      else
+                        span [ class "badge warn", A.title "Has a link, contact details or a rude word, so players don't see it on /ideas" ] [ text "Admins only" ]
                     , span [ class "grow" ] []
                     , span [ class "muted small" ] [ text (ago now n.at) ]
                     ]

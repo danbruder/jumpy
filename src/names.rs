@@ -120,18 +120,28 @@ pub fn message(raw: &str) -> Result<String, &'static str> {
     if text.chars().count() > MAX_MESSAGE {
         return Err("That's too long. Keep it short and sweet.");
     }
-    let lower = text.to_lowercase();
-    if ["http", "www.", ".com", ".net", ".org", ".io", ".gg", "@", "discord", "snapchat", "insta", "tiktok"].iter().any(|w| lower.contains(w)) {
-        return Err("Links and contact details can't be sent.");
-    }
-    if text.chars().filter(|c| c.is_ascii_digit()).count() >= 7 {
-        return Err("Numbers like that can't be sent.");
-    }
-    // Word by word, so "it's hit" isn't read as one rude word.
-    if text.split(|c: char| c.is_whitespace()).any(rude) || rude_spaced(&text) {
-        return Err("That's not a kind thing to send. Try something else!");
+    if let Some(why) = not_for_kids(&text) {
+        return Err(why);
     }
     Ok(text)
+}
+
+/// Why some text can't be shown to other players: a link, contact details
+/// or something rude. `None` when it's fine. Watchers' messages and the
+/// public ideas list both use it.
+pub fn not_for_kids(text: &str) -> Option<&'static str> {
+    let lower = text.to_lowercase();
+    if ["http", "www.", ".com", ".net", ".org", ".io", ".gg", "@", "discord", "snapchat", "insta", "tiktok"].iter().any(|w| lower.contains(w)) {
+        return Some("Links and contact details can't be sent.");
+    }
+    if text.chars().filter(|c| c.is_ascii_digit()).count() >= 7 {
+        return Some("Numbers like that can't be sent.");
+    }
+    // Word by word, so "it's hit" isn't read as one rude word.
+    if text.split(|c: char| c.is_whitespace()).any(rude) || rude_spaced(text) {
+        return Some("That's not a kind thing to send. Try something else!");
+    }
+    None
 }
 
 /// Letters spaced out to dodge the filter ("f u c k").
