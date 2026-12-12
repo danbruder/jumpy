@@ -1123,3 +1123,9 @@ a.chip-btn { text-decoration: none; }
 .builder-saved { font-size: 13px; font-weight: 800; color: #1f9a68; white-space: nowrap; min-width: 60px; text-align: center; }
 .lv-claim { margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: #fff4cf; text-align: center; }
 .lv-claim p { margin: 0 0 8px; font-weight: 700; font-size: 14px; }
+
+/* Friends' names open their page. */
+.friend-link { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-weight: 800; color: inherit; cursor: pointer; text-align: left; }
+.friend-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.friend-page-act { margin-left: auto; }
+.friend-page-act .friend-status.on { color: #1f9a68; }

@@ -146,6 +146,19 @@ pub fn friends(conn: &Connection, me: &str, limit: i64) -> Result<Vec<Value>> {
     Ok(out)
 }
 
+/// One friend's levels, newest first, names checked like messages.
+pub fn of_friend(conn: &Connection, key: &str, limit: i64) -> Result<Vec<Value>> {
+    let mut st = conn.prepare("SELECT code, name FROM built_levels WHERE account = ?1 ORDER BY created_at DESC LIMIT ?2")?;
+    let rows = st.query_map(params![key, limit], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out = vec![];
+    for row in rows {
+        let (code, name) = row?;
+        let name = crate::names::message(&name).unwrap_or_else(|_| "A level".into());
+        out.push(json!({"code": code, "name": name}));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

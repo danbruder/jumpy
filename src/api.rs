@@ -362,6 +362,24 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
             Ok(json!({"levels": levels::friends(&app.db.read(), &me.key, 50)?}))
         }
+        // A friend's page: their hopper, best, average, recent runs and
+        // the levels they built. Friends only (accepted, neither banned).
+        "friendPage" => {
+            let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            let them = accounts::key_of(body["name"].as_str().unwrap_or(""));
+            let db = app.db.read();
+            if them.is_empty() || !accounts::are_friends(&db, &me.key, &them)? {
+                return Err(oops("Only your friends' pages open."));
+            }
+            let (name, skin): (String, String) =
+                db.query_row("SELECT name, skin FROM accounts WHERE key = ?1", [&them], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let (best, runs, total) = scores::stats(&db, &them)?;
+            let recent = scores::recent(&db, &them, 40)?;
+            Ok(json!({
+                "name": name, "skin": skin, "best": best, "runs": runs, "total": total, "recent": recent,
+                "levels": levels::of_friend(&db, &them, 50)?,
+            }))
+        }
         // Your best (as the leaderboard shows it) and your average.
         "myStats" => {
             let b: TokenIn = parse(body)?;

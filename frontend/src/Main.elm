@@ -154,6 +154,7 @@ type Page
     | Favorites
     | BuilderPage
     | LevelPlay String
+    | FriendPage String
     | IdeasPage
 
 
@@ -168,6 +169,11 @@ leaderboard; as a guest, this device's.
 -}
 type alias Stats =
     { best : Int, runs : Int, total : Int, recent : List Int }
+
+
+{-| A friend's page: what your own Me page shows, for them. -}
+type alias FriendInfo =
+    { name : String, skin : String, stats : Stats, levels : List { code : String, name : String } }
 
 
 type alias Flags =
@@ -396,6 +402,7 @@ type alias Model =
     , levelSent : LevelChanges
     , levelBusy : Bool
     , confirmRemove : Maybe String
+    , friendInfo : Maybe (Result String FriendInfo)
     , levelBack : String
     , codeBox : Bool
     }
@@ -621,6 +628,7 @@ init flags url key =
             , levelSent = noChanges
             , levelBusy = False
             , confirmRemove = Nothing
+            , friendInfo = Nothing
             , levelBack = "/"
             , codeBox = False
             }
@@ -684,6 +692,15 @@ route url model =
 
         [ "levels" ] ->
             route { url | path = "/me" } model
+
+        [ "friend", n ] ->
+            let
+                name =
+                    Url.percentDecode n |> Maybe.withDefault n
+            in
+            ( { left | page = FriendPage name, shop = False, friendInfo = Nothing }
+            , Cmd.batch [ leaving, fetchFriendInfo model name ]
+            )
 
         [ "me" ] ->
             ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [], syncLevels model model.levels [], fetchFriendLevels model ] )
@@ -1027,6 +1044,8 @@ type Msg
     | ToggleCodeBox
     | RemixLevel String String
     | AskRemove (Maybe String)
+    | OpenFriend String
+    | GotFriendInfo (Result String FriendInfo)
     | RaceLevel String
     | Unfav Fav
     | InstallReady Bool
@@ -1332,6 +1351,9 @@ update msg model =
                     ( model, Cmd.none )
 
                 IdeasPage ->
+                    ( model, Cmd.none )
+
+                FriendPage _ ->
                     ( model, Cmd.none )
 
                 BuilderPage ->
@@ -1814,6 +1836,12 @@ update msg model =
               else
                 Nav.pushUrl model.key "/me"
             )
+
+        OpenFriend n ->
+            ( { model | panel = Nothing }, Nav.pushUrl model.key ("/friend/" ++ Url.percentEncode n) )
+
+        GotFriendInfo r ->
+            ( { model | friendInfo = Just r }, Cmd.none )
 
         AskRemove c ->
             ( { model | confirmRemove = c }, Cmd.none )
@@ -2413,11 +2441,9 @@ myStats model =
 {-| A line graph of your recent runs, oldest on the left, with your
 average as a dashed line.
 -}
-runsGraph : Model -> Html Msg
-runsGraph model =
+runsGraph : Stats -> Html Msg
+runsGraph st =
     let
-        st =
-            myStats model
 
         pts =
             st.recent
@@ -3056,6 +3082,9 @@ view model =
             Favorites ->
                 favoritesPage model
 
+            FriendPage n ->
+                friendPage n model
+
             IdeasPage ->
                 ideasPage model
 
@@ -3072,7 +3101,7 @@ view model =
 
           else
             text ""
-        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites && model.page /= BuilderPage && model.page /= IdeasPage then
+        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites && model.page /= BuilderPage && model.page /= IdeasPage && not (isFriendPage model.page) then
             zoneBanner model
 
           else
@@ -3255,7 +3284,11 @@ panelView panel model =
                     li [ class "friend" ]
                         (friendAvatar f
                             :: span [ class "friend-name" ]
-                                [ text f.name
+                                [ if f.status == "friend" then
+                                    button [ class "friend-link", E.onClick (OpenFriend f.name) ] [ text f.name ]
+
+                                  else
+                                    text f.name
                                 , span [ class "friend-status" ]
                                     [ text
                                         (if f.status == "incoming" then
@@ -3526,7 +3559,7 @@ friendsCard model =
                                 li [ class "friend" ]
                                     [ friendAvatar f
                                     , span [ class "friend-name" ]
-                                        [ text f.name
+                                        [ button [ class "friend-link", E.onClick (OpenFriend f.name) ] [ text f.name ]
                                         , span [ class "friend-status" ]
                                             [ text
                                                 (if f.inRoom then
@@ -5430,7 +5463,7 @@ favoritesPage model =
 
               else
                 text ""
-            , runsGraph model
+            , runsGraph (myStats model)
             ]
         , div [ class "card favs-page levels-page" ]
             (h2 [] [ text "🎮 My levels" ]
@@ -5754,3 +5787,126 @@ friendLevelRow _ l =
         [ button [ class "lv-small", E.onClick (RemixLevel l.code l.name), A.title "Make your own copy to change" ] [ text "🎨 Remix" ]
         , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "▶ Play" ]
         ]
+
+
+
+-- A FRIEND'S PAGE
+
+
+fetchFriendInfo : Model -> String -> Cmd Msg
+fetchFriendInfo model name =
+    if model.token /= "" && model.online then
+        rpc "friendPage"
+            [ ( "token", JE.string model.token ), ( "name", JE.string name ) ]
+            GotFriendInfo
+            (D.map4 FriendInfo
+                (D.field "name" D.string)
+                (D.field "skin" D.string)
+                (D.map4 Stats (D.field "best" D.int) (D.field "runs" D.int) (D.field "total" D.int) (D.field "recent" (D.list D.int)))
+                (D.field "levels" (D.list (D.map2 (\c n -> { code = c, name = n }) (D.field "code" D.string) (D.field "name" D.string))))
+            )
+
+    else
+        Cmd.none
+
+
+{-| Their hopper, best, average and runs, and the levels they made: play
+them or remix them into your own. Friends only.
+-}
+friendPage : String -> Model -> Html Msg
+friendPage name model =
+    let
+        now =
+            model.friends |> List.filter (\f -> f.status == "friend" && String.toLower f.name == String.toLower name) |> List.head
+
+        top =
+            div [ class "top-bar" ] [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ] ]
+    in
+    case model.friendInfo of
+        Just (Ok info) ->
+            div [ class "overlay home" ]
+                [ top
+                , div [ class "card favs-page me-page" ]
+                    [ div [ class "me-head" ]
+                        [ span [ class "me-pip", A.attribute "aria-hidden" "true" ] [ Draw.skinPreview info.skin 0 ]
+                        , h2 [] [ text info.name ]
+                        , case now of
+                            Just f ->
+                                span [ class "friend-page-act" ]
+                                    [ if f.inRoom || f.solo then
+                                        joinButton f
+
+                                      else
+                                        span [ classList [ ( "friend-status", True ), ( "on", f.online ) ] ] [ text (if f.online then "online" else "offline") ]
+                                    ]
+
+                            Nothing ->
+                                text ""
+                        ]
+                    , if info.stats.best > 0 then
+                        p [ class "best" ]
+                            [ text ("Best: " ++ String.fromInt info.stats.best)
+                            , if info.stats.runs > 0 then
+                                span [ class "avg" ] [ text (" · Average: " ++ String.fromInt (round (toFloat info.stats.total / toFloat info.stats.runs))) ]
+
+                              else
+                                text ""
+                            ]
+
+                      else
+                        text ""
+                    , if List.length info.stats.recent < 2 then
+                        p [ class "muted small-note" ] [ text (info.name ++ " hasn't played many runs yet.") ]
+
+                      else
+                        runsGraph info.stats
+                    ]
+                , div [ class "card favs-page levels-page" ]
+                    [ h2 [] [ text ("🛠️ Levels " ++ info.name ++ " made") ]
+                    , if List.isEmpty info.levels then
+                        div [ class "lv-empty" ] [ span [ class "lv-empty-icon", A.attribute "aria-hidden" "true" ] [ text "🛠️" ], p [] [ text "No levels yet." ] ]
+
+                      else
+                        ul [ class "lv-list" ]
+                            (List.map
+                                (\l ->
+                                    levelTile (levelIcons l.code)
+                                        l.name
+                                        (levelSize l.code)
+                                        [ button [ class "lv-small", E.onClick (RemixLevel l.code l.name), A.title "Make your own copy to change" ] [ text "🎨 Remix" ]
+                                        , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "▶ Play" ]
+                                        ]
+                                )
+                                info.levels
+                            )
+                    ]
+                ]
+
+        Just (Err e) ->
+            div [ class "overlay home" ] [ top, div [ class "card favs-page" ] [ p [] [ text e ] ] ]
+
+        Nothing ->
+            div [ class "overlay home" ]
+                [ top
+                , div [ class "card favs-page" ]
+                    [ p [ class "muted" ]
+                        [ text
+                            (if model.account == Nothing then
+                                "Sign in to see your friends' pages."
+
+                             else
+                                "Loading…"
+                            )
+                        ]
+                    ]
+                ]
+
+
+isFriendPage : Page -> Bool
+isFriendPage page =
+    case page of
+        FriendPage _ ->
+            True
+
+        _ ->
+            False
