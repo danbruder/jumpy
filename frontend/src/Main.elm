@@ -375,6 +375,7 @@ type alias Model =
     , emotes : List Emote
     , toast : Maybe ( String, Float )
     , banner : Maybe ( Int, Float )
+    , cheerSign : Maybe ( String, Float )
     , live : Maybe ( Int, Int )
     , token : String
     , account : Maybe String
@@ -609,6 +610,7 @@ init flags url key =
             , emotes = []
             , toast = Nothing
             , banner = Nothing
+            , cheerSign = Nothing
             , live = Nothing
             , token = flags.token
             , admin = False
@@ -2410,6 +2412,13 @@ frame now model0 =
                         && run2.me.dead == Nothing
                         && not run2.watching
 
+                -- Every 100 hops a sign drops from the sky to cheer you on.
+                milestone =
+                    run2.me.best // 100 > run.me.best // 100
+                        && run2.me.best > 0
+                        && (run2.me.dead == Nothing || run2.race || run2.explore)
+                        && not run2.watching
+
                 -- "You passed Ann!" when your best goes past someone's.
                 passed =
                     case ( model.page, model.room ) of
@@ -2462,6 +2471,12 @@ frame now model0 =
 
                             else
                                 model.banner
+                        , cheerSign =
+                            if milestone then
+                                Just ( cheerWord (run2.me.best // 100 + round now), now )
+
+                            else
+                                model.cheerSign |> Maybe.andThen (\( w, at ) -> if now - at < 3000 then Just ( w, at ) else Nothing)
                     }
             in
             ( updated
@@ -2469,6 +2484,9 @@ frame now model0 =
                 [ cmd
                 , if arrived then
                     sound "zone"
+
+                  else if milestone then
+                    sound "cheer"
 
                   else
                     Cmd.none
@@ -3308,7 +3326,7 @@ view model =
           else
             text ""
         , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites && model.page /= BuilderPage && model.page /= IdeasPage && not (isFriendPage model.page) && not (isWatchBuild model.page) then
-            zoneBanner model
+            div [] [ zoneBanner model, cheerSignView model ]
 
           else
             text ""
@@ -3900,6 +3918,48 @@ zoneBanner model =
                 div [ class ("zone-banner z" ++ String.fromInt z) ]
                     [ span [ class "zone-small" ] [ text "You made it to" ]
                     , span [ class "zone-big" ] [ text (zoneName z ++ "!") ]
+                    ]
+
+            else
+                text ""
+
+        Nothing ->
+            text ""
+
+
+{-| The words on the sign that drops in every 100 hops.
+-}
+cheerWord : Int -> String
+cheerWord n =
+    case modBy 5 n of
+        0 ->
+            "Niceeeee"
+
+        1 ->
+            "Awesome"
+
+        2 ->
+            "Good job"
+
+        3 ->
+            "Go Go GO!!"
+
+        _ ->
+            "Keep going!"
+
+
+{-| A sign on two ropes that drops from the sky, swings, and lifts away.
+Up top, never over the hopper, and never catches taps.
+-}
+cheerSignView : Model -> Html msg
+cheerSignView model =
+    case model.cheerSign of
+        Just ( word, at ) ->
+            if model.now - at < 2800 then
+                div [ class "cheer-sign", A.attribute "role" "status" ]
+                    [ span [ class "cheer-rope left" ] []
+                    , span [ class "cheer-rope right" ] []
+                    , span [ class "cheer-board" ] [ text word ]
                     ]
 
             else

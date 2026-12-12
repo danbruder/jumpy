@@ -551,6 +551,38 @@ input {
   100% { opacity: 0; transform: translate(-50%, -24px) scale(0.9); }
 }
 
+/* Every 100 hops: a sign on two ropes drops from the sky, swings, lifts away.
+   Sits up top (below the score and zone banner), never over the hopper, never catches taps. */
+.cheer-sign {
+  position: fixed; left: 50%; top: 0; z-index: 5;
+  width: min(76vw, 290px); height: calc(240px + var(--safe-t));
+  pointer-events: none; transform: translateX(-50%); transform-origin: 50% 0;
+  animation: cheer-drop 2.8s both;
+}
+.cheer-rope {
+  position: absolute; top: 0; bottom: 34px; width: 4px; border-radius: 2px;
+  background: repeating-linear-gradient(180deg, #c9a6ff 0 7px, #a982ea 7px 12px);
+}
+.cheer-rope.left { left: 18%; } .cheer-rope.right { right: 18%; }
+.cheer-board {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding: 10px 16px 12px; border-radius: 18px; white-space: nowrap;
+  background: linear-gradient(180deg, #ff8fc4, #ff7ab8 55%, #f2629f);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.35), 0 5px 0 #c94585, var(--shadow);
+  font-family: var(--display); font-weight: 800; font-size: clamp(26px, 8vw, 36px); line-height: 1.1;
+  color: #fff; -webkit-text-stroke: 1.5px rgba(160, 40, 100, 0.55); paint-order: stroke fill;
+  text-shadow: 0 3px 0 rgba(160, 40, 100, 0.4);
+}
+@keyframes cheer-drop {
+  0% { opacity: 1; transform: translate(-50%, -110%) rotate(0deg); animation-timing-function: cubic-bezier(0.3, 0, 0.6, 1); }
+  20% { transform: translate(-50%, 4%) rotate(-3deg); animation-timing-function: ease-out; }
+  30% { transform: translate(-50%, -2%) rotate(2.5deg); }
+  42% { transform: translate(-50%, 0) rotate(-1.5deg); }
+  54% { transform: translate(-50%, 0) rotate(0.8deg); }
+  76% { opacity: 1; transform: translate(-50%, 0) rotate(0deg); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.4); }
+  100% { opacity: 0.6; transform: translate(-50%, -110%) rotate(0deg); }
+}
 /* ------------------------------------------------------------ who's online */
 
 .live { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 10px 0 0; font-size: 13px; font-weight: 800; color: var(--ink-2); }
