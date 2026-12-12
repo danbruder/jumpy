@@ -1121,3 +1121,5 @@ a.chip-btn { text-decoration: none; }
 .friends-online.none { color: var(--muted); background: var(--paper-2); }
 .friends-online.none .live-dot { background: var(--muted); animation: none; }
 .builder-saved { font-size: 13px; font-weight: 800; color: #1f9a68; white-space: nowrap; min-width: 60px; text-align: center; }
+.lv-claim { margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: #fff4cf; text-align: center; }
+.lv-claim p { margin: 0 0 8px; font-weight: 700; font-size: 14px; }

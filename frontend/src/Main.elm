@@ -392,9 +392,23 @@ type alias Model =
     , copiedLevel : Maybe String
     , friendLevels : List FriendLevel
     , levelTab : LevelTab
+    , levelQueue : LevelChanges
+    , levelSent : LevelChanges
+    , levelBusy : Bool
     , levelBack : String
     , codeBox : Bool
     }
+
+
+{-| Level changes not on the server yet: saved (or renamed) and taken out.
+-}
+type alias LevelChanges =
+    { add : List Level.Saved, remove : List String }
+
+
+noChanges : LevelChanges
+noChanges =
+    { add = [], remove = [] }
 
 
 {-| The tabs on the levels page. -}
@@ -602,6 +616,9 @@ init flags url key =
             , copiedLevel = Nothing
             , friendLevels = []
             , levelTab = MadeTab
+            , levelQueue = noChanges
+            , levelSent = noChanges
+            , levelBusy = False
             , levelBack = "/"
             , codeBox = False
             }
@@ -998,6 +1015,7 @@ type Msg
     | PlayFav Fav
     | BuilderMsg Builder.Msg
     | GotLevels (Result String (List Level.Saved))
+    | LevelsSaved (Result String (List Level.Saved))
     | RemoveLevel String
     | CopyLevel String
     | LevelDraft String
@@ -1760,7 +1778,27 @@ update msg model =
             )
 
         GotLevels (Ok l) ->
-            ( { model | levels = l }, saveLevels l )
+            if model.levelBusy || model.levelQueue /= noChanges then
+                -- A save is on its way; its answer has the newer list.
+                ( model, Cmd.none )
+
+            else
+                ( { model | levels = l }, saveLevels l )
+
+        LevelsSaved (Ok l) ->
+            let
+                m =
+                    { model | levelBusy = False, levelSent = noChanges }
+            in
+            if m.levelQueue == noChanges then
+                ( { m | levels = l }, saveLevels l )
+
+            else
+                flushLevels m
+
+        LevelsSaved (Err _) ->
+            -- Keep what didn't go; it goes with the next change.
+            ( { model | levelBusy = False, levelSent = noChanges, levelQueue = mergeChanges model.levelQueue model.levelSent }, Cmd.none )
 
         GotLevels (Err _) ->
             ( model, Cmd.none )
@@ -1797,7 +1835,8 @@ update msg model =
                 l =
                     List.filter (\x -> x.code /= c) model.levels
             in
-            ( { model | levels = l }, Cmd.batch [ saveLevels l, syncLevels model [] [ c ] ] )
+            queueLevels [] [ c ] { model | levels = l }
+                |> addCmd (saveLevels l)
 
         CopyLevel c ->
             -- Copied in today's (shortest) spelling.
@@ -5343,6 +5382,14 @@ favoritesPage model =
                       else
                         ul [ class "lv-list" ] (List.map (levelRow model) model.levels)
                     , note model.levelNote
+                    , if model.account == Nothing then
+                        div [ class "lv-claim" ]
+                            [ p [] [ text "These are only on this device and can get lost. Claim your name to keep your levels safe forever." ]
+                            , button [ class "btn small primary", E.onClick (OpenPanel ClaimP) ] [ text "Claim your name" ]
+                            ]
+
+                      else
+                        text ""
                     , codeBox (levelCodeForm model)
                     ]
 
@@ -5442,9 +5489,43 @@ saveLevel c name replaces model =
                 :: List.filter (\x -> x.code /= c && not (List.member x.code gone)) model.levels
                 |> List.take 200
     in
-    ( { model | levels = l }
-    , Cmd.batch [ saveLevels l, syncLevels model (List.take 1 l) gone ]
-    )
+    queueLevels (List.take 1 l) gone { model | levels = l }
+        |> addCmd (saveLevels l)
+
+
+{-| Signed in, each change goes to your account, one request at a time
+in order, so a slow answer never brings back an older list.
+-}
+queueLevels : List Level.Saved -> List String -> Model -> ( Model, Cmd Msg )
+queueLevels add remove model =
+    if model.account == Nothing || model.token == "" then
+        ( model, Cmd.none )
+
+    else
+        flushLevels { model | levelQueue = mergeChanges model.levelQueue { add = add, remove = remove } }
+
+
+{-| Newer changes (second) win over older ones (first). -}
+mergeChanges : LevelChanges -> LevelChanges -> LevelChanges
+mergeChanges old new =
+    let
+        newCodes =
+            List.map .code new.add
+    in
+    { add = new.add ++ List.filter (\x -> not (List.member x.code newCodes) && not (List.member x.code new.remove)) old.add
+    , remove = new.remove ++ List.filter (\c -> not (List.member c newCodes) && not (List.member c new.remove)) old.remove
+    }
+
+
+flushLevels : Model -> ( Model, Cmd Msg )
+flushLevels model =
+    if model.levelBusy || model.levelQueue == noChanges || not model.online || model.token == "" then
+        ( model, Cmd.none )
+
+    else
+        ( { model | levelBusy = True, levelSent = model.levelQueue, levelQueue = noChanges }
+        , levelsRpc model.token model.levelQueue.add model.levelQueue.remove LevelsSaved
+        )
 
 
 {-| "Level 3" when you've made two: the first number no level of yours
@@ -5469,12 +5550,20 @@ and ones taken out, and take back the whole list.
 syncLevels : Model -> List Level.Saved -> List String -> Cmd Msg
 syncLevels model add remove =
     if model.account /= Nothing && model.token /= "" && model.online then
+        levelsRpc model.token add remove GotLevels
+
+    else
+        Cmd.none
+
+
+levelsRpc : String -> List Level.Saved -> List String -> (Result String (List Level.Saved) -> Msg) -> Cmd Msg
+levelsRpc token add remove toMsg =
         rpc "levels"
-            [ ( "token", JE.string model.token )
+            [ ( "token", JE.string token )
             , ( "add", JE.list (\l -> JE.object [ ( "code", JE.string l.code ), ( "name", JE.string l.name ), ( "at", JE.int (round l.at) ) ]) add )
             , ( "remove", JE.list JE.string remove )
             ]
-            GotLevels
+            toMsg
             (D.field "levels"
                 (D.list
                     (D.map3 Level.Saved
@@ -5484,9 +5573,6 @@ syncLevels model add remove =
                     )
                 )
             )
-
-    else
-        Cmd.none
 
 
 levelRow : Model -> Level.Saved -> Html Msg
