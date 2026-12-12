@@ -95,6 +95,7 @@ fn friends_json(app: &App, me: &str) -> Result<Vec<Value>> {
                 "roomFull": room.as_ref().is_some_and(|r| app.hub.is_full(r)),
                 "solo": friend && room.is_none() && app.solos.playing(&f.key),
                 "roomMode": room.as_ref().map(|r| app.hub.mode(r)),
+                "building": if friend { app.solos.building(&f.key).map(|(code, name)| json!({"code": code, "name": name})) } else { None },
             })
         })
         .collect())

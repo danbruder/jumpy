@@ -279,12 +279,26 @@ async fn live_loop(app: App, socket: WebSocket, origin: moderation::Origin) {
                             app.presence.pulse.bump();
                         }
                     }
+                    // The level they're building, for friends to watch.
+                    (Some("buildState"), Some(a)) => {
+                        let Some(code) = levels::clean_code(&v["code"]) else { continue };
+                        let name = names::message(v["name"].as_str().unwrap_or("")).unwrap_or_else(|_| "A level".into());
+                        if app.solos.build(&a.key, code, name) {
+                            app.presence.pulse.bump();
+                        }
+                    }
+                    (Some("buildEnd"), Some(a)) => {
+                        if app.solos.end_build(&a.key) {
+                            app.presence.pulse.bump();
+                        }
+                    }
                     (None, _) => {
                         // Who's signed in on this tab.
                         let token = v["token"].as_str().unwrap_or("");
                         let now = accounts::by_token(&app.db.read(), token).ok().flatten();
                         if let Some(old) = me.as_ref().filter(|o| now.as_ref().map(|n| &n.key) != Some(&o.key)) {
                             app.solos.end(&old.key);
+                            app.solos.end_build(&old.key);
                         }
                         if let Some(a) = &now {
                             let arrival = moderation::clean_arrival(&v["arrival"]);
@@ -326,6 +340,9 @@ async fn live_loop(app: App, socket: WebSocket, origin: moderation::Origin) {
     }
     if let Some(a) = me {
         app.solos.end(&a.key);
+        if app.solos.end_build(&a.key) {
+            app.presence.pulse.bump();
+        }
     }
     app.presence.leave(tab);
 }

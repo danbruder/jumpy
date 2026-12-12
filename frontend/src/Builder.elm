@@ -1,4 +1,4 @@
-module Builder exposing (Model, Msg, Out(..), code, fromCode, init, update, view)
+module Builder exposing (Model, Msg, Out(..), code, fromCode, init, update, view, watchView)
 
 {-| The level builder (`/build`): pick a world and the kind of the next
 row, add it, take rows out, then play it, save it or share its code. Each
@@ -433,4 +433,21 @@ preview now wrap model =
                 ]
             , ul [ class "bl-rows" ] (List.map label (List.range 0 (n + 2) |> List.reverse))
             ]
+        ]
+
+
+
+{-| Watching a friend build: their level, live, with nothing to tap.
+-}
+watchView : Float -> (Msg -> msg) -> Html msg -> String -> Model -> Html msg
+watchView now wrap back who model =
+    div [ class "builder-page builder-watch" ]
+        [ header [ class "builder-bar" ]
+            [ back
+            , span [ class "builder-watch-title" ]
+                [ b [] [ text ("👀 " ++ who ++ " is building") ]
+                , span [] [ text (" · " ++ (if String.trim model.name == "" then "a level" else model.name) ++ " · " ++ String.fromInt (List.length model.rows) ++ (if List.length model.rows == 1 then " row" else " rows")) ]
+                ]
+            ]
+        , div [ class "builder-main" ] [ preview now wrap model ]
         ]

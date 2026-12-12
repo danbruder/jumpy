@@ -1129,3 +1129,9 @@ a.chip-btn { text-decoration: none; }
 .friend-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 .friend-page-act { margin-left: auto; }
 .friend-page-act .friend-status.on { color: #1f9a68; }
+
+/* Watching a friend build: the preview only, nothing to tap. */
+.builder-watch .bl-remove { display: none; }
+.builder-watch .bl-rows { pointer-events: none; }
+.builder-watch-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.builder-watch-title span { color: var(--muted); font-weight: 700; }

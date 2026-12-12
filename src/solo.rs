@@ -42,11 +42,13 @@ pub struct Solos {
     pub tx: broadcast::Sender<(String, Event)>,
     /// Cheers for a player from their watchers: (whose run, message).
     pub cheers: broadcast::Sender<(String, String)>,
+    /// Levels being built right now, for friends to watch: key -> (code, name).
+    builds: Arc<Mutex<HashMap<String, (String, String)>>>,
 }
 
 impl Default for Solos {
     fn default() -> Solos {
-        Solos { runs: Arc::default(), watchers: Arc::default(), pairs: Arc::default(), next_pair: Arc::default(), tx: broadcast::channel(512).0, cheers: broadcast::channel(128).0 }
+        Solos { runs: Arc::default(), watchers: Arc::default(), pairs: Arc::default(), next_pair: Arc::default(), tx: broadcast::channel(512).0, cheers: broadcast::channel(128).0, builds: Arc::default() }
     }
 }
 
@@ -179,6 +181,28 @@ impl Solos {
     /// How many are watching this player.
     pub fn watching(&self, key: &str) -> usize {
         self.watchers.lock().unwrap().get(key).copied().unwrap_or(0)
+    }
+
+    /// They're in the builder with this level (code already cleaned, name
+    /// already checked). Returns whether anything changed.
+    pub fn build(&self, key: &str, code: String, name: String) -> bool {
+        let mut b = self.builds.lock().unwrap();
+        let now = (code, name);
+        if b.get(key) == Some(&now) {
+            return false;
+        }
+        b.insert(key.into(), now);
+        true
+    }
+
+    /// They left the builder. Returns whether they were in it.
+    pub fn end_build(&self, key: &str) -> bool {
+        self.builds.lock().unwrap().remove(key).is_some()
+    }
+
+    /// The level they're building right now: (code, name).
+    pub fn building(&self, key: &str) -> Option<(String, String)> {
+        self.builds.lock().unwrap().get(key).cloned()
     }
 
     /// Whether they're on the solo page right now.

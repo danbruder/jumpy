@@ -155,6 +155,7 @@ type Page
     | BuilderPage
     | LevelPlay String
     | FriendPage String
+    | WatchBuild String
     | IdeasPage
 
 
@@ -314,7 +315,7 @@ emptyForm =
 
 
 type alias Friend =
-    { name : String, status : String, online : Bool, inRoom : Bool, roomFull : Bool, roomMode : String, solo : Bool }
+    { name : String, status : String, online : Bool, inRoom : Bool, roomFull : Bool, roomMode : String, solo : Bool, building : Maybe ( String, String ) }
 
 
 type alias Account =
@@ -403,6 +404,7 @@ type alias Model =
     , levelBusy : Bool
     , confirmRemove : Maybe String
     , friendInfo : Maybe (Result String FriendInfo)
+    , watchB : Maybe ( String, Builder.Model )
     , levelBack : String
     , codeBox : Bool
     }
@@ -454,6 +456,7 @@ gotLive v model =
                 , watchers = l.watchers
                 , watcherNames = l.watcherNames
               }
+                |> syncWatch
             , if newScores then
                 Cmd.batch [ fetchScores, fetchDaily model.today ]
 
@@ -629,6 +632,7 @@ init flags url key =
             , levelBusy = False
             , confirmRemove = Nothing
             , friendInfo = Nothing
+            , watchB = Nothing
             , levelBack = "/"
             , codeBox = False
             }
@@ -674,6 +678,9 @@ route url model =
                 LevelPlay _ ->
                     soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
 
+                BuilderPage ->
+                    soloSend (JE.object [ ( "type", JE.string "buildEnd" ) ])
+
                 _ ->
                     Cmd.none
     in
@@ -693,6 +700,13 @@ route url model =
         [ "levels" ] ->
             route { url | path = "/me" } model
 
+        [ "watchbuild", n ] ->
+            let
+                name =
+                    Url.percentDecode n |> Maybe.withDefault n
+            in
+            ( syncWatch { left | page = WatchBuild name, shop = False, watchB = Nothing }, leaving )
+
         [ "friend", n ] ->
             let
                 name =
@@ -710,18 +724,19 @@ route url model =
                 b =
                     model.builder
             in
-            ( { left
-                | page = BuilderPage
-                , shop = False
-                , builder =
-                    if b.editing == Nothing && String.trim b.name == "" then
-                        { b | name = defaultLevelName model }
+            withBuildState
+                ( { left
+                    | page = BuilderPage
+                    , shop = False
+                    , builder =
+                        if b.editing == Nothing && String.trim b.name == "" then
+                            { b | name = defaultLevelName model }
 
-                    else
-                        b
-              }
-            , leaving
-            )
+                        else
+                            b
+                  }
+                , leaving
+                )
 
         [ "build", c ] ->
             let
@@ -730,7 +745,7 @@ route url model =
             in
             case Builder.fromCode lc (List.filter (\l -> l.code == lc) model.levels |> List.head) of
                 Just b ->
-                    ( { left | page = BuilderPage, builder = b, shop = False }, leaving )
+                    withBuildState ( { left | page = BuilderPage, builder = b, shop = False }, leaving )
 
                 Nothing ->
                     ( { left | page = BuilderPage, shop = False }, leaving )
@@ -1356,6 +1371,9 @@ update msg model =
                 FriendPage _ ->
                     ( model, Cmd.none )
 
+                WatchBuild _ ->
+                    ( model, Cmd.none )
+
                 BuilderPage ->
                     ( model, Cmd.none )
 
@@ -1773,7 +1791,7 @@ update msg model =
                     ( m, Nav.pushUrl model.key ("/level/" ++ c) )
 
                 Just (Builder.SaveIt sv) ->
-                    if sv.name == "" then
+                    (if sv.name == "" then
                         -- No name yet: it gets the next "Level N".
                         let
                             nm =
@@ -1781,8 +1799,10 @@ update msg model =
                         in
                         saveLevel sv.code nm sv.replaces { m | builder = { b | name = nm } }
 
-                    else
+                     else
                         saveLevel sv.code sv.name sv.replaces m
+                    )
+                        |> (\( m2, c2 ) -> ( m2, Cmd.batch [ c2, buildState m2 ] ))
 
                 Just (Builder.CopyIt c) ->
                     ( m, copyText (model.origin ++ "/level/" ++ c) )
@@ -2529,7 +2549,7 @@ fetchFriends model =
 
 friendDecoder : D.Decoder Friend
 friendDecoder =
-    D.map7 Friend
+    D.map8 Friend
         (D.field "name" D.string)
         (D.field "status" D.string)
         (D.field "online" D.bool)
@@ -2537,6 +2557,7 @@ friendDecoder =
         (D.oneOf [ D.field "roomFull" D.bool, D.succeed False ])
         (D.oneOf [ D.field "roomMode" D.string, D.succeed "" ])
         (D.oneOf [ D.field "solo" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "building" (D.nullable (D.map2 Tuple.pair (D.field "code" D.string) (D.field "name" D.string))), D.succeed Nothing ])
 
 
 accountDecoder : D.Decoder Account
@@ -3085,6 +3106,9 @@ view model =
             FriendPage n ->
                 friendPage n model
 
+            WatchBuild n ->
+                watchBuildPage n model
+
             IdeasPage ->
                 ideasPage model
 
@@ -3101,7 +3125,7 @@ view model =
 
           else
             text ""
-        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites && model.page /= BuilderPage && model.page /= IdeasPage && not (isFriendPage model.page) then
+        , if model.page /= Home && model.page /= AdminPage && model.page /= Leaderboard && model.page /= Favorites && model.page /= BuilderPage && model.page /= IdeasPage && not (isFriendPage model.page) && not (isWatchBuild model.page) then
             zoneBanner model
 
           else
@@ -3303,6 +3327,9 @@ panelView panel model =
                                          else if f.solo then
                                             "playing solo"
 
+                                         else if f.building /= Nothing then
+                                            "building a level"
+
                                          else if f.online then
                                             "online"
 
@@ -3362,7 +3389,7 @@ panelView panel model =
                             ++ List.map
                                 (\f ->
                                     row f
-                                        [ if f.inRoom || f.solo then
+                                        [ if f.inRoom || f.solo || f.building /= Nothing then
                                             joinButton f
 
                                           else
@@ -3411,7 +3438,7 @@ friendAvatar : Friend -> Html msg
 friendAvatar f =
     let
         on =
-            f.online || f.inRoom || f.solo
+            f.online || f.inRoom || f.solo || f.building /= Nothing
     in
     span [ classList [ ( "friend-avatar", True ), ( "on", on ) ], A.attribute "aria-hidden" "true" ]
         [ text (String.left 1 f.name |> String.toUpper)
@@ -3442,7 +3469,10 @@ roomStatus f =
 -}
 joinButton : Friend -> Html Msg
 joinButton f =
-    if not f.inRoom then
+    if not f.inRoom && not f.solo && f.building /= Nothing then
+        a [ class "btn small", A.href ("/watchbuild/" ++ Url.percentEncode f.name) ] [ text "👀 Watch" ]
+
+    else if not f.inRoom then
         a [ class "btn small", A.href ("/watch/" ++ Url.percentEncode f.name) ] [ text "👀 Watch" ]
 
     else if f.roomFull then
@@ -3471,7 +3501,7 @@ friendRank f =
     if f.inRoom && not f.roomFull then
         0
 
-    else if f.solo then
+    else if f.solo || f.building /= Nothing then
         1
 
     else if f.inRoom then
@@ -3568,6 +3598,9 @@ friendsCard model =
                                                  else if f.solo then
                                                     "playing solo"
 
+                                                 else if f.building /= Nothing then
+                                                    "building a level"
+
                                                  else if f.online then
                                                     "online"
 
@@ -3576,7 +3609,7 @@ friendsCard model =
                                                 )
                                             ]
                                         ]
-                                    , if f.inRoom || f.solo then
+                                    , if f.inRoom || f.solo || f.building /= Nothing then
                                         joinButton f
 
                                       else
@@ -5833,7 +5866,7 @@ friendPage name model =
                         , case now of
                             Just f ->
                                 span [ class "friend-page-act" ]
-                                    [ if f.inRoom || f.solo then
+                                    [ if f.inRoom || f.solo || f.building /= Nothing then
                                         joinButton f
 
                                       else
@@ -5910,3 +5943,105 @@ isFriendPage page =
 
         _ ->
             False
+
+
+
+isWatchBuild : Page -> Bool
+isWatchBuild page =
+    case page of
+        WatchBuild _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Tell friends what you're building (a signed-in page; the server
+ignores guests).
+-}
+buildState : Model -> Cmd Msg
+buildState model =
+    if model.page == BuilderPage && not (List.isEmpty model.builder.rows) then
+        soloSend
+            (JE.object
+                [ ( "type", JE.string "buildState" )
+                , ( "code", JE.string (Builder.code model.builder) )
+                , ( "name", JE.string model.builder.name )
+                ]
+            )
+
+    else
+        Cmd.none
+
+
+{-| Watching a friend build: keep a copy of their level as it is now,
+rebuilt only when it changes.
+-}
+syncWatch : Model -> Model
+syncWatch model =
+    case model.page of
+        WatchBuild who ->
+            let
+                now =
+                    model.friends
+                        |> List.filter (\f -> String.toLower f.name == String.toLower who)
+                        |> List.head
+                        |> Maybe.andThen .building
+            in
+            case now of
+                Just ( c, name ) ->
+                    if Maybe.map Tuple.first model.watchB == Just c then
+                        case model.watchB of
+                            Just ( _, b ) ->
+                                { model | watchB = Just ( c, { b | name = name } ) }
+
+                            Nothing ->
+                                model
+
+                    else
+                        case Builder.fromCode c Nothing of
+                            Just b ->
+                                { model | watchB = Just ( c, { b | name = name } ) }
+
+                            Nothing ->
+                                model
+
+                Nothing ->
+                    { model | watchB = Nothing }
+
+        _ ->
+            model
+
+
+watchBuildPage : String -> Model -> Html Msg
+watchBuildPage who model =
+    let
+        back =
+            button [ class "icon-btn", E.onClick (OpenFriend who), A.attribute "aria-label" ("Back to " ++ who ++ "'s page") ] [ text "←" ]
+    in
+    case model.watchB of
+        Just ( _, b ) ->
+            Builder.watchView model.now (\_ -> NoOp) back who b
+
+        Nothing ->
+            div [ class "overlay home" ]
+                [ div [ class "top-bar" ] [ button [ class "chip-btn", E.onClick (OpenFriend who) ] [ text ("← " ++ who) ] ]
+                , div [ class "card favs-page lv-empty" ]
+                    [ span [ class "lv-empty-icon", A.attribute "aria-hidden" "true" ] [ text "🛠️" ]
+                    , p []
+                        [ text
+                            (if model.account == Nothing then
+                                "Sign in to watch your friends build."
+
+                             else
+                                who ++ " isn't building right now. This page shows their level as soon as they start."
+                            )
+                        ]
+                    ]
+                ]
+
+
+
+withBuildState : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+withBuildState ( m, c ) =
+    ( m, Cmd.batch [ c, buildState m ] )
