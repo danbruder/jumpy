@@ -86,7 +86,6 @@ type Msg
     | Clear
     | Name String
     | Play
-    | Save
     | Copy
     | Friends
 
@@ -103,8 +102,9 @@ type Out
 update : Msg -> Model -> ( Model, Maybe Out )
 update msg model =
     let
+        -- Every change saves itself, in place of the version before it.
         changed m =
-            ( rebuild { m | copied = False, saved = False }, Nothing )
+            autosave (rebuild { m | copied = False })
     in
     case msg of
         PickWorld z ->
@@ -162,7 +162,12 @@ update msg model =
             changed { model | rows = [], editing = Nothing, name = "", at = Nothing }
 
         Name s ->
-            ( { model | name = String.left 30 s, saved = False }, Nothing )
+            -- A blank name waits until you type one (or add a row).
+            if String.trim s == "" then
+                ( { model | name = s }, Nothing )
+
+            else
+                autosave { model | name = String.left 30 s }
 
         Play ->
             if List.isEmpty model.rows then
@@ -170,15 +175,6 @@ update msg model =
 
             else
                 ( model, Just (PlayIt (code model)) )
-
-        Save ->
-            if List.isEmpty model.rows then
-                ( model, Nothing )
-
-            else
-                ( { model | editing = Just (code model), saved = True }
-                , Just (SaveIt { code = code model, name = nameOr model, replaces = model.editing })
-                )
 
         Friends ->
             if List.isEmpty model.rows then
@@ -195,13 +191,19 @@ update msg model =
                 ( { model | copied = True }, Just (CopyIt (code model)) )
 
 
-nameOr : Model -> String
-nameOr model =
-    if String.trim model.name == "" then
-        "My level"
+{-| Save the level as it is now, replacing the version it was edited
+from. An empty level isn't saved. A blank name is filled in by the page
+(it knows how many levels you have).
+-}
+autosave : Model -> ( Model, Maybe Out )
+autosave model =
+    if List.isEmpty model.rows then
+        ( { model | saved = False }, Nothing )
 
     else
-        String.trim model.name
+        ( { model | editing = Just (code model), saved = True }
+        , Just (SaveIt { code = code model, name = String.trim model.name, replaces = model.editing })
+        )
 
 
 
@@ -260,13 +262,13 @@ view now wrap homeLink model =
                 ]
                 []
             , button [ class "btn primary small", E.onClick (wrap Play), A.disabled (n == 0) ] [ text "▶ Play" ]
-            , button [ class "btn small", E.onClick (wrap Save), A.disabled (n == 0) ]
+            , span [ classList [ ( "builder-saved", True ), ( "on", model.saved ) ], A.title "Your level saves itself as you build" ]
                 [ text
                     (if model.saved then
-                        "Saved ✓"
+                        "✓ Saved"
 
                      else
-                        "Save"
+                        ""
                     )
                 ]
             ]

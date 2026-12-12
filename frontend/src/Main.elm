@@ -601,7 +601,7 @@ init flags url key =
             , levelDraft = ""
             , copiedLevel = Nothing
             , friendLevels = []
-            , levelTab = FavTab
+            , levelTab = MadeTab
             , levelBack = "/"
             , codeBox = False
             }
@@ -670,7 +670,22 @@ route url model =
             ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [], syncLevels model model.levels [], fetchFriendLevels model ] )
 
         [ "build" ] ->
-            ( { left | page = BuilderPage, shop = False }, leaving )
+            let
+                b =
+                    model.builder
+            in
+            ( { left
+                | page = BuilderPage
+                , shop = False
+                , builder =
+                    if b.editing == Nothing && String.trim b.name == "" then
+                        { b | name = defaultLevelName model }
+
+                    else
+                        b
+              }
+            , leaving
+            )
 
         [ "build", c ] ->
             let
@@ -1715,7 +1730,16 @@ update msg model =
                     ( m, Nav.pushUrl model.key ("/level/" ++ c) )
 
                 Just (Builder.SaveIt sv) ->
-                    saveLevel sv.code sv.name sv.replaces m
+                    if sv.name == "" then
+                        -- No name yet: it gets the next "Level N".
+                        let
+                            nm =
+                                defaultLevelName m
+                        in
+                        saveLevel sv.code nm sv.replaces { m | builder = { b | name = nm } }
+
+                    else
+                        saveLevel sv.code sv.name sv.replaces m
 
                 Just (Builder.CopyIt c) ->
                     ( m, copyText (model.origin ++ "/level/" ++ c) )
@@ -1790,7 +1814,7 @@ update msg model =
                         ( m, cmd ) =
                             saveLevel (Level.code rows) "A friend's level" Nothing model
                     in
-                    ( { m | levelDraft = "", levelNote = Just "Added to your levels." }, cmd )
+                    ( { m | levelDraft = "", levelNote = Just "Added to your levels." }, Cmd.batch [ cmd, sound "coin" ] )
 
                 Nothing ->
                     ( { model | levelNote = Just "That isn't a built level's code. Check it and try again." }, Cmd.none )
@@ -5365,8 +5389,8 @@ favoritesPage model =
         , div [ class "card favs-page levels-page" ]
             (h2 [] [ text "🎮 My levels" ]
                 :: div [ class "lv-tabs" ]
-                    [ tab FavTab "⭐ Favorites" (List.length model.favs)
-                    , tab MadeTab "🛠️ I made" (List.length model.levels)
+                    [ tab MadeTab "🛠️ I made" (List.length model.levels)
+                    , tab FavTab "⭐ Favorites" (List.length model.favs)
                     , tab FriendsTab "👯 Friends" (List.length model.friendLevels)
                     ]
                 :: body
@@ -5419,8 +5443,24 @@ saveLevel c name replaces model =
                 |> List.take 200
     in
     ( { model | levels = l }
-    , Cmd.batch [ saveLevels l, syncLevels model (List.take 1 l) gone, sound "coin" ]
+    , Cmd.batch [ saveLevels l, syncLevels model (List.take 1 l) gone ]
     )
+
+
+{-| "Level 3" when you've made two: the first number no level of yours
+is called yet.
+-}
+defaultLevelName : Model -> String
+defaultLevelName model =
+    let
+        free n =
+            if List.any (\l -> l.name == "Level " ++ String.fromInt n) model.levels then
+                free (n + 1)
+
+            else
+                "Level " ++ String.fromInt n
+    in
+    free (List.length model.levels + 1)
 
 
 {-| Signed in, the levels you built live on your account: send new ones
