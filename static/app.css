@@ -398,6 +398,20 @@ input {
 .skin-name { font-family: var(--display); font-weight: 800; font-size: 17px; }
 .skin-price { font-size: 13px; font-weight: 800; color: var(--muted); }
 .worlds-head { margin: 4px 0 0; }
+/* Tabs (Hoppers / Worlds) and the hopper filters stay at the top while
+   the list scrolls under them. */
+.shop-top {
+  position: sticky; top: calc(-18px - var(--safe-t)); z-index: 1; margin: -22px -22px 0; padding: 14px 16px 10px;
+  background: var(--paper); border-radius: var(--r) var(--r) 0 0; box-shadow: 0 6px 8px -6px rgba(43, 36, 51, 0.18);
+}
+.shop-tabs { margin: 0; }
+.shop-tabs .tab { font-size: 16px; padding: 8px 14px; }
+.skin-filters { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+.skin-filter {
+  appearance: none; border: 2px solid transparent; cursor: pointer; font: inherit; font-weight: 800; font-size: 14px;
+  padding: 5px 12px; border-radius: 999px; background: var(--paper-2); color: var(--muted); white-space: nowrap;
+}
+.skin-filter.on { background: #fff4d1; border-color: var(--sun); color: var(--ink); }
 .biomes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 16px; }
 .biome {
   appearance: none; cursor: pointer; font: inherit; color: var(--ink); text-align: left;

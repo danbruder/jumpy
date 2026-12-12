@@ -367,6 +367,8 @@ type alias Model =
     , fullMore : Bool
     , fullLoading : Bool
     , shop : Bool
+    , shopTab : String
+    , shopFilter : String
     , install : String
     , emotes : List Emote
     , toast : Maybe ( String, Float )
@@ -598,6 +600,8 @@ init flags url key =
             , fullMore = False
             , fullLoading = False
             , shop = False
+            , shopTab = "hoppers"
+            , shopFilter = "all"
             , install = flags.install
             , emotes = []
             , toast = Nothing
@@ -1040,6 +1044,8 @@ type Msg
     | GotFriendRoom (Result String String)
     | GuestChecked (Result String Bool)
     | CloseShop
+    | ShopTab String
+    | ShopFilter String
     | Wear String
     | ToggleBiome Int
     | Buy String Int
@@ -1726,6 +1732,12 @@ update msg model =
 
         CloseShop ->
             ( { model | shop = False }, Cmd.none )
+
+        ShopTab t ->
+            ( { model | shopTab = t }, Cmd.none )
+
+        ShopFilter f ->
+            ( { model | shopFilter = f }, Cmd.none )
 
         ToggleBiome z ->
             let
@@ -4452,12 +4464,84 @@ shop : Model -> Html Msg
 shop model =
     div [ class "overlay center shop-wrap" ]
         [ div [ class "card shop" ]
-            [ div [ class "shop-head" ]
-                [ h2 [] [ text "Hoppers" ]
-                , coinChip model.coins
+            [ div [ class "shop-top" ]
+                [ div [ class "shop-head" ]
+                    [ div [ class "tabs shop-tabs", A.attribute "role" "tablist" ]
+                        [ shopTabBtn model "hoppers" "🐸 Hoppers"
+                        , shopTabBtn model "worlds" "🌍 Worlds"
+                        ]
+                    , coinChip model.coins
+                    ]
+                , if model.shopTab == "hoppers" then
+                    div [ class "skin-filters" ]
+                        (List.map
+                            (\( f, label ) ->
+                                button [ classList [ ( "skin-filter", True ), ( "on", model.shopFilter == f ) ], E.onClick (ShopFilter f), A.attribute "aria-pressed" (if model.shopFilter == f then "true" else "false") ] [ text label ]
+                            )
+                            [ ( "all", "All" ), ( "mine", "Yours" ), ( "animals", "Animals" ), ( "sea", "Sea" ), ( "fun", "Fun" ) ]
+                        )
+
+                  else
+                    text ""
                 ]
-            , p [ class "muted" ] [ text "Grab Jumpbux on the road to unlock more." ]
-            , div [ class "skins" ]
+            , if model.shopTab == "hoppers" then
+                hoppersTab model
+
+              else
+                worldsTab model
+            , button [ class "btn primary big", E.onClick CloseShop ] [ text "Done" ]
+            ]
+        ]
+
+
+shopTabBtn : Model -> String -> String -> Html Msg
+shopTabBtn model t label =
+    button
+        [ classList [ ( "tab", True ), ( "on", model.shopTab == t ) ]
+        , E.onClick (ShopTab t)
+        , A.attribute "role" "tab"
+        , A.attribute "aria-selected" (if model.shopTab == t then "true" else "false")
+        ]
+        [ text label ]
+
+
+{-| Which group a hopper is in, for the picker's filters. -}
+skinKind : String -> String
+skinKind id =
+    if List.member id [ "fish", "tropical", "turtle", "squid", "dolphin", "whale" ] then
+        "sea"
+
+    else if List.member id [ "bunny", "pig", "dog", "panda", "penguin", "fox", "parrot", "giraffe", "lion", "frog", "duck", "cat" ] then
+        "animals"
+
+    else
+        "fun"
+
+
+hoppersTab : Model -> Html Msg
+hoppersTab model =
+    let
+        owns id =
+            id == "pip" || List.member id model.owned
+
+        shown =
+            skins
+                |> List.filter
+                    (\( id, _, _ ) ->
+                        case model.shopFilter of
+                            "mine" ->
+                                owns id
+
+                            "all" ->
+                                True
+
+                            f ->
+                                skinKind id == f
+                    )
+    in
+    div []
+        [ p [ class "muted" ] [ text "Grab Jumpbux on the road to unlock more." ]
+        , div [ class "skins" ]
                 (List.map
                     (\( id, label, price ) ->
                         let
@@ -4498,10 +4582,15 @@ shop model =
                                 )
                             ]
                     )
-                    skins
+                    shown
                 )
-            , h2 [ class "worlds-head" ] [ text "Worlds" ]
-            , p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. The daily challenge picks its own four worlds each day." ]
+            ]
+
+
+worldsTab : Model -> Html Msg
+worldsTab model =
+    div []
+            [ p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. The daily challenge picks its own four worlds each day." ]
             , div [ class "biomes" ]
                 (List.map
                     (\z ->
@@ -4520,9 +4609,7 @@ shop model =
                     )
                     World.allZones
                 )
-            , button [ class "btn primary big", E.onClick CloseShop ] [ text "Done" ]
             ]
-        ]
 
 
 score : Run -> Html msg
