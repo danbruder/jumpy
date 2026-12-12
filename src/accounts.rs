@@ -88,6 +88,8 @@ pub fn check_password(p: &str) -> Result<()> {
 fn clean_owned(owned: &[String]) -> Vec<String> {
     let mut v: Vec<String> = SKINS.iter().filter(|s| owned.iter().any(|o| o == *s)).map(|s| s.to_string()).collect();
     v.dedup();
+    // Worlds bought with Jumpbux ride along as "z<zone>".
+    v.extend(crate::rooms::ZONES.iter().map(|z| format!("z{z}")).filter(|z| owned.contains(z)));
     v
 }
 
@@ -355,6 +357,12 @@ pub fn are_friends(conn: &Connection, a: &str, b: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bought_worlds_are_kept() {
+        let owned: Vec<String> = ["fox", "z9", "z99", "zap", "z12"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(clean_owned(&owned), vec!["fox", "z9", "z12"]);
+    }
 
     fn wallet() -> Wallet<'static> {
         Wallet { coins: 50, owned: &[], skin: "pip" }

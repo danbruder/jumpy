@@ -872,7 +872,7 @@ startSolo model =
                                 World.initWith fav.zones fav.seed
 
                             Nothing ->
-                                World.initWith model.biomes (modBy 2147483647 (round model.now))
+                                World.initWith (myZones model) (modBy 2147483647 (round model.now))
                 , startAt = model.now
                 , me = newHopper 5
                 , fog = -5
@@ -1051,6 +1051,7 @@ type Msg
     | ShopFilter String
     | Wear String
     | ToggleBiome Int
+    | BuyWorld Int
     | Buy String Int
     | ToggleMute
     | ToggleExplore
@@ -1190,7 +1191,7 @@ update msg model =
             ( { model | panel = Nothing }
             , Http.post
                 { url = "/rpc/createRoom"
-                , body = Http.jsonBody (JE.object [ ( "mode", JE.string mode ), ( "zones", JE.list JE.int model.biomes ) ])
+                , body = Http.jsonBody (JE.object [ ( "mode", JE.string mode ), ( "zones", JE.list JE.int (myZones model) ) ])
                 , expect = Http.expectJson RoomCreated (D.field "id" D.string)
                 }
             )
@@ -1743,13 +1744,21 @@ update msg model =
             ( { model | shopFilter = f }, Cmd.none )
 
         ToggleBiome z ->
+            if not (worldUnlocked model z) then
+                ( model, Cmd.none )
+
+            else
             let
+                -- What's on now: the picked worlds you've unlocked.
+                mine =
+                    myZones model
+
                 next =
-                    if List.member z model.biomes then
-                        List.filter ((/=) z) model.biomes
+                    if List.member z mine then
+                        List.filter ((/=) z) mine
 
                     else
-                        List.filter (\b -> b == z || List.member b model.biomes) World.allZones
+                        List.filter (\b -> b == z || List.member b mine) World.allZones
             in
             if List.isEmpty next then
                 -- Keep at least one.
@@ -1769,6 +1778,29 @@ update msg model =
                         { model | skin = skin }
                 in
                 ( m, wallet m )
+
+            else
+                ( model, Cmd.none )
+
+        BuyWorld z ->
+            let
+                price =
+                    worldPrice z
+
+                key =
+                    "z" ++ String.fromInt z
+            in
+            if model.coins >= price && not (worldUnlocked model z) then
+                let
+                    m =
+                        { model | coins = model.coins - price, owned = key :: model.owned }
+                in
+                -- Bought, and switched on right away.
+                if List.member z (myZones m) then
+                    ( m, Cmd.batch [ wallet m, sound "best" ] )
+
+                else
+                    Tuple.mapSecond (\c -> Cmd.batch [ wallet m, sound "best", c ]) (update (ToggleBiome z) m)
 
             else
                 ( model, Cmd.none )
@@ -4610,25 +4642,116 @@ hoppersTab model =
             ]
 
 
+{-| What a world costs to unlock. Everyone has Sunny Meadows, The Big
+City, Dusty Dunes and Winter Land; the more exotic, the more Jumpbux.
+-}
+worldPrice : Int -> Int
+worldPrice z =
+    case z of
+        9 ->
+            20
+
+        3 ->
+            30
+
+        6 ->
+            40
+
+        14 ->
+            50
+
+        4 ->
+            60
+
+        7 ->
+            70
+
+        11 ->
+            80
+
+        15 ->
+            90
+
+        5 ->
+            100
+
+        16 ->
+            110
+
+        13 ->
+            120
+
+        12 ->
+            150
+
+        _ ->
+            if List.member z freeZones then
+                0
+
+            else
+                100
+
+
+freeZones : List Int
+freeZones =
+    [ 0, 10, 2, 1 ]
+
+
+worldUnlocked : Model -> Int -> Bool
+worldUnlocked model z =
+    worldPrice z == 0 || List.member ("z" ++ String.fromInt z) model.owned
+
+
+{-| The worlds your solo runs (and rooms you start) go through: the ones
+you picked that you've unlocked, or the free ones if that leaves none.
+-}
+myZones : Model -> List Int
+myZones model =
+    case List.filter (worldUnlocked model) model.biomes of
+        [] ->
+            List.filter (\z -> List.member z freeZones) World.allZones
+
+        zs ->
+            zs
+
+
 worldsTab : Model -> Html Msg
 worldsTab model =
     div []
-            [ p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. The daily challenge always goes through the usual worlds." ]
+            [ p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. Unlock more with Jumpbux. The daily challenge always goes through every usual world, so you get a peek." ]
             , div [ class "biomes" ]
                 (List.map
                     (\z ->
                         let
+                            unlocked =
+                                worldUnlocked model z
+
                             on =
-                                List.member z model.biomes
+                                unlocked && List.member z (myZones model)
+
+                            price =
+                                worldPrice z
                         in
-                        button
-                            [ classList [ ( "biome", True ), ( "on", on ), ( "z" ++ String.fromInt z, True ) ]
-                            , E.onClick (ToggleBiome z)
-                            , A.attribute "aria-pressed" (if on then "true" else "false")
-                            ]
-                            [ span [ class "biome-name" ] [ text (zoneName z) ]
-                            , span [ class "biome-check", A.attribute "aria-hidden" "true" ] [ text (if on then "✓" else "") ]
-                            ]
+                        if unlocked then
+                            button
+                                [ classList [ ( "biome", True ), ( "on", on ), ( "z" ++ String.fromInt z, True ) ]
+                                , E.onClick (ToggleBiome z)
+                                , A.attribute "aria-pressed" (if on then "true" else "false")
+                                ]
+                                [ span [ class "biome-name" ] [ text (zoneName z) ]
+                                , span [ class "biome-check", A.attribute "aria-hidden" "true" ] [ text (if on then "✓" else "") ]
+                                ]
+
+                        else
+                            button
+                                [ classList [ ( "biome", True ), ( "locked", True ), ( "z" ++ String.fromInt z, True ) ]
+                                , E.onClick (BuyWorld z)
+                                , A.disabled (model.coins < price)
+                                , A.attribute "aria-label" ("Unlock " ++ zoneName z ++ " for " ++ String.fromInt price ++ " Jumpbux")
+                                ]
+                                [ span [ class "biome-name" ] [ text (zoneName z) ]
+                                , span [ class "biome-price" ] [ coinChip price ]
+                                ]
                     )
                     World.allZones
                 )
