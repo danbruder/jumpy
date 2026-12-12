@@ -1070,7 +1070,13 @@ layer t taken r pips fx =
         coins =
             r.coins
                 |> List.filter (\c -> not (Set.member ( c, r.y ) taken))
-                |> List.map (coin t y)
+                |> List.map
+                    (if World.purpleCoin r then
+                        purpleCoin t y
+
+                     else
+                        coin t y
+                    )
     in
     coins ++ movers ++ List.map (effect y) fx ++ List.map pip pips
 
@@ -1096,6 +1102,42 @@ coin t y c =
         , ellipse [ A.cx (f cx), A.cy (f cy), A.rx (f (0.22 * squish)), A.ry "0.22", A.fill "#ffd23f" ] []
         , ellipse [ A.cx (f cx), A.cy (f cy), A.rx (f (0.12 * squish)), A.ry "0.12", A.fill "none", A.stroke "#f0b81f", A.strokeWidth "0.04" ] []
         , ellipse [ A.cx (f (cx - 0.07 * squish)), A.cy (f (cy - 0.08)), A.rx (f (0.04 * squish)), A.ry "0.06", A.fill "rgba(255,255,255,0.7)" ] []
+        ]
+
+
+{-| The rare metallic purple coin (worth 5): bigger, shinier, with a
+twinkle that catches the light now and then.
+-}
+purpleCoin : Float -> Float -> Int -> Svg msg
+purpleCoin t y c =
+    let
+        cx =
+            toFloat c + 0.5
+
+        bob =
+            sin (t * 3 + toFloat c) * 0.07
+
+        cy =
+            y + 0.3 + bob
+
+        squish =
+            0.55 + 0.45 * abs (cos (t * 2 + toFloat c))
+
+        tw =
+            max 0 (sin (t * 2.6 + toFloat c * 1.7)) ^ 6
+
+        twinkle sx sy s =
+            Svg.path [ A.d ("M" ++ f sx ++ " " ++ f (sy - s) ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f (sx + s) ++ " " ++ f sy ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f sx ++ " " ++ f (sy + s) ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f (sx - s) ++ " " ++ f sy ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f sx ++ " " ++ f (sy - s) ++ "Z"), A.fill "#ffffff" ] []
+    in
+    g [ A.class "purple-coin" ]
+        [ ellipse [ A.cx (f cx), A.cy (f (y + 0.74)), A.rx "0.21", A.ry "0.08", A.fill "rgba(0,0,0,0.2)" ] []
+        , ellipse [ A.cx (f cx), A.cy (f (cy + 0.035)), A.rx (f (0.26 * squish)), A.ry "0.26", A.fill "#5b2a99" ] []
+        , ellipse [ A.cx (f cx), A.cy (f cy), A.rx (f (0.26 * squish)), A.ry "0.26", A.fill "#9b5cf0" ] []
+        , ellipse [ A.cx (f cx), A.cy (f (cy + 0.06)), A.rx (f (0.24 * squish)), A.ry "0.17", A.fill "#7a3fd1", A.opacity "0.55" ] []
+        , ellipse [ A.cx (f cx), A.cy (f cy), A.rx (f (0.15 * squish)), A.ry "0.15", A.fill "none", A.stroke "#d9c2ff", A.strokeWidth "0.04" ] []
+        , Svg.text_ [ A.x (f cx), A.y (f (cy + 0.075)), A.textAnchor "middle", A.class "coin-five", A.transform ("translate(" ++ f cx ++ " 0) scale(" ++ f squish ++ " 1) translate(" ++ f -cx ++ " 0)") ] [ Svg.text "5" ]
+        , ellipse [ A.cx (f (cx - 0.09 * squish)), A.cy (f (cy - 0.1)), A.rx (f (0.05 * squish)), A.ry "0.075", A.fill "rgba(255,255,255,0.8)" ] []
+        , g [ A.opacity (f tw) ] [ twinkle (cx + 0.17 * squish) (cy - 0.18) (0.07 + tw * 0.05) ]
         ]
 
 
@@ -5077,6 +5119,13 @@ effect y e =
             g [ A.opacity (f (1 - k)) ]
                 [ Svg.text_ [ A.x (f cx), A.y (f (cy - 0.6 - k * 0.7)), A.textAnchor "middle", A.class "plus" ] [ Svg.text "+1" ]
                 , circle [ A.cx (f cx), A.cy (f (cy - 0.2)), A.r (f (0.1 + k * 0.5)), A.fill "none", A.stroke "#ffe27a", A.strokeWidth "0.05" ] []
+                ]
+
+        "coin5" ->
+            -- A big purple +5 and a ring of light.
+            g [ A.opacity (f (1 - k)) ]
+                [ Svg.text_ [ A.x (f cx), A.y (f (cy - 0.6 - k * 0.8)), A.textAnchor "middle", A.class "plus five" ] [ Svg.text "+5" ]
+                , circle [ A.cx (f cx), A.cy (f (cy - 0.2)), A.r (f (0.12 + k * 0.7)), A.fill "none", A.stroke "#c9a6ff", A.strokeWidth "0.06" ] []
                 ]
 
         "confetti" ->

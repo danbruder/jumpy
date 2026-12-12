@@ -3039,6 +3039,10 @@ step model t run =
         coinHere =
             me3.dead == Nothing && me3.hop >= 1 && List.member (round me3.x) (World.row me3.y world).coins && not (Set.member ( round me3.x, me3.y ) run.taken)
 
+        -- A purple coin is worth 5 and bursts into confetti.
+        purpleHere =
+            coinHere && World.purpleCoin (World.row me3.y world)
+
         -- Confetti the moment you beat your best.
         cheer =
             not run.cheered && soloPage model.page && prevBest >= 5 && me3.best > prevBest && me3.dead == Nothing
@@ -3054,7 +3058,10 @@ step model t run =
 
                   else
                     Cmd.none
-                , if coinHere then
+                , if purpleHere then
+                    sound "coin5"
+
+                  else if coinHere then
                     sound "coin"
 
                   else
@@ -3163,7 +3170,10 @@ step model t run =
         , sentAt = if resend then t else run.sentAt
         , fx =
             newFx
-                ++ (if coinHere then
+                ++ (if purpleHere then
+                        [ { x = me3.x, y = toFloat me3.y, kind = "coin5", at = t }, { x = me3.x, y = toFloat me3.y, kind = "confetti", at = t } ]
+
+                    else if coinHere then
                         [ { x = me3.x, y = toFloat me3.y, kind = "coin", at = t } ]
 
                     else
@@ -3190,7 +3200,10 @@ step model t run =
             else
                 run.taken
         , got =
-            if coinHere then
+            if purpleHere then
+                run.got + 5
+
+            else if coinHere then
                 run.got + 1
 
             else

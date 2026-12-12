@@ -66,6 +66,7 @@ module World exposing
     , cruise
     , raceLane
     , zone
+    , purpleCoin
     , initWith
     , allZones
     , dailyZones
@@ -1240,6 +1241,14 @@ withCoins chance where_ r =
 
     else
         r
+
+
+{-| Is this row's coin a rare metallic purple one (worth 5)? About 1
+coin in 13, picked from the row's own dice so every page agrees.
+-}
+purpleCoin : Row -> Bool
+purpleCoin r =
+    modBy 13 (r.look * 7 + r.y * 5) == 0
 
 
 {-| Which zone row y is in, for a world going through these zones (in
