@@ -395,6 +395,7 @@ type alias Model =
     , levelQueue : LevelChanges
     , levelSent : LevelChanges
     , levelBusy : Bool
+    , confirmRemove : Maybe String
     , levelBack : String
     , codeBox : Bool
     }
@@ -619,6 +620,7 @@ init flags url key =
             , levelQueue = noChanges
             , levelSent = noChanges
             , levelBusy = False
+            , confirmRemove = Nothing
             , levelBack = "/"
             , codeBox = False
             }
@@ -1024,6 +1026,7 @@ type Msg
     | OpenLevels LevelTab
     | ToggleCodeBox
     | RemixLevel String String
+    | AskRemove (Maybe String)
     | RaceLevel String
     | Unfav Fav
     | InstallReady Bool
@@ -1812,6 +1815,9 @@ update msg model =
                 Nav.pushUrl model.key "/me"
             )
 
+        AskRemove c ->
+            ( { model | confirmRemove = c }, Cmd.none )
+
         ToggleCodeBox ->
             ( { model | codeBox = not model.codeBox }, Cmd.none )
 
@@ -1835,7 +1841,7 @@ update msg model =
                 l =
                     List.filter (\x -> x.code /= c) model.levels
             in
-            queueLevels [] [ c ] { model | levels = l }
+            queueLevels [] [ c ] { model | levels = l, confirmRemove = Nothing }
                 |> addCmd (saveLevels l)
 
         CopyLevel c ->
@@ -5003,9 +5009,7 @@ leaderboardPage model =
     in
     div [ class "overlay home" ]
         [ div [ class "top-bar" ]
-            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ]
-            , muteButton model
-            ]
+            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ] ]
         , div [ class "card board full-board" ]
             [ h2 [] [ text "Leaderboard" ]
             , div [ class "tabs" ]
@@ -5267,9 +5271,7 @@ ideasPage : Model -> Html Msg
 ideasPage model =
     div [ class "overlay home" ]
         [ div [ class "top-bar" ]
-            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ]
-            , muteButton model
-            ]
+            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ] ]
         , div [ class "card ideas-page" ]
             [ h2 [] [ text "💡 Ideas & bugs" ]
             , case model.account of
@@ -5406,9 +5408,7 @@ favoritesPage model =
     in
     div [ class "overlay home" ]
         [ div [ class "top-bar" ]
-            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ]
-            , muteButton model
-            ]
+            [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ] ]
         , div [ class "card favs-page me-page" ]
             [ div [ class "me-head" ]
                 [ span [ class "me-pip", A.attribute "aria-hidden" "true" ] [ Draw.skinPreview model.skin 0 ]
@@ -5431,7 +5431,6 @@ favoritesPage model =
               else
                 text ""
             , runsGraph model
-            , a [ class "btn primary build-link", A.href "/build" ] [ text "🛠️ Build a level" ]
             ]
         , div [ class "card favs-page levels-page" ]
             (h2 [] [ text "🎮 My levels" ]
@@ -5577,15 +5576,24 @@ levelsRpc token add remove toMsg =
 
 levelRow : Model -> Level.Saved -> Html Msg
 levelRow model l =
-    levelTile (levelIcons l.code)
-        l.name
-        (levelSize l.code)
-        [ button [ class "icon-btn lv-x", E.onClick (RemoveLevel l.code), A.attribute "aria-label" ("Remove " ++ l.name), A.title "Remove" ] [ text "✕" ]
-        , button [ class "lv-small", E.onClick (CopyLevel l.code), A.title "Copy a link to send a friend" ]
-            [ text (if model.copiedLevel == Just l.code then "✓ Copied" else "🔗 Share") ]
-        , a [ class "lv-small", A.href ("/build/" ++ l.code) ] [ text "✏️ Edit" ]
-        , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "▶ Play" ]
-        ]
+    if model.confirmRemove == Just l.code then
+        levelTile (levelIcons l.code)
+            ("Delete " ++ l.name ++ "?")
+            "It's gone for good."
+            [ button [ class "lv-small", E.onClick (AskRemove Nothing) ] [ text "No" ]
+            , button [ class "btn small danger-fill", E.onClick (RemoveLevel l.code) ] [ text "Yes, delete" ]
+            ]
+
+    else
+        levelTile (levelIcons l.code)
+            l.name
+            (levelSize l.code)
+            [ button [ class "icon-btn lv-x", E.onClick (AskRemove (Just l.code)), A.attribute "aria-label" ("Delete " ++ l.name), A.title "Delete" ] [ text "✕" ]
+            , button [ class "lv-small", E.onClick (CopyLevel l.code), A.title "Copy a link to send a friend" ]
+                [ text (if model.copiedLevel == Just l.code then "✓ Copied" else "🔗 Share") ]
+            , a [ class "lv-small", A.href ("/build/" ++ l.code) ] [ text "✏️ Edit" ]
+            , a [ class "btn primary small", A.href ("/level/" ++ l.code) ] [ text "▶ Play" ]
+            ]
 
 
 {-| The worlds a built level goes through, as emoji. -}
