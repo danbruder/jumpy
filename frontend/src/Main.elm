@@ -661,9 +661,12 @@ route url model =
             ( { left | page = Leaderboard, full = [], fullMore = False, fullLoading = True, shop = False }, Cmd.batch [ leaving, fetchFull model 0 ] )
 
         [ "favorites" ] ->
-            route { url | path = "/levels" } model
+            route { url | path = "/me" } model
 
         [ "levels" ] ->
+            route { url | path = "/me" } model
+
+        [ "me" ] ->
             ( { left | page = Favorites, shop = False }, Cmd.batch [ leaving, syncFavs model [], syncLevels model model.levels [], fetchFriendLevels model ] )
 
         [ "build" ] ->
@@ -697,7 +700,7 @@ route url model =
                                     "/build"
 
                                 Favorites ->
-                                    "/levels"
+                                    "/me"
 
                                 LevelPlay _ ->
                                     model.levelBack
@@ -1744,7 +1747,7 @@ update msg model =
                 Cmd.none
 
               else
-                Nav.pushUrl model.key "/levels"
+                Nav.pushUrl model.key "/me"
             )
 
         ToggleCodeBox ->
@@ -3911,29 +3914,6 @@ home model =
                         )
                     ]
                 , notice model
-                , let
-                    -- Signed in: your account's record, the same best the
-                    -- leaderboard shows. A guest: this device's.
-                    st =
-                        case ( model.account, model.stats ) of
-                            ( Just _, Just s ) ->
-                                s
-
-                            _ ->
-                                { best = max model.best model.localRuns.best, runs = model.localRuns.runs, total = model.localRuns.total, recent = model.localRuns.recent }
-                  in
-                  if st.best > 0 then
-                    p [ class "best" ]
-                        [ text ("Your best: " ++ String.fromInt st.best)
-                        , if st.runs > 0 then
-                            span [ class "avg" ] [ text (" · Average: " ++ String.fromInt (round (toFloat st.total / toFloat st.runs))) ]
-
-                          else
-                            text ""
-                        ]
-
-                  else
-                    text ""
                 ]
                 , div [ class "card board" ]
                     [ div [ class "tabs" ]
@@ -5242,30 +5222,18 @@ ideasPage model =
         ]
 
 
-{-| On home: you. Your runs, and your levels behind three big buttons. -}
+{-| On home: one small card that opens your page (`/me`): your runs, your
+levels and the builder live there.
+-}
 meCard : Model -> Html Msg
 meCard model =
-    let
-        tile tab icon label count =
-            button [ class "me-tile", E.onClick (OpenLevels tab) ]
-                [ span [ class "me-tile-icon", A.attribute "aria-hidden" "true" ] [ text icon ]
-                , b [] [ text (String.fromInt count) ]
-                , span [] [ text label ]
-                ]
-    in
-    div [ class "card me-card" ]
-        [ div [ class "me-head" ]
-            [ span [ class "me-pip", A.attribute "aria-hidden" "true" ] [ Draw.skinPreview model.skin 0 ]
-            , h2 [] [ text (Maybe.withDefault "Me" model.account) ]
+    button [ class "card daily-card me-card", E.onClick (Go "/me") ]
+        [ span [ class "daily-icon me-pip", A.attribute "aria-hidden" "true" ] [ Draw.skinPreview model.skin 0 ]
+        , span [ class "daily-text" ]
+            [ b [] [ text (Maybe.withDefault "Me" model.account) ]
+            , span [] [ text "My runs, my levels, build a level" ]
             ]
-        , runsGraph model
-        , h3 [ class "me-sub" ] [ text "🎮 My levels" ]
-        , div [ class "me-tiles" ]
-            [ tile FavTab "⭐" "Favorites" (List.length model.favs)
-            , tile MadeTab "🛠️" "I made" (List.length model.levels)
-            , tile FriendsTab "👯" "Friends made" (List.length model.friendLevels)
-            ]
-        , a [ class "btn primary build-link", A.href "/build" ] [ text "🛠️ Build a level" ]
+        , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
         ]
 
 
@@ -5361,6 +5329,30 @@ favoritesPage model =
         [ div [ class "top-bar" ]
             [ button [ class "chip-btn", E.onClick (Go "/") ] [ text "← Home" ]
             , muteButton model
+            ]
+        , div [ class "card favs-page me-page" ]
+            [ div [ class "me-head" ]
+                [ span [ class "me-pip", A.attribute "aria-hidden" "true" ] [ Draw.skinPreview model.skin 0 ]
+                , h2 [] [ text (Maybe.withDefault "Me" model.account) ]
+                ]
+            , let
+                st =
+                    myStats model
+              in
+              if st.best > 0 then
+                p [ class "best" ]
+                    [ text ("My best: " ++ String.fromInt st.best)
+                    , if st.runs > 0 then
+                        span [ class "avg" ] [ text (" · Average: " ++ String.fromInt (round (toFloat st.total / toFloat st.runs))) ]
+
+                      else
+                        text ""
+                    ]
+
+              else
+                text ""
+            , runsGraph model
+            , a [ class "btn primary build-link", A.href "/build" ] [ text "🛠️ Build a level" ]
             ]
         , div [ class "card favs-page levels-page" ]
             (h2 [] [ text "🎮 My levels" ]

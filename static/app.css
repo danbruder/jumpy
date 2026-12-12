@@ -1081,20 +1081,15 @@ a.chip-btn { text-decoration: none; }
 .idea-done { color: #1f9a6f; font-weight: 700; }
 
 /* ------------------------------------------------------------- me card */
-.card.me-card { text-align: left; }
-.me-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
-.me-head h2 { margin: 0; font-size: 22px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.me-pip { width: 40px; height: 40px; flex: 0 0 40px; display: grid; place-items: center; }
+.me-card .me-pip { width: 40px; height: 40px; flex: 0 0 40px; display: grid; place-items: center; }
 .me-pip svg { width: 40px; height: 40px; }
-.me-card .runs { margin: 6px 0 4px; }
-.me-sub { font-family: var(--display); font-size: 16px; margin: 12px 0 8px; color: var(--ink-2); }
-.me-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.me-tile { appearance: none; border: 0; cursor: pointer; font: inherit; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 4px 10px; border-radius: 16px; background: var(--paper-2); box-shadow: 0 3px 0 rgba(43, 36, 51, 0.1); color: var(--ink); }
-.me-tile:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(43, 36, 51, 0.1); }
-.me-tile-icon { font-size: 28px; line-height: 1; }
-.me-tile b { font-size: 20px; line-height: 1.1; }
-.me-tile span:last-child { font-size: 13px; font-weight: 800; color: var(--ink-2); }
-.me-card .build-link { display: block; width: 100%; margin-top: 12px; text-align: center; }
+.card.me-page { text-align: left; }
+.me-head { display: flex; align-items: center; gap: 10px; }
+.me-head h2 { margin: 0; font-size: 22px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-page .runs { margin-top: 8px; }
+.me-page .runs-head { flex-direction: column; gap: 0; }
+.me-page .build-link { display: block; text-align: center; margin-top: 12px; }
+.overlay.home > .card + .card { margin-top: 16px; }
 
 /* ------------------------------------------------------------ levels page */
 .levels-page h2 { margin: 0 0 12px; }
