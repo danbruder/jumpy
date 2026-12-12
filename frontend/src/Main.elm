@@ -201,6 +201,7 @@ type alias Flags =
     , install : String
     , token : String
     , account : String
+    , fresh : List Int
     }
 
 
@@ -356,6 +357,7 @@ type alias Model =
     , favNote : Maybe String
     , copiedSeed : Maybe Fav
     , biomes : List Int
+    , fresh : List Int
     , muted : Bool
     , today : String
     , stats : Maybe Stats
@@ -591,6 +593,7 @@ init flags url key =
 
                 else
                     List.filter (\z -> List.member z flags.biomes) World.allZones
+            , fresh = flags.fresh
             , muted = flags.muted
             , today = flags.today
             , dailyBest = flags.dailyBest
@@ -1755,7 +1758,7 @@ update msg model =
             else
                 let
                     m =
-                        { model | biomes = next }
+                        { model | biomes = next, fresh = [] }
                 in
                 ( m, Cmd.batch [ saveBiomes next, syncZones m ] )
 
@@ -2665,7 +2668,24 @@ adoptZones : Account -> Model -> ( Model, Cmd Msg )
 adoptZones acc model =
     case acc.zones |> Maybe.map (\zs -> List.filter (\z -> List.member z zs) World.allZones) of
         Just (z :: rest) ->
-            ( { model | biomes = z :: rest }, saveBiomes (z :: rest) )
+            let
+                -- Worlds new since this device last loaded start on.
+                zs =
+                    List.filter (\w -> List.member w (z :: rest) || List.member w model.fresh) World.allZones
+
+                m =
+                    { model | biomes = zs, fresh = [] }
+            in
+            ( m
+            , Cmd.batch
+                [ saveBiomes zs
+                , if zs /= z :: rest then
+                    syncZones m
+
+                  else
+                    Cmd.none
+                ]
+            )
 
         _ ->
             ( model, syncZones model )
@@ -3786,6 +3806,9 @@ zoneName z =
         14 ->
             "🎆 Fourth of July"
 
+        15 ->
+            "🍭 Candy World"
+
         10 ->
             "🏙️ The Big City"
 
@@ -4590,7 +4613,7 @@ hoppersTab model =
 worldsTab : Model -> Html Msg
 worldsTab model =
     div []
-            [ p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. The daily challenge picks its own four worlds each day." ]
+            [ p [ class "muted" ] [ text "Pick the places your solo runs go through. Rooms you start use them too. The daily challenge always goes through the usual worlds." ]
             , div [ class "biomes" ]
                 (List.map
                     (\z ->

@@ -88,10 +88,11 @@ struct Seat {
 
 /// Hoppers a page may play as; anything else shows as the default.
 /// Every zone, in the order a world goes through them.
-pub const ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 5];
+pub const ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 15, 13, 5];
 
-/// The zones a world uses until someone picks: all but the Crimson Forest.
-pub const DEFAULT_ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 14, 6, 7, 5];
+/// The zones a world uses until someone picks: all but the Crimson Forest,
+/// the Moon and Birthday Bash.
+pub const DEFAULT_ZONES: &[u8] = &[0, 9, 10, 2, 4, 1, 3, 14, 6, 7, 15, 5];
 
 /// The zones a page asked for, in world order. None (or nothing valid)
 /// means all of them.

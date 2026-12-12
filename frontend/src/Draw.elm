@@ -179,6 +179,9 @@ palette z =
         13 ->
             { grassA = "#ffdcea", grassB = "#ffd1e3", road = "#7a5c8a", roadEdge = "#664a75", dash = "#fff3a8", water = "#8fd8ff", waterEdge = "#74c6f0", streak = "#ffffff", rail = "#e6c8d8" }
 
+        15 ->
+            { grassA = "#cdf3df", grassB = "#c2ecd5", road = "#5b3423", roadEdge = "#48291b", dash = "#ffb3d1", water = "#a0643a", waterEdge = "#7e4a2a", streak = "#d6a477", rail = "#f3d9a4" }
+
         14 ->
             { grassA = "#9fd46a", grassB = "#95cb60", road = "#3d4a6b", roadEdge = "#2f3a56", dash = "#ffffff", water = "#3f7fd0", waterEdge = "#3168b3", streak = "#a9cdf7", rail = "#c9bca8" }
 
@@ -256,6 +259,15 @@ ground r =
                             )
                             (List.range -60 82)
                     )
+
+            else if r.zone == World.candy then
+                -- A chocolate bar: scored squares and a pink icing line.
+                g []
+                    [ band pal.road
+                    , g [] (List.map (\i -> rect [ A.x (f (toFloat i * 1.5 + 0.06)), A.y (f (y + 0.08)), A.width "1.38", A.height "0.84", A.rx "0.08", A.fill "#6a3d29" ] []) (List.range -20 27))
+                    , rect [ A.x "-30", A.y (f (y + 0.96)), A.width "71", A.height "0.06", A.fill pal.roadEdge ] []
+                    , g [] (List.map (\i -> rect [ A.x (f (toFloat i * 2 + 0.3)), A.y (f (y - 0.03)), A.width "1", A.height "0.06", A.fill pal.dash, A.rx "0.03" ] []) (List.range -10 10))
+                    ]
 
             else
                 g []
@@ -436,6 +448,39 @@ tuft r c =
 
         else
             Nothing
+
+    else if zone == World.candy then
+        -- Candy World: sprinkles in the frosting, gumdrops, peppermints and
+        -- the odd little lollipop.
+        case modBy 11 h of
+            0 ->
+                Just (gumdrop x y (List.drop (modBy 4 (h // 11)) [ "#ff6fa8", "#ffd23f", "#7ed957", "#b28bff" ] |> List.head |> Maybe.withDefault "#ff6fa8"))
+
+            1 ->
+                Just (peppermint x y 0.09)
+
+            2 ->
+                Just
+                    (g []
+                        [ rect [ A.x (f (x - 0.012)), A.y (f (y - 0.12)), A.width "0.024", A.height "0.2", A.fill "#ffffff" ] []
+                        , circle [ A.cx (f x), A.cy (f (y - 0.15)), A.r "0.08", A.fill (if modBy 2 (h // 11) == 0 then "#ff8fc8" else "#8fd8ff") ] []
+                        , Svg.path [ A.d ("M" ++ f x ++ " " ++ f (y - 0.15) ++ " m-0.045 0 a0.045 0.045 0 1 1 0.045 0.045"), A.stroke "#ffffff", A.strokeWidth "0.02", A.fill "none" ] []
+                        ]
+                    )
+
+            k ->
+                if k < 7 then
+                    Just
+                        (rect
+                            [ A.x (f x), A.y (f y), A.width "0.09", A.height "0.03", A.rx "0.015"
+                            , A.fill (List.drop (modBy 5 (h // 13)) [ "#ff6fa8", "#ffd23f", "#4fc3f7", "#ff9b5a", "#b28bff" ] |> List.head |> Maybe.withDefault "#ff6fa8")
+                            , A.transform ("rotate(" ++ String.fromInt (modBy 180 (h // 7)) ++ " " ++ f x ++ " " ++ f y ++ ")")
+                            ]
+                            []
+                        )
+
+                else
+                    Nothing
 
     else if zone == 14 then
         -- Fourth of July: little stars in the grass, and the odd sparkler.
@@ -658,6 +703,17 @@ pad zone y c =
             , rect [ A.x (f (cx - 0.15)), A.y (f (y + 0.4)), A.width "0.08", A.height "0.03", A.fill "#ffd23f" ] []
             , rect [ A.x (f (cx + 0.06)), A.y (f (y + 0.46)), A.width "0.08", A.height "0.03", A.fill "#4fc3f7" ] []
             , rect [ A.x (f (cx - 0.04)), A.y (f (y + 0.56)), A.width "0.08", A.height "0.03", A.fill "#7ed957" ] []
+            ]
+
+    else if zone == World.candy then
+        -- A floating round of strawberry shortcake.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.6)), A.rx "0.42", A.ry "0.3", A.fill "#d9a35f" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.56)), A.rx "0.42", A.ry "0.3", A.fill "#f2cf94" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.4", A.ry "0.27", A.fill "#fffaf2" ] []
+            , ellipse [ A.cx (f (cx + 0.02)), A.cy (f (y + 0.5)), A.rx "0.13", A.ry "0.1", A.fill "#e8384f" ] []
+            , ellipse [ A.cx (f (cx - 0.02)), A.cy (f (y + 0.47)), A.rx "0.04", A.ry "0.025", A.fill "rgba(255,255,255,0.6)" ] []
+            , Svg.path [ A.d ("M" ++ f (cx - 0.04) ++ " " ++ f (y + 0.41) ++ " l0.06 0.02 l0.05 -0.03"), A.stroke "#4f9e3a", A.strokeWidth "0.035", A.fill "none", A.strokeLinecap "round" ] []
             ]
 
     else if zone == 14 then
@@ -893,6 +949,9 @@ layer t taken r pips fx =
                         Just x ->
                             if zone == 6 then
                                 bulletTrain x y r.dir
+
+                            else if zone == World.candy then
+                                popsicleTrain x y r.dir
 
                             else
                                 train x y r.dir
@@ -1224,6 +1283,9 @@ tree zone x y h =
         13 ->
             cake x y h
 
+        15 ->
+            candyCane x y h
+
         14 ->
             if modBy 3 (h // 5) == 0 then
                 flagpole x y h
@@ -1518,6 +1580,9 @@ bunting zone y =
 
                 14 ->
                     [ "#e8413a", "#ffffff", "#2f5fb3" ]
+
+                15 ->
+                    [ "#ff6fa8", "#ffffff", "#7ed9b0", "#ffd23f", "#b8a6ff" ]
 
                 _ ->
                     [ "#ff6b6b", "#ffd166", "#4ecdc4" ]
@@ -2794,6 +2859,9 @@ zoneCarColors zone city =
             14 ->
                 [ ( "#e8413a", "#c22e28" ), ( "#f4f5f8", "#d4d8e0" ), ( "#2f5fb3", "#244a8c" ), ( "#e8413a", "#c22e28" ), ( "#2f5fb3", "#244a8c" ), ( "#f4f5f8", "#d4d8e0" ) ]
 
+            15 ->
+                [ ( "#ff9cc8", "#e67aa8" ), ( "#9fe6c8", "#7cc9a8" ), ( "#ffe08a", "#e6c266" ), ( "#c9a6ff", "#a886e6" ), ( "#9fdcff", "#7bbce6" ), ( "#ffb38a", "#e6936a" ) ]
+
             6 ->
                 [ ( "#f7b6c8", "#dd93a8" ), ( "#fbf3ea", "#ddd3c6" ), ( "#d9534f", "#b53e3a" ), ( "#3d4a6b", "#2c3752" ), ( "#e8c9a0", "#c9a87d" ), ( "#9cc5a1", "#7aa680" ) ]
 
@@ -2812,7 +2880,7 @@ wheelless look =
 -}
 unlit : Int -> Bool
 unlit look =
-    wheelless look || List.member look [ World.pumpkin, World.ladybug, World.cottonCandy, World.present, World.toothbrush ]
+    wheelless look || List.member look [ World.pumpkin, World.ladybug, World.cottonCandy, World.present, World.toothbrush, World.cupcakeCar, World.donutCar, World.macaronCar ]
 
 
 {-| The everyday car shape: a body with a cabin on top and a windscreen.
@@ -4027,6 +4095,18 @@ vehicle r x y m =
                     else if m.look == World.paradeFloat then
                         paradeFloat right x y len
 
+                    else if m.look == World.cupcakeCar then
+                        cupcakeCar m.at x y len
+
+                    else if m.look == World.donutCar then
+                        donutCar m.at x y len
+
+                    else if m.look == World.macaronCar then
+                        macaronCar m.at x y len
+
+                    else if m.look == World.cakeTruck then
+                        cakeTruck right x y len
+
                     else if len > 2 then
                         let
                             cabX =
@@ -4458,6 +4538,9 @@ floater zone city right t x y m =
 
             else if zone == 14 && not city then
                 g [] [ log (x + dx) y m, flagOnLog (x + dx) y m ]
+
+            else if zone == World.candy && not city then
+                swissRoll right (x + dx) y m
 
             else if city && m.look == World.cruise then
                 cruiseShip right (x + dx) y m
@@ -5856,3 +5939,394 @@ fog t fy left width bottom =
                     )
                     (List.range 0 (ceiling (width / 0.9) + 2))
             )
+
+
+
+-- CANDY WORLD
+
+
+{-| Pick from a list by a number, wrapping around.
+-}
+pickOf : Int -> List a -> a -> a
+pickOf i xs d =
+    List.drop (modBy (max 1 (List.length xs)) i) xs |> List.head |> Maybe.withDefault d
+
+
+{-| A gumdrop sitting in the frosting.
+-}
+gumdrop : Float -> Float -> String -> Svg msg
+gumdrop x y color =
+    g []
+        [ Svg.path [ A.d ("M" ++ f (x - 0.08) ++ " " ++ f (y + 0.04) ++ " q0 -0.15 0.08 -0.15 q0.08 0 0.08 0.15 z"), A.fill color ] []
+        , circle [ A.cx (f (x - 0.025)), A.cy (f (y - 0.06)), A.r "0.012", A.fill "rgba(255,255,255,0.8)" ] []
+        , circle [ A.cx (f (x + 0.02)), A.cy (f (y - 0.02)), A.r "0.01", A.fill "rgba(255,255,255,0.7)" ] []
+        ]
+
+
+{-| A round peppermint: white with red swirls.
+-}
+peppermint : Float -> Float -> Float -> Svg msg
+peppermint x y r =
+    g []
+        (circle [ A.cx (f x), A.cy (f y), A.r (f r), A.fill "#ffffff", A.stroke "#f0c8cf", A.strokeWidth "0.01" ] []
+            :: List.map
+                (\k ->
+                    Svg.path
+                        [ A.d ("M" ++ f x ++ " " ++ f y ++ " l" ++ f (r * 0.95) ++ " " ++ f (r * -0.3) ++ " a" ++ f r ++ " " ++ f r ++ " 0 0 1 " ++ f (r * -0.25) ++ " " ++ f (r * 0.85) ++ " z")
+                        , A.fill "#e8384f"
+                        , A.transform ("rotate(" ++ String.fromInt (k * 90) ++ " " ++ f x ++ " " ++ f y ++ ")")
+                        ]
+                        []
+                )
+                (List.range 0 3)
+        )
+
+
+{-| A candy cane standing where a tree would be: striped, hooked one way
+or the other, red, green or pink.
+-}
+candyCane : Float -> Float -> Int -> Svg msg
+candyCane x y h =
+    let
+        stripe =
+            pickOf (h // 5) [ "#e8384f", "#e8384f", "#3fae6a", "#ff6fa8" ] "#e8384f"
+
+        hookRight =
+            modBy 2 (h // 3) == 0
+
+        tall =
+            0.62 + toFloat (modBy 20 (h // 17)) / 100
+
+        cx =
+            x + 0.5 + (if hookRight then -0.1 else 0.1)
+
+        base =
+            y + 0.82
+
+        top =
+            base - tall
+
+        s =
+            if hookRight then
+                1
+
+            else
+                -1
+
+        path =
+            "M" ++ f cx ++ " " ++ f base ++ " L" ++ f cx ++ " " ++ f top ++ " a0.16 0.16 0 0 " ++ (if hookRight then "1" else "0") ++ " " ++ f (s * 0.32) ++ " 0 l0 0.1"
+
+        cane w color extra =
+            Svg.path ([ A.d path, A.stroke color, A.strokeWidth w, A.fill "none", A.strokeLinecap "round" ] ++ extra) []
+    in
+    g [ A.class "candy-cane" ]
+        [ ellipse [ A.cx (f (cx + s * 0.08)), A.cy (f (base + 0.02)), A.rx "0.26", A.ry "0.08", A.fill "rgba(60,120,90,0.2)" ] []
+        , cane "0.2" "#d9dbe3" []
+        , cane "0.16" "#ffffff" []
+        , cane "0.16" stripe [ A.strokeDasharray "0.08 0.08" ]
+        , Svg.path [ A.d ("M" ++ f (cx - 0.035) ++ " " ++ f (base - 0.06) ++ " L" ++ f (cx - 0.035) ++ " " ++ f (top + 0.02)), A.stroke "rgba(255,255,255,0.45)", A.strokeWidth "0.03", A.strokeLinecap "round" ] []
+        , ellipse [ A.cx (f cx), A.cy (f base), A.rx "0.16", A.ry "0.05", A.fill "#ffffff" ] []
+        ]
+
+
+{-| A Swiss roll floating down a river of cake batter: chocolate outside,
+a cream spiral on the cut end, and dollops of cream with cherries.
+-}
+swissRoll : Bool -> Float -> Float -> World.Mover -> Svg msg
+swissRoll right x y m =
+    let
+        endX =
+            if right then
+                x + m.len - 0.2
+
+            else
+                x + 0.2
+
+        dollops =
+            List.range 0 (floor (m.len / 0.9) - 1)
+                |> List.map
+                    (\i ->
+                        let
+                            dx =
+                                x + 0.55 + toFloat i * 0.9
+                        in
+                        g []
+                            [ ellipse [ A.cx (f dx), A.cy (f (y + 0.18)), A.rx "0.13", A.ry "0.08", A.fill "#fffaf2" ] []
+                            , ellipse [ A.cx (f dx), A.cy (f (y + 0.12)), A.rx "0.08", A.ry "0.06", A.fill "#fffaf2" ] []
+                            , circle [ A.cx (f dx), A.cy (f (y + 0.05)), A.r "0.06", A.fill "#d91f3c" ] []
+                            , circle [ A.cx (f (dx - 0.02)), A.cy (f (y + 0.035)), A.r "0.016", A.fill "rgba(255,255,255,0.7)" ] []
+                            ]
+                    )
+
+        bark =
+            List.range 0 (floor (m.len / 0.5) - 1)
+                |> List.map (\i -> Svg.path [ A.d ("M" ++ f (x + 0.3 + toFloat i * 0.5) ++ " " ++ f (y + 0.3) ++ " q0.1 0.2 0 0.42"), A.stroke "#7a4a30", A.strokeWidth "0.035", A.fill "none", A.strokeLinecap "round" ] [])
+    in
+    g [ A.class "swiss-roll" ]
+        ([ rect [ A.x (f x), A.y (f (y + 0.22)), A.width (f m.len), A.height "0.68", A.rx "0.3", A.fill "#4a2a1a" ] []
+         , rect [ A.x (f x), A.y (f (y + 0.14)), A.width (f m.len), A.height "0.62", A.rx "0.3", A.fill "#6b3e26" ] []
+         ]
+            ++ bark
+            ++ [ rect [ A.x (f (x + 0.25)), A.y (f (y + 0.2)), A.width (f (m.len - 0.5)), A.height "0.05", A.rx "0.025", A.fill "rgba(255,255,255,0.18)" ] []
+               , ellipse [ A.cx (f endX), A.cy (f (y + 0.45)), A.rx "0.19", A.ry "0.3", A.fill "#f2cf94" ] []
+               , Svg.path [ A.d ("M" ++ f endX ++ " " ++ f (y + 0.45) ++ " m0 -0.05 a0.05 0.07 0 1 1 -0.05 0.08 a0.1 0.14 0 1 1 0.12 -0.15 a0.14 0.22 0 1 1 -0.16 0.26"), A.stroke "#fffaf2", A.strokeWidth "0.045", A.fill "none", A.strokeLinecap "round" ] []
+               ]
+            ++ dollops
+        )
+
+
+{-| A popsicle train: every car a popsicle on its stick, lying on its side
+in a different flavor, led by one dipped in chocolate with sprinkles.
+-}
+popsicleTrain : Float -> Float -> Float -> Svg msg
+popsicleTrain x y dir =
+    let
+        carLen =
+            3.9
+
+        flavors =
+            [ ( "#ff4d6d", "#d93655" ), ( "#ffa53d", "#e0862a" ), ( "#8fdc5a", "#6fbb3f" ), ( "#a77bf0", "#8659d1" ) ]
+
+        one i =
+            let
+                cx =
+                    x + toFloat i * 4
+
+                lead =
+                    (dir > 0 && i == 3) || (dir < 0 && i == 0)
+
+                ( top, side ) =
+                    if lead then
+                        ( "#ffb3d1", "#e68fb3" )
+
+                    else
+                        pickOf i flavors ( "#ff4d6d", "#d93655" )
+
+                bodyW =
+                    3.3
+
+                ( bodyX, stickX ) =
+                    if dir > 0 then
+                        ( cx + carLen - bodyW, cx - 0.05 )
+
+                    else
+                        ( cx, cx + bodyW - 0.1 )
+
+                -- The chocolate dip on the lead car's front end.
+                dipW =
+                    1.1
+
+                dipX =
+                    if dir > 0 then
+                        bodyX + bodyW - dipW
+
+                    else
+                        bodyX
+
+                drips =
+                    List.map
+                        (\k ->
+                            let
+                                dx =
+                                    bodyX + 0.5 + toFloat k * 0.95 + toFloat (modBy 3 (i + k)) * 0.12
+                            in
+                            Svg.path [ A.d ("M" ++ f (dx - 0.07) ++ " " ++ f (y + 0.78) ++ " q0.08 0.32 0.16 0 z"), A.fill side ] []
+                        )
+                        (List.range 0 2)
+            in
+            g []
+                ([ rect [ A.x (f (cx + 0.05)), A.y (f (y + 0.3)), A.width (f carLen), A.height "0.68", A.rx "0.3", A.fill "rgba(0,0,0,0.18)" ] []
+                 , rect [ A.x (f stickX), A.y (f (y + 0.24)), A.width "0.95", A.height "0.3", A.rx "0.15", A.fill "#c9a06a" ] []
+                 , rect [ A.x (f stickX), A.y (f (y + 0.24)), A.width "0.95", A.height "0.22", A.rx "0.11", A.fill "#ecc98f" ] []
+                 , rect [ A.x (f bodyX), A.y (f (y - 0.18)), A.width (f bodyW), A.height "1.02", A.rx "0.48", A.fill side ] []
+                 , rect [ A.x (f bodyX), A.y (f (y - 0.18)), A.width (f bodyW), A.height "0.86", A.rx "0.43", A.fill top ] []
+                 ]
+                    ++ drips
+                    ++ [ rect [ A.x (f (bodyX + 0.35)), A.y (f (y - 0.06)), A.width (f (bodyW - 0.7)), A.height "0.1", A.rx "0.05", A.fill "rgba(255,255,255,0.45)" ] [] ]
+                    ++ (if lead then
+                            [ rect [ A.x (f dipX), A.y (f (y - 0.18)), A.width (f dipW), A.height "1.02", A.rx "0.48", A.fill "#4a2a1a" ] []
+                            , rect [ A.x (f dipX), A.y (f (y - 0.18)), A.width (f dipW), A.height "0.86", A.rx "0.43", A.fill "#6b3e26" ] []
+                            , Svg.path
+                                [ A.d
+                                    (if dir > 0 then
+                                        "M" ++ f (dipX + 0.12) ++ " " ++ f (y - 0.04) ++ " q-0.12 0.2 0 0.36 q-0.14 0.2 0 0.38"
+
+                                     else
+                                        "M" ++ f (dipX + dipW - 0.12) ++ " " ++ f (y - 0.04) ++ " q0.12 0.2 0 0.36 q0.14 0.2 0 0.38"
+                                    )
+                                , A.stroke "#6b3e26"
+                                , A.strokeWidth "0.16"
+                                , A.fill "none"
+                                , A.strokeLinecap "round"
+                                ]
+                                []
+                            ]
+                                ++ List.map
+                                    (\k ->
+                                        rect
+                                            [ A.x (f (dipX + 0.25 + toFloat (modBy 5 k) * 0.16)), A.y (f (y - 0.02 + toFloat (k // 5) * 0.22 + toFloat (modBy 2 k) * 0.08)), A.width "0.09", A.height "0.03", A.rx "0.015"
+                                            , A.fill (pickOf k [ "#ff6fa8", "#ffd23f", "#4fc3f7", "#7ed957", "#ffffff" ] "#ffffff")
+                                            , A.transform ("rotate(" ++ String.fromInt (modBy 180 (k * 47)) ++ " " ++ f (dipX + 0.3 + toFloat (modBy 5 k) * 0.16) ++ " " ++ f (y + toFloat (k // 5) * 0.22) ++ ")")
+                                            ]
+                                            []
+                                    )
+                                    (List.range 0 11)
+
+                        else
+                            []
+                       )
+                )
+    in
+    g [ A.class "popsicle-train" ] (List.map one (List.range 0 3))
+
+
+{-| A cupcake on wheels: a pleated wrapper, a swirl of frosting and a
+cherry on top.
+-}
+cupcakeCar : Float -> Float -> Float -> Float -> List (Svg msg)
+cupcakeCar at x y len =
+    let
+        k =
+            round (at * 7)
+
+        ( wrap, wrapDark ) =
+            pickOf k [ ( "#4fc3f7", "#3aa5d8" ), ( "#ffd23f", "#e6b81f" ), ( "#b28bff", "#9370e6" ) ] ( "#4fc3f7", "#3aa5d8" )
+
+        ( icing, icingDark ) =
+            pickOf (k // 3) [ ( "#ff9cc8", "#e67aa8" ), ( "#fffaf2", "#e6ddd0" ), ( "#8a5a3b", "#6b442c" ) ] ( "#ff9cc8", "#e67aa8" )
+
+        cx =
+            x + len / 2
+    in
+    [ Svg.path [ A.d ("M" ++ f (x + 0.08) ++ " " ++ f (y + 0.36) ++ " h" ++ f (len - 0.16) ++ " l-0.12 0.46 h" ++ f (-(len - 0.4)) ++ " z"), A.fill wrap ] []
+    , g [] (List.map (\i -> rect [ A.x (f (x + 0.22 + toFloat i * 0.2)), A.y (f (y + 0.38)), A.width "0.05", A.height "0.42", A.fill wrapDark ] []) (List.range 0 (floor ((len - 0.4) / 0.2))))
+    , ellipse [ A.cx (f cx), A.cy (f (y + 0.34)), A.rx (f (len / 2)), A.ry "0.16", A.fill icingDark ] []
+    , ellipse [ A.cx (f cx), A.cy (f (y + 0.3)), A.rx (f (len / 2 - 0.02)), A.ry "0.15", A.fill icing ] []
+    , ellipse [ A.cx (f cx), A.cy (f (y + 0.16)), A.rx (f (len / 2 - 0.16)), A.ry "0.14", A.fill icing ] []
+    , ellipse [ A.cx (f cx), A.cy (f (y + 0.03)), A.rx "0.22", A.ry "0.12", A.fill icing ] []
+    , ellipse [ A.cx (f (cx - 0.12)), A.cy (f (y + 0.14)), A.rx "0.1", A.ry "0.035", A.fill "rgba(255,255,255,0.5)" ] []
+    , circle [ A.cx (f cx), A.cy (f (y - 0.1)), A.r "0.09", A.fill "#d91f3c" ] []
+    , circle [ A.cx (f (cx - 0.03)), A.cy (f (y - 0.13)), A.r "0.025", A.fill "rgba(255,255,255,0.7)" ] []
+    , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f (y - 0.18) ++ " q0.04 -0.1 0.12 -0.12"), A.stroke "#4f9e3a", A.strokeWidth "0.025", A.fill "none" ] []
+    ]
+
+
+{-| A donut standing up on wheels: glazed, sprinkled, and the hole is the
+window.
+-}
+donutCar : Float -> Float -> Float -> Float -> List (Svg msg)
+donutCar at x y len =
+    let
+        k =
+            round (at * 7)
+
+        glaze =
+            pickOf k [ "#ff9cc8", "#8a5a3b", "#fffaf2", "#b8a6ff" ] "#ff9cc8"
+
+        cx =
+            x + len / 2
+
+        cy =
+            y + 0.4
+
+        sprinkle i =
+            let
+                a =
+                    toFloat i * 0.9 + 0.3
+
+                sx =
+                    cx + cos a * 0.28
+
+                sy =
+                    cy - abs (sin a) * 0.28
+            in
+            rect
+                [ A.x (f sx), A.y (f sy), A.width "0.08", A.height "0.025", A.rx "0.012"
+                , A.fill (pickOf i [ "#ffd23f", "#4fc3f7", "#7ed957", "#ff6fa8", "#ffffff" ] "#ffffff")
+                , A.transform ("rotate(" ++ String.fromInt (i * 53) ++ " " ++ f sx ++ " " ++ f sy ++ ")")
+                ]
+                []
+    in
+    [ circle [ A.cx (f cx), A.cy (f (cy + 0.03)), A.r "0.43", A.fill "#c98a4a" ] []
+    , circle [ A.cx (f cx), A.cy (f cy), A.r "0.42", A.fill "#e8b273" ] []
+    , Svg.path [ A.d ("M" ++ f (cx - 0.4) ++ " " ++ f (cy + 0.02) ++ " a0.4 0.4 0 0 1 0.8 0 q-0.08 0.12 -0.14 0 q-0.08 0.16 -0.16 0.02 q-0.1 0.12 -0.18 -0.02 q-0.08 0.14 -0.16 0 q-0.08 0.1 -0.16 0 z"), A.fill glaze ] []
+    , g [] (List.map sprinkle (List.range 0 6))
+    , circle [ A.cx (f cx), A.cy (f cy), A.r "0.13", A.fill "#c98a4a" ] []
+    , circle [ A.cx (f cx), A.cy (f cy), A.r "0.11", A.fill "#cfe8ff" ] []
+    , ellipse [ A.cx (f (cx - 0.2)), A.cy (f (cy - 0.24)), A.rx "0.08", A.ry "0.04", A.fill "rgba(255,255,255,0.5)", A.transform ("rotate(-35 " ++ f (cx - 0.2) ++ " " ++ f (cy - 0.24) ++ ")") ] []
+    ]
+
+
+{-| A macaron on wheels: two pastel shells with a cream filling.
+-}
+macaronCar : Float -> Float -> Float -> Float -> List (Svg msg)
+macaronCar at x y len =
+    let
+        ( shell, dark ) =
+            pickOf (round (at * 7)) [ ( "#9fe6c8", "#7cc9a8" ), ( "#ffb3d1", "#e68fb3" ), ( "#c9a6ff", "#a886e6" ), ( "#ffe08a", "#e6c266" ) ] ( "#9fe6c8", "#7cc9a8" )
+
+        feet top =
+            Svg.path [ A.d ("M" ++ f (x + 0.08) ++ " " ++ f top ++ String.concat (List.repeat (floor ((len - 0.16) / 0.1)) " q0.025 0.05 0.05 0 q0.025 -0.05 0.05 0")), A.stroke dark, A.strokeWidth "0.035", A.fill "none" ] []
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.5)), A.width (f len), A.height "0.3", A.rx "0.15", A.fill dark ] []
+    , rect [ A.x (f x), A.y (f (y + 0.48)), A.width (f len), A.height "0.24", A.rx "0.12", A.fill shell ] []
+    , feet (y + 0.5)
+    , rect [ A.x (f (x + 0.06)), A.y (f (y + 0.36)), A.width (f (len - 0.12)), A.height "0.14", A.rx "0.07", A.fill "#fffaf2" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.04)), A.width (f len), A.height "0.34", A.rx "0.17", A.fill dark ] []
+    , rect [ A.x (f x), A.y (f (y + 0.02)), A.width (f len), A.height "0.28", A.rx "0.14", A.fill shell ] []
+    , feet (y + 0.34)
+    , rect [ A.x (f (x + 0.2)), A.y (f (y + 0.08)), A.width (f (len - 0.6)), A.height "0.06", A.rx "0.03", A.fill "rgba(255,255,255,0.55)" ] []
+    ]
+
+
+{-| A truck carrying a whole layer cake, strawberries on top.
+-}
+cakeTruck : Bool -> Float -> Float -> Float -> List (Svg msg)
+cakeTruck right x y len =
+    let
+        cabX =
+            if right then
+                x + len - 0.72
+
+            else
+                x
+
+        bedX =
+            if right then
+                x
+
+            else
+                x + 0.78
+
+        bedW =
+            len - 0.78
+
+        cakeLayer top hgt color =
+            rect [ A.x (f (bedX + 0.08)), A.y (f top), A.width (f (bedW - 0.16)), A.height (f hgt), A.fill color ] []
+    in
+    [ rect [ A.x (f bedX), A.y (f (y + 0.6)), A.width (f bedW), A.height "0.2", A.rx "0.06", A.fill "#e6e1ec" ] []
+    , rect [ A.x (f (bedX + 0.08)), A.y (f (y - 0.12)), A.width (f (bedW - 0.16)), A.height "0.76", A.rx "0.1", A.fill "#f2cf94" ] []
+    , cakeLayer (y + 0.1) 0.07 "#fffaf2"
+    , cakeLayer (y + 0.14) 0.05 "#ff8fb0"
+    , cakeLayer (y + 0.36) 0.07 "#fffaf2"
+    , cakeLayer (y + 0.4) 0.05 "#ff8fb0"
+    , rect [ A.x (f (bedX + 0.06)), A.y (f (y - 0.18)), A.width (f (bedW - 0.12)), A.height "0.16", A.rx "0.08", A.fill "#ffffff" ] []
+    , Svg.path [ A.d ("M" ++ f (bedX + 0.08) ++ " " ++ f (y - 0.04) ++ String.concat (List.repeat (floor ((bedW - 0.16) / 0.2)) " q0.05 0.12 0.1 0 q0.05 0.06 0.1 0")), A.stroke "#ffffff", A.strokeWidth "0.06", A.fill "none", A.strokeLinecap "round" ] []
+    , g []
+        (List.map
+            (\i ->
+                let
+                    sx =
+                        bedX + 0.3 + toFloat i * 0.36
+                in
+                g []
+                    [ Svg.path [ A.d ("M" ++ f (sx - 0.09) ++ " " ++ f (y - 0.22) ++ " q0.09 0.24 0.18 0 q-0.09 -0.08 -0.18 0 z"), A.fill "#e8384f" ] []
+                    , Svg.path [ A.d ("M" ++ f (sx - 0.07) ++ " " ++ f (y - 0.23) ++ " l0.07 0.03 l0.07 -0.03"), A.stroke "#4f9e3a", A.strokeWidth "0.03", A.fill "none" ] []
+                    ]
+            )
+            (List.range 0 (floor ((bedW - 0.5) / 0.36)))
+        )
+    , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.72", A.rx "0.16", A.fill "#7cc9a8" ] []
+    , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.56", A.rx "0.16", A.fill "#9fe6c8" ] []
+    , rect [ A.x (f (if right then cabX + 0.42 else cabX + 0.1)), A.y (f (y + 0.13)), A.width "0.2", A.height "0.4", A.rx "0.06", A.fill "#cfe8ff" ] []
+    ]

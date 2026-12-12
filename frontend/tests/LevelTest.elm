@@ -20,6 +20,16 @@ suite =
                         rowsOf 0 "rg" ++ rowsOf 4 "wwp" ++ rowsOf 10 "lrfx"
                 in
                 Level.parse (Level.code rows) |> Expect.equal (Just rows)
+        , test "Candy World rows round-trip, alone and mixed with other worlds" <|
+            \_ ->
+                let
+                    alone =
+                        rowsOf 15 "rgwwpl"
+
+                    mixed =
+                        rowsOf 0 "rg" ++ rowsOf 15 (String.repeat 7 "w" ++ "lt") ++ rowsOf 14 "f" ++ rowsOf 15 "x"
+                in
+                ( Level.parse (Level.code alone), Level.parse (Level.code mixed) ) |> Expect.equal ( Just alone, Just mixed )
         , test "every length round-trips" <|
             \_ ->
                 List.range 1 40

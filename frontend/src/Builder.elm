@@ -224,6 +224,7 @@ worlds =
     , ( 11, "🍁", "Crimson" )
     , ( 7, "🎅", "North Pole" )
     , ( 12, "🚀", "Moon" )
+    , ( 15, "🍭", "Candy" )
     , ( 5, "🌈", "Rainbow" )
     , ( 13, "🎂", "Birthday" )
     ]

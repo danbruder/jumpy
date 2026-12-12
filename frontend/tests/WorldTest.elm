@@ -207,10 +207,30 @@ suite =
                     lengthsOk =
                         List.all (\( _, n ) -> n == 30) middle && List.length middle > 10
                 in
-                Expect.equal ( [ 0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 5, 0 ], True, True )
-                    ( List.map Tuple.first runs |> List.take 14
+                Expect.equal ( [ 0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 15, 13, 5, 0 ], True, True )
+                    ( List.map Tuple.first runs |> List.take 16
                     , lengthsOk
                     , World.zone World.allZones 29 == 0 && World.zone World.allZones 30 == 9
+                    )
+        , test "Candy World: desserts only on its roads, and it's on by default" <|
+            \_ ->
+                let
+                    w =
+                        World.ensure 1500 (World.initWith [ World.candy ] 5)
+
+                    candyRows =
+                        List.range 3 1500 |> List.map (\y -> World.row y w) |> List.filter (\r -> r.zone == World.candy)
+
+                    looks =
+                        candyRows |> List.filter (\r -> r.kind == World.Road) |> List.concatMap .movers |> List.map .look
+
+                    desserts =
+                        [ World.cupcakeCar, World.donutCar, World.macaronCar, World.cakeTruck, World.iceCream, World.cottonCandy ]
+                in
+                Expect.equal ( True, True, True )
+                    ( not (List.isEmpty looks) && List.all (\l -> List.member l desserts) looks
+                    , List.any (\r -> r.kind == World.Rail) candyRows && List.any (\r -> r.kind == World.River) candyRows
+                    , List.member World.candy World.defaultZones
                     )
         , test "the Birthday world is a rare surprise: friendly roads and a party row" <|
             \_ ->

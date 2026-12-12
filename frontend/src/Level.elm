@@ -57,6 +57,27 @@ worldOrder =
     [ 0, 9, 10, 2, 4, 1, 3, 6, 11, 7, 12, 5, -1, 13, 14 ]
 
 
+{-| Worlds that came after every slot was taken. They're written as a
+repeat token with a count of zero (which a real repeat never uses) and
+then 4 bits: the world's place in this list. Candy World (15) is first.
+-}
+moreWorlds : List Int
+moreWorlds =
+    [ 15 ]
+
+
+{-| The bits that switch to world z.
+-}
+worldBits : Int -> List Int
+worldBits z =
+    case indexOf z worldOrder of
+        Just i ->
+            1 :: bits 4 i
+
+        Nothing ->
+            1 :: bits 4 12 ++ bits 6 0 ++ bits 4 (indexOf z moreWorlds |> Maybe.withDefault 0)
+
+
 {-| Crockford's base 32: no I, L, O or U, so codes read out loud cleanly.
 -}
 alphabet : List Char
@@ -108,11 +129,10 @@ code rows =
             let
                 switch =
                     if Just z /= prev then
-                        1 :: bits 4 (indexOf z worldOrder |> Maybe.withDefault 0)
+                        worldBits z
 
                     else
                         []
-
             in
             ( Just z, acc ++ switch ++ pieceBits c ++ repeatBits (n - 1) (pieceBits c) )
 
@@ -132,7 +152,7 @@ plainCode rows =
             let
                 switch =
                     if Just z /= prev then
-                        1 :: bits 4 (indexOf z worldOrder |> Maybe.withDefault 0)
+                        worldBits z
 
                     else
                         []
@@ -239,6 +259,14 @@ read z stream acc =
             else if w == 15 then
                 Just (List.reverse acc)
 
+            else if w == 12 && List.take 6 (List.drop 4 rest) == [ 0, 0, 0, 0, 0, 0 ] then
+                -- A later world (see `moreWorlds`).
+                if List.length rest < 14 then
+                    Nothing
+
+                else
+                    List.drop (fromBits (List.take 4 (List.drop 10 rest))) moreWorlds |> List.head |> Maybe.andThen (\zz -> read (Just zz) (List.drop 14 rest) acc)
+
             else if w == 12 then
                 -- The row before, 3 to 65 more times.
                 case acc of
@@ -289,7 +317,7 @@ legacyCode : List ( Char, Int ) -> String
 legacyCode rows =
     case rows of
         ( _, z ) :: _ ->
-            if List.all (\( _, zz ) -> zz == z) rows then
+            if List.all (\( _, zz ) -> zz == z) rows && List.member z worldOrder then
                 String.fromChar (charAt (indexOf z worldOrder |> Maybe.withDefault 0))
                     ++ pack (List.concatMap (\( c, _ ) -> bits 3 (indexOf c (List.map .letter pieces) |> Maybe.withDefault 0)) rows ++ [ 1 ])
 

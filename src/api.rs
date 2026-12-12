@@ -499,6 +499,10 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             limit(app, "vote", &me.key, limits::VOTE, "Whoa, lots of votes! Take a breather.")?;
             let id = body["id"].as_i64().ok_or_else(|| oops("That idea is gone."))?;
             let vote = body["vote"].as_i64().unwrap_or(0).signum();
+            // Done ideas are settled: no more voting on them.
+            if feedback::is_done(&app.db.read(), id)? == Some(true) {
+                return Err(oops("That one's already done!"));
+            }
             if !feedback::vote(&app.db.write(), id, &me.key, vote)? {
                 return Err(oops("That idea is gone."));
             }

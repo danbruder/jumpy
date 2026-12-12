@@ -150,6 +150,11 @@ pub fn public(conn: &Connection, me: &str) -> Result<Vec<Value>> {
 
 /// `account` votes note `id` up (1), down (-1) or takes its vote back (0).
 /// False when there's no such note, or it isn't one players can see.
+/// Whether a note is marked done (None when there's no such note).
+pub fn is_done(conn: &Connection, id: i64) -> Result<Option<bool>> {
+    Ok(conn.query_row("SELECT done FROM feedback WHERE id = ?1", [id], |r| r.get(0)).optional()?)
+}
+
 pub fn vote(conn: &Connection, id: i64, account: &str, vote: i64) -> Result<bool> {
     let message: Option<String> =
         conn.query_row("SELECT message FROM feedback WHERE id = ?1", [id], |r| r.get(0)).optional()?;

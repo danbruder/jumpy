@@ -282,10 +282,16 @@ row model i =
     in
     li [ classList [ ( "idea-row", True ), ( "done", i.done ) ] ]
         [ div [ class "idea-votes" ]
-            [ voteBtn 1 "I want this" "▲"
-            , b [ class "idea-score", A.title (String.fromInt i.up ++ " up, " ++ String.fromInt i.down ++ " down") ] [ text (String.fromInt score) ]
-            , voteBtn -1 "I don't want this" "▼"
-            ]
+            (if i.done then
+                -- Done ideas are settled: the score shows, no voting.
+                [ b [ class "idea-score", A.title (String.fromInt i.up ++ " up, " ++ String.fromInt i.down ++ " down") ] [ text (String.fromInt score) ] ]
+
+             else
+                [ voteBtn 1 "I want this" "▲"
+                , b [ class "idea-score", A.title (String.fromInt i.up ++ " up, " ++ String.fromInt i.down ++ " down") ] [ text (String.fromInt score) ]
+                , voteBtn -1 "I don't want this" "▼"
+                ]
+            )
         , div [ class "idea-body" ]
             [ p
                 ([ classList [ ( "idea-text", True ), ( "clamped", long && not (Set.member i.id model.open) ) ] ]

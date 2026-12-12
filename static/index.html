@@ -58,6 +58,15 @@
       var installHint = !standalone && ios && load("jumpy-install-dismissed", "") !== "1" ? "ios" : "";
       var muted = load("jumpy-muted", "") === "1";
 
+      // Worlds that are new since this device last loaded: they start on,
+      // even for players who already picked their worlds.
+      var fresh = (parseInt(load("jumpy-worlds-seen", "0"), 10) || 0) < 15 ? [14, 15] : [];
+      if (fresh.length) {
+        var picked = json("jumpy-biomes", []);
+        if (Array.isArray(picked) && picked.length) save("jumpy-biomes", JSON.stringify(picked.concat(fresh.filter(function (z) { return picked.indexOf(z) < 0; }))));
+        save("jumpy-worlds-seen", "15");
+      }
+
       var app = Elm.Main.init({ flags: {
         name: load("jumpy-name", ""), best: parseInt(load("jumpy-best", "0"), 10) || 0, pid: pid,
         runs: (json("jumpy-runs", {}).runs | 0), total: (json("jumpy-runs", {}).total | 0),
@@ -68,7 +77,7 @@
         muted: muted, today: today, dailyBest: daily.date === today ? daily.best | 0 : 0, install: installHint,
         favs: (function () { var f = json("jumpy-favs", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.seed === "number" && Array.isArray(v.zones); }).map(function (v) { return { seed: v.seed | 0, zones: v.zones.filter(function (z) { return typeof z === "number"; }).map(function (z) { return z | 0; }), at: +v.at || 0 }; }).slice(0, 200) : []; })(),
         levels: (function () { var f = json("jumpy-levels", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.code === "string" && typeof v.name === "string"; }).map(function (v) { return { code: v.code, name: v.name, at: +v.at || 0 }; }).slice(0, 200) : []; })(),
-        token: load("jumpy-token", ""), account: load("jumpy-account", "")
+        token: load("jumpy-token", ""), account: load("jumpy-account", ""), fresh: fresh
       } });
       app.ports.saveAccount.subscribe(function (a) { save("jumpy-token", a.token); save("jumpy-account", a.name); here(); });
       app.ports.saveWallet.subscribe(function (w) { save("jumpy-wallet", JSON.stringify(w)); });

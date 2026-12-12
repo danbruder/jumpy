@@ -38,6 +38,11 @@ module World exposing
     , birthdayTruck
     , starCar
     , paradeFloat
+    , cupcakeCar
+    , donutCar
+    , macaronCar
+    , cakeTruck
+    , candy
     , birthday
     , birthdaySign
     , boulder
@@ -297,6 +302,37 @@ paradeFloat =
     45
 
 
+{-| Candy World's own: only desserts drive here. Cupcakes, donuts and
+macarons on wheels, and trucks carrying a whole layer cake.
+-}
+cupcakeCar : Int
+cupcakeCar =
+    46
+
+
+donutCar : Int
+donutCar =
+    47
+
+
+macaronCar : Int
+macaronCar =
+    48
+
+
+cakeTruck : Int
+cakeTruck =
+    49
+
+
+{-| Candy World (15): dessert cars only, rivers of chocolate cake batter
+with Swiss-roll logs, candy canes for trees and popsicle trains.
+-}
+candy : Int
+candy =
+    15
+
+
 {-| The Birthday world (13). It isn't one you pick: once in a long while
 it takes a zone's place, as a surprise. Its traffic is friendly (cars stop
 for you), its trees are cakes, its logs are candles, and 15 rows in
@@ -517,20 +553,21 @@ planGoal world =
 {-| Every zone, in the order a world goes through them: meadow (0), beach
 (9), city (10), desert (2), volcano (4), snow (1), night (3), Fourth of
 July (14), sakura (6), Crimson Forest (11), North Pole (7), the Moon (12),
-Rainbow Realm (5). The Birthday world (13) isn't here: it only turns up
-by surprise (see `zoneAt`).
+Candy World (15), Birthday Bash (13), Rainbow Realm (5). Birthday Bash is
+off unless you pick it; either way it also turns up now and then by
+surprise (see `zoneAt`).
 -}
 allZones : List Int
 allZones =
-    [ 0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 5 ]
+    [ 0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 15, 13, 5 ]
 
 
 {-| The zones on until someone picks their own: everything but the
-Crimson Forest and the Moon, which you turn on yourself.
+Crimson Forest, the Moon and Birthday Bash, which you turn on yourself.
 -}
 defaultZones : List Int
 defaultZones =
-    List.filter (\z -> z /= 11 && z /= 12) allZones
+    List.filter (\z -> z /= 11 && z /= 12 && z /= birthday) allZones
 
 
 {-| The daily challenge's worlds: every world that's on by default, in
@@ -753,6 +790,9 @@ nextEndless world =
 
                             14 ->
                                 ( 0.18, 0.62 )
+
+                            15 ->
+                                ( 0.24, 0.6 )
 
                             9 ->
                                 ( 0.1, 0.45 )
@@ -1047,6 +1087,10 @@ build seed zoneOf y kind g prev =
                 -- Only birthday cars and trucks here.
                 { base | speed = speed * 0.85, movers = spread (r 17) n len (cycleFor len) (\_ -> if truck then birthdayTruck else birthdayCar) (\i -> r (40 + i)) }
 
+            else if z == candy then
+                -- Desserts only: no race cars, no bacon.
+                { base | speed = speed, movers = spread (r 17) n len (cycleFor len) (\i -> dessert truck (r (60 + i))) (\i -> r (40 + i)) }
+
             else if y >= 8 && r 23 < 0.02 then
                 -- Breakfast: very rare, and bacon and eggs come together.
                 { base | speed = speed, movers = spread (r 17) 4 1.3 (cycleFor 1.3) (\i -> if modBy 2 i == 0 then bacon else egg) (\i -> r (40 + i)) }
@@ -1142,6 +1186,30 @@ zone zs y =
             max 1 (List.length zs)
     in
     List.drop (modBy n (max 0 y // zoneLength)) zs |> List.head |> Maybe.withDefault 0
+
+
+{-| Which dessert drives in a Candy World lane, from a roll of the dice.
+-}
+dessert : Bool -> Float -> Int
+dessert truck k =
+    if truck then
+        if k < 0.6 then
+            cakeTruck
+
+        else
+            iceCream
+
+    else if k < 0.28 then
+        cupcakeCar
+
+    else if k < 0.54 then
+        donutCar
+
+    else if k < 0.8 then
+        macaronCar
+
+    else
+        cottonCandy
 
 
 {-| The zone row y is really in: usually `zone`, but about one zone in
