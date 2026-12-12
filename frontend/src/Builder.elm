@@ -330,19 +330,14 @@ view now wrap homeLink model =
                                     "Tap a row to add above it. "
                             )
                         , text (String.fromInt n ++ (if n == 1 then " row" else " rows"))
-                        , if n > 0 then
-                            span [ class "builder-code" ] [ text (" · " ++ code model) ]
-
-                          else
-                            text ""
                         ]
                     , button [ class "link-btn", E.onClick (wrap Copy), A.disabled (n == 0) ]
                         [ text
                             (if model.copied then
-                                "Copied!"
+                                "✓ Copied"
 
                              else
-                                "Copy code"
+                                "🔗 Share"
                             )
                         ]
                     , button [ class "link-btn", E.onClick (wrap Friends), A.disabled (n == 0), A.title "Make a room where friends race you through this level" ] [ text "👯 With friends" ]
