@@ -2472,7 +2472,10 @@ frame now model0 =
                             else
                                 model.banner
                         , cheerSign =
-                            if milestone then
+                            if gained >= 20 then
+                                Just ( "💎 JACKPOT! +20", now )
+
+                            else if milestone then
                                 Just ( cheerWord (run2.me.best // 100 + round now), now )
 
                             else
@@ -3043,6 +3046,10 @@ step model t run =
         purpleHere =
             coinHere && World.purpleCoin (World.row me3.y world)
 
+        -- The rainbow diamond coin is worth 20: the biggest party.
+        rainbowHere =
+            coinHere && World.rainbowCoin (World.row me3.y world)
+
         -- Confetti the moment you beat your best.
         cheer =
             not run.cheered && soloPage model.page && prevBest >= 5 && me3.best > prevBest && me3.dead == Nothing
@@ -3058,7 +3065,10 @@ step model t run =
 
                   else
                     Cmd.none
-                , if purpleHere then
+                , if rainbowHere then
+                    sound "coin20"
+
+                  else if purpleHere then
                     sound "coin5"
 
                   else if coinHere then
@@ -3170,7 +3180,11 @@ step model t run =
         , sentAt = if resend then t else run.sentAt
         , fx =
             newFx
-                ++ (if purpleHere then
+                ++ (if rainbowHere then
+                        { x = me3.x, y = toFloat me3.y, kind = "coin20", at = t }
+                            :: List.map (\dx -> { x = me3.x + dx, y = toFloat me3.y, kind = "confetti", at = t }) [ -1.5, 0, 1.5 ]
+
+                    else if purpleHere then
                         [ { x = me3.x, y = toFloat me3.y, kind = "coin5", at = t }, { x = me3.x, y = toFloat me3.y, kind = "confetti", at = t } ]
 
                     else if coinHere then
@@ -3200,7 +3214,10 @@ step model t run =
             else
                 run.taken
         , got =
-            if purpleHere then
+            if rainbowHere then
+                run.got + 20
+
+            else if purpleHere then
                 run.got + 5
 
             else if coinHere then
@@ -3969,7 +3986,7 @@ cheerSignView model =
     case model.cheerSign of
         Just ( word, at ) ->
             if model.now - at < 2800 then
-                div [ class "cheer-sign", A.attribute "role" "status" ]
+                div [ classList [ ( "cheer-sign", True ), ( "jackpot", String.startsWith "💎" word ) ], A.attribute "role" "status" ]
                     [ span [ class "cheer-rope left" ] []
                     , span [ class "cheer-rope right" ] []
                     , span [ class "cheer-board" ] [ text word ]

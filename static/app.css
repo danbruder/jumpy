@@ -335,6 +335,7 @@ input {
 .zone-banner.z17 { background: linear-gradient(100deg, #e3f2d3, #fff1d6, #d6ecf7); } .zone-banner.z17 .zone-big { color: #c2571d; }
 .zone-banner.z15 { background: linear-gradient(100deg, #ffd9ec, #d9f7e8, #fff0c9); } .zone-banner.z15 .zone-big { color: #d6336c; }
 .world .plus { font-family: var(--display); font-weight: 800; font-size: 0.42px; fill: #ffd23f; paint-order: stroke; stroke: rgba(43, 36, 51, 0.55); stroke-width: 0.07px; }
+.world .plus.twenty { font-size: 0.8px; fill: #ffe95c; stroke: rgba(90, 40, 140, 0.75); stroke-width: 0.09px; }
 .world .plus.five { font-size: 0.56px; fill: #c9a6ff; stroke: rgba(60, 20, 110, 0.6); }
 .world .coin-five { font-family: var(--display); font-weight: 800; font-size: 0.22px; fill: #f3eaff; }
 .world .emote { font-size: 0.62px; }
@@ -576,6 +577,12 @@ input {
   color: #fff; -webkit-text-stroke: 1.5px rgba(160, 40, 100, 0.55); paint-order: stroke fill;
   text-shadow: 0 3px 0 rgba(160, 40, 100, 0.4);
 }
+.cheer-sign.jackpot .cheer-board {
+  background: linear-gradient(100deg, #ff5e7e, #ffb648, #ffe95c, #5fe08f, #4fb6ff, #b77bff);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.4), 0 5px 0 #6a4bb0, var(--shadow);
+  -webkit-text-stroke: 1.5px rgba(70, 30, 120, 0.6); text-shadow: 0 3px 0 rgba(70, 30, 120, 0.45);
+}
+.cheer-sign.jackpot .cheer-rope { background: repeating-linear-gradient(180deg, #ffe95c 0 7px, #ffb648 7px 12px); }
 @keyframes cheer-drop {
   0% { opacity: 1; transform: translate(-50%, -110%) rotate(0deg); animation-timing-function: cubic-bezier(0.3, 0, 0.6, 1); }
   20% { transform: translate(-50%, 4%) rotate(-3deg); animation-timing-function: ease-out; }

@@ -67,6 +67,7 @@ module World exposing
     , raceLane
     , zone
     , purpleCoin
+    , rainbowCoin
     , initWith
     , allZones
     , dailyZones
@@ -1248,7 +1249,15 @@ coin in 13, picked from the row's own dice so every page agrees.
 -}
 purpleCoin : Row -> Bool
 purpleCoin r =
-    modBy 13 (r.look * 7 + r.y * 5) == 0
+    not (rainbowCoin r) && modBy 13 (r.look * 7 + r.y * 5) == 0
+
+
+{-| Is this row's coin the super-rare rainbow diamond coin (worth 20)?
+About 1 coin in 60.
+-}
+rainbowCoin : Row -> Bool
+rainbowCoin r =
+    modBy 60 (r.look * 3 + r.y * 11 + 17) == 0
 
 
 {-| Which zone row y is in, for a world going through these zones (in

@@ -1071,7 +1071,10 @@ layer t taken r pips fx =
             r.coins
                 |> List.filter (\c -> not (Set.member ( c, r.y ) taken))
                 |> List.map
-                    (if World.purpleCoin r then
+                    (if World.rainbowCoin r then
+                        rainbowCoin t y
+
+                     else if World.purpleCoin r then
                         purpleCoin t y
 
                      else
@@ -1139,6 +1142,72 @@ purpleCoin t y c =
         , ellipse [ A.cx (f (cx - 0.09 * squish)), A.cy (f (cy - 0.1)), A.rx (f (0.05 * squish)), A.ry "0.075", A.fill "rgba(255,255,255,0.8)" ] []
         , g [ A.opacity (f tw) ] [ twinkle (cx + 0.17 * squish) (cy - 0.18) (0.07 + tw * 0.05) ]
         ]
+
+
+{-| The super-rare rainbow diamond coin (worth 20): a shimmering
+rainbow rim around a sparkling diamond, floating a bit higher with a glow.
+-}
+rainbowCoin : Float -> Float -> Int -> Svg msg
+rainbowCoin t y c =
+    let
+        cx =
+            toFloat c + 0.5
+
+        bob =
+            sin (t * 3.4 + toFloat c) * 0.08
+
+        cy =
+            y + 0.26 + bob
+
+        squish =
+            0.6 + 0.4 * abs (cos (t * 1.6 + toFloat c))
+
+        spin =
+            t * 120
+
+        glow =
+            0.35 + 0.2 * sin (t * 5)
+
+        tw k =
+            max 0 (sin (t * 3.1 + k)) ^ 6
+
+        sparkle sx sy s =
+            Svg.path [ A.d ("M" ++ f sx ++ " " ++ f (sy - s) ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f (sx + s) ++ " " ++ f sy ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f sx ++ " " ++ f (sy + s) ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f (sx - s) ++ " " ++ f sy ++ " Q" ++ f sx ++ " " ++ f sy ++ " " ++ f sx ++ " " ++ f (sy - s) ++ "Z"), A.fill "#ffffff" ] []
+
+        w =
+            0.13 * squish
+
+        gem =
+            -- A cut diamond: table on top, point below.
+            [ Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (cy - 0.03) ++ " L" ++ f (cx - w * 0.55) ++ " " ++ f (cy - 0.11) ++ " L" ++ f (cx + w * 0.55) ++ " " ++ f (cy - 0.11) ++ " L" ++ f (cx + w) ++ " " ++ f (cy - 0.03) ++ " L" ++ f cx ++ " " ++ f (cy + 0.13) ++ "Z"), A.fill "#bff4ff", A.stroke "#ffffff", A.strokeWidth "0.015" ] []
+            , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (cy - 0.03) ++ " L" ++ f (cx + w) ++ " " ++ f (cy - 0.03) ++ " L" ++ f cx ++ " " ++ f (cy + 0.13) ++ "Z"), A.fill "#7fd8f5" ] []
+            , Svg.path [ A.d ("M" ++ f (cx - w * 0.3) ++ " " ++ f (cy - 0.03) ++ " L" ++ f cx ++ " " ++ f (cy + 0.13) ++ " L" ++ f (cx + w * 0.3) ++ " " ++ f (cy - 0.03) ++ "Z"), A.fill "#e6fbff" ] []
+            ]
+    in
+    g [ A.class "rainbow-coin" ]
+        ([ Svg.defs []
+            [ Svg.linearGradient [ A.id "rainbow-coin-rim", A.gradientTransform ("rotate(" ++ f spin ++ " 0.5 0.5)") ]
+                [ Svg.stop [ A.offset "0", A.stopColor "#ff5e7e" ] []
+                , Svg.stop [ A.offset "0.2", A.stopColor "#ffb648" ] []
+                , Svg.stop [ A.offset "0.4", A.stopColor "#ffe95c" ] []
+                , Svg.stop [ A.offset "0.6", A.stopColor "#5fe08f" ] []
+                , Svg.stop [ A.offset "0.8", A.stopColor "#4fb6ff" ] []
+                , Svg.stop [ A.offset "1", A.stopColor "#b77bff" ] []
+                ]
+            ]
+         , ellipse [ A.cx (f cx), A.cy (f (y + 0.76)), A.rx "0.22", A.ry "0.08", A.fill "rgba(0,0,0,0.2)" ] []
+         , circle [ A.cx (f cx), A.cy (f cy), A.r "0.42", A.fill "#fff6c2", A.opacity (f glow) ] []
+         , ellipse [ A.cx (f cx), A.cy (f (cy + 0.035)), A.rx (f (0.28 * squish)), A.ry "0.28", A.fill "#6a4bb0" ] []
+         , ellipse [ A.cx (f cx), A.cy (f cy), A.rx (f (0.28 * squish)), A.ry "0.28", A.fill "url(#rainbow-coin-rim)" ] []
+         , ellipse [ A.cx (f cx), A.cy (f cy), A.rx (f (0.19 * squish)), A.ry "0.19", A.fill "#ffffff" ] []
+         ]
+            ++ gem
+            ++ [ ellipse [ A.cx (f (cx - 0.12 * squish)), A.cy (f (cy - 0.14)), A.rx (f (0.04 * squish)), A.ry "0.06", A.fill "rgba(255,255,255,0.85)" ] []
+               , g [ A.opacity (f (tw 0)) ] [ sparkle (cx + 0.24 * squish) (cy - 0.22) 0.09 ]
+               , g [ A.opacity (f (tw 2.1)) ] [ sparkle (cx - 0.3 * squish) (cy + 0.05) 0.07 ]
+               , g [ A.opacity (f (tw 4.2)) ] [ sparkle (cx + 0.05) (cy - 0.38) 0.06 ]
+               ]
+        )
 
 
 {-| At night, cars light the road ahead of them.
@@ -5120,6 +5189,31 @@ effect y e =
                 [ Svg.text_ [ A.x (f cx), A.y (f (cy - 0.6 - k * 0.7)), A.textAnchor "middle", A.class "plus" ] [ Svg.text "+1" ]
                 , circle [ A.cx (f cx), A.cy (f (cy - 0.2)), A.r (f (0.1 + k * 0.5)), A.fill "none", A.stroke "#ffe27a", A.strokeWidth "0.05" ] []
                 ]
+
+        "coin20" ->
+            -- A huge rainbow +20, two rings and a shower of sparkles.
+            let
+                k2 =
+                    clamp 0 1 (e.age / 1.4)
+            in
+            g [ A.opacity (f (1 - k2 * k2)) ]
+                ([ circle [ A.cx (f cx), A.cy (f (cy - 0.2)), A.r (f (0.15 + k2 * 1.3)), A.fill "none", A.stroke "#ffe95c", A.strokeWidth "0.08" ] []
+                 , circle [ A.cx (f cx), A.cy (f (cy - 0.2)), A.r (f (0.1 + k2 * 0.85)), A.fill "none", A.stroke "#4fb6ff", A.strokeWidth "0.06" ] []
+                 , Svg.text_ [ A.x (f cx), A.y (f (cy - 0.9 - k2 * 1.1)), A.textAnchor "middle", A.class "plus twenty" ] [ Svg.text "+20" ]
+                 ]
+                    ++ List.map
+                        (\i ->
+                            let
+                                a =
+                                    toFloat i * pi / 4
+
+                                d =
+                                    0.3 + k2 * 1.4
+                            in
+                            circle [ A.cx (f (cx + cos a * d)), A.cy (f (cy - 0.2 + sin a * d)), A.r (f (0.07 * (1 - k2) + 0.02)), A.fill (List.drop (modBy 6 i) [ "#ff5e7e", "#ffb648", "#ffe95c", "#5fe08f", "#4fb6ff", "#b77bff" ] |> List.head |> Maybe.withDefault "#ffffff") ] []
+                        )
+                        (List.range 0 7)
+                )
 
         "coin5" ->
             -- A big purple +5 and a ring of light.
