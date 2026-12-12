@@ -44,6 +44,9 @@ module World exposing
     , cakeTruck
     , candy
     , graveyard
+    , campground
+    , camperVan
+    , rv
     , carriage
     , statueCart
     , birthday
@@ -347,6 +350,25 @@ statueCart =
     51
 
 
+{-| The Campground (17): tents and campfires where trees would be,
+floating backpacks for lily pads, canoes for logs, and nothing but
+campers on the roads (little camper vans and big RVs).
+-}
+campground : Int
+campground =
+    17
+
+
+camperVan : Int
+camperVan =
+    52
+
+
+rv : Int
+rv =
+    53
+
+
 {-| Candy World (15): dessert cars only, rivers of chocolate cake batter
 with Swiss-roll logs, candy canes for trees and popsicle trains.
 -}
@@ -575,14 +597,14 @@ planGoal world =
 {-| Every zone, in the order a world goes through them: meadow (0), beach
 (9), city (10), desert (2), volcano (4), snow (1), night (3), the Ancient
 Graveyard (16), Fourth of
-July (14), sakura (6), Crimson Forest (11), North Pole (7), the Moon (12),
+July (14), sakura (6), the Campground (17), Crimson Forest (11), North Pole (7), the Moon (12),
 Candy World (15), Birthday Bash (13), Rainbow Realm (5). Birthday Bash is
 off unless you pick it; either way it also turns up now and then by
 surprise (see `zoneAt`).
 -}
 allZones : List Int
 allZones =
-    [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 11, 7, 12, 15, 13, 5 ]
+    [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 11, 7, 12, 15, 13, 5 ]
 
 
 {-| The zones on until someone picks their own: everything but the
@@ -819,6 +841,9 @@ nextEndless world =
 
                             16 ->
                                 ( 0.15, 0.58 )
+
+                            17 ->
+                                ( 0.12, 0.52 )
 
                             9 ->
                                 ( 0.1, 0.45 )
@@ -1123,6 +1148,10 @@ build seed zoneOf y kind g prev =
             if z == birthday then
                 -- Only birthday cars and trucks here.
                 { base | speed = speed * 0.85, movers = spread (r 17) n len (cycleFor len) (\_ -> if truck then birthdayTruck else birthdayCar) (\i -> r (40 + i)) }
+
+            else if z == campground then
+                -- Campers only: vans in the car lanes, RVs in the truck lanes.
+                { base | speed = speed * 0.9, movers = spread (r 17) n len (cycleFor len) (\_ -> if truck then rv else camperVan) (\i -> r (40 + i)) }
 
             else if z == candy then
                 -- Desserts only: no race cars, no bacon.

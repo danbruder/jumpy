@@ -222,6 +222,7 @@ worlds =
     , ( 16, "🪦", "Graveyard" )
     , ( 14, "🎆", "4th of July" )
     , ( 6, "🌸", "Sakura" )
+    , ( 17, "🏕️", "Campground" )
     , ( 11, "🍁", "Crimson" )
     , ( 7, "🎅", "North Pole" )
     , ( 12, "🚀", "Moon" )

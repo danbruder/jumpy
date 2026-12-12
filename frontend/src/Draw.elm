@@ -179,6 +179,9 @@ palette z =
         13 ->
             { grassA = "#ffdcea", grassB = "#ffd1e3", road = "#7a5c8a", roadEdge = "#664a75", dash = "#fff3a8", water = "#8fd8ff", waterEdge = "#74c6f0", streak = "#ffffff", rail = "#e6c8d8" }
 
+        17 ->
+            { grassA = "#86b86a", grassB = "#7fb063", road = "#9a8262", roadEdge = "#846d50", dash = "#c9b48c", water = "#4fa3c7", waterEdge = "#3f8fb3", streak = "#a8dcef", rail = "#b8a98d" }
+
         16 ->
             { grassA = "#93a57c", grassB = "#8b9d74", road = "#6f6b66", roadEdge = "#5c5854", dash = "#c2bcae", water = "#56706a", waterEdge = "#46605a", streak = "#9db5ae", rail = "#aaa497" }
 
@@ -262,6 +265,16 @@ ground r =
                             )
                             (List.range -60 82)
                     )
+
+            else if r.zone == World.campground then
+                -- A dirt camp road: tyre ruts and gravel.
+                g []
+                    [ band pal.road
+                    , rect [ A.x "-30", A.y (f (y + 0.22)), A.width "71", A.height "0.1", A.fill pal.roadEdge, A.opacity "0.6" ] []
+                    , rect [ A.x "-30", A.y (f (y + 0.68)), A.width "71", A.height "0.1", A.fill pal.roadEdge, A.opacity "0.6" ] []
+                    , g [] (List.map (\i -> circle [ A.cx (f (toFloat i * 0.53 + toFloat (modBy 3 i) * 0.11)), A.cy (f (y + 0.12 + toFloat (modBy 5 (i * 7)) * 0.17)), A.r "0.035", A.fill pal.dash ] []) (List.range -57 78))
+                    , rect [ A.x "-30", A.y (f (y + 0.96)), A.width "71", A.height "0.06", A.fill pal.roadEdge ] []
+                    ]
 
             else if r.zone == World.graveyard then
                 -- Old cobbles, worn smooth.
@@ -467,6 +480,29 @@ tuft r c =
 
         else
             Nothing
+
+    else if zone == World.campground then
+        -- The Campground: grass tufts, pinecones, wildflowers and pebbles.
+        case modBy 9 h of
+            0 ->
+                Just (Svg.path [ A.d ("M" ++ f x ++ " " ++ f (y + 0.06) ++ " l0.03 -0.12 l0.03 0.12 l0.04 -0.09 l0.02 0.09"), A.stroke "#5e9447", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] [])
+
+            1 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.05", A.ry "0.07", A.fill "#8a5a33" ] [])
+
+            2 ->
+                Just
+                    (g []
+                        [ circle [ A.cx (f x), A.cy (f y), A.r "0.035", A.fill (if modBy 2 (h // 9) == 0 then "#ffd23f" else "#f4f1e8") ] []
+                        , circle [ A.cx (f x), A.cy (f y), A.r "0.014", A.fill "#e07a2c" ] []
+                        ]
+                    )
+
+            3 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.07", A.ry "0.045", A.fill "#a8a397" ] [])
+
+            _ ->
+                Nothing
 
     else if zone == World.graveyard then
         -- The Ancient Graveyard: moss, pebbles, little white flowers and
@@ -748,6 +784,9 @@ pad zone y c =
             , rect [ A.x (f (cx + 0.06)), A.y (f (y + 0.46)), A.width "0.08", A.height "0.03", A.fill "#4fc3f7" ] []
             , rect [ A.x (f (cx - 0.04)), A.y (f (y + 0.56)), A.width "0.08", A.height "0.03", A.fill "#7ed957" ] []
             ]
+
+    else if zone == World.campground then
+        backpack cx y c
 
     else if zone == World.graveyard then
         -- An old mossy stepping stone.
@@ -1342,6 +1381,9 @@ tree zone x y h =
         16 ->
             graveyard x y h
 
+        17 ->
+            camp x y h
+
         14 ->
             if modBy 3 (h // 5) == 0 then
                 flagpole x y h
@@ -1642,6 +1684,9 @@ bunting zone y =
 
                 16 ->
                     [ "#7c8a6a", "#c9c3b4", "#6f7f94" ]
+
+                17 ->
+                    [ "#e8743a", "#ffd23f", "#3f8fb3", "#5e9447" ]
 
                 _ ->
                     [ "#ff6b6b", "#ffd166", "#4ecdc4" ]
@@ -2918,6 +2963,9 @@ zoneCarColors zone city =
             14 ->
                 [ ( "#e8413a", "#c22e28" ), ( "#f4f5f8", "#d4d8e0" ), ( "#2f5fb3", "#244a8c" ), ( "#e8413a", "#c22e28" ), ( "#2f5fb3", "#244a8c" ), ( "#f4f5f8", "#d4d8e0" ) ]
 
+            17 ->
+                [ ( "#e8743a", "#c25a26" ), ( "#3f8fb3", "#2f7399" ), ( "#ffd23f", "#e6b81f" ), ( "#5e9447", "#477536" ), ( "#f4f1e8", "#d6d1c4" ), ( "#a0522d", "#7f4023" ) ]
+
             16 ->
                 [ ( "#5f6b5a", "#4a5446" ), ( "#8c8577", "#6f695d" ), ( "#3f4a5c", "#2f3847" ), ( "#7a5a48", "#5f4537" ), ( "#b8b2a4", "#99938a" ), ( "#4f5f45", "#3d4a35" ) ]
 
@@ -4169,6 +4217,12 @@ vehicle r x y m =
                     else if m.look == World.cakeTruck then
                         cakeTruck right x y len
 
+                    else if m.look == World.camperVan then
+                        camperVan m.at right x y len
+
+                    else if m.look == World.rv then
+                        rv right x y len
+
                     else if m.look == World.carriage then
                         carriage right x y len
 
@@ -4609,6 +4663,9 @@ floater zone city right t x y m =
 
             else if zone == World.candy && not city then
                 swissRoll right (x + dx) y m
+
+            else if zone == World.campground && not city then
+                canoe right (x + dx) y m
 
             else if zone == World.graveyard && not city then
                 mossyLog (x + dx) y m
@@ -6649,4 +6706,210 @@ statueCart right x y len =
     , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.72", A.rx "0.16", A.fill "#3d4a35" ] []
     , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.56", A.rx "0.16", A.fill "#4f5f45" ] []
     , rect [ A.x (f (if right then cabX + 0.42 else cabX + 0.1)), A.y (f (y + 0.13)), A.width "0.2", A.height "0.4", A.rx "0.06", A.fill "#cfe8ff" ] []
+    ]
+
+
+
+-- THE CAMPGROUND
+
+
+{-| The Campground's scenery: tents in all colors, campfires in a ring of
+stones, and the odd pine.
+-}
+camp : Float -> Float -> Int -> Svg msg
+camp x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.84
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.05)), A.cy (f (base - 0.02)), A.rx "0.42", A.ry "0.12", A.fill "rgba(40,60,20,0.22)" ] []
+    in
+    g [ A.transform ("translate(" ++ f cx ++ " " ++ f base ++ ") scale(1.2) translate(" ++ f -cx ++ " " ++ f -base ++ ")") ]
+        [ campPiece cx base h shadow ]
+
+
+campPiece : Float -> Float -> Int -> Svg msg -> Svg msg
+campPiece cx base h shadow =
+    case modBy 7 h of
+        0 ->
+            campfire cx base
+
+        1 ->
+            campfire cx base
+
+        2 ->
+            -- A tall pine.
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.05)), A.y (f (base - 0.2)), A.width "0.1", A.height "0.2", A.fill "#6b4a2e" ] []
+                , Svg.polygon [ A.points (f (cx - 0.36) ++ "," ++ f (base - 0.18) ++ " " ++ f cx ++ "," ++ f (base - 0.62) ++ " " ++ f (cx + 0.36) ++ "," ++ f (base - 0.18)), A.fill "#2f6b3f" ] []
+                , Svg.polygon [ A.points (f (cx - 0.3) ++ "," ++ f (base - 0.44) ++ " " ++ f cx ++ "," ++ f (base - 0.86) ++ " " ++ f (cx + 0.3) ++ "," ++ f (base - 0.44)), A.fill "#3a7d4a" ] []
+                , Svg.polygon [ A.points (f (cx - 0.22) ++ "," ++ f (base - 0.68) ++ " " ++ f cx ++ "," ++ f (base - 1.06) ++ " " ++ f (cx + 0.22) ++ "," ++ f (base - 0.68)), A.fill "#46905a" ] []
+                ]
+
+        _ ->
+            -- A tent, door flap open.
+            let
+                ( cloth, shade ) =
+                    pickOf (h // 7) [ ( "#e8743a", "#c25a26" ), ( "#3f8fb3", "#2f7399" ), ( "#ffd23f", "#e0b21c" ), ( "#5e9447", "#477536" ), ( "#d9534f", "#b53e3a" ) ] ( "#e8743a", "#c25a26" )
+
+                left =
+                    cx - 0.42
+
+                right =
+                    cx + 0.42
+
+                top =
+                    base - 0.66
+            in
+            g [ A.class "tent" ]
+                [ shadow
+                , Svg.polygon [ A.points (f left ++ "," ++ f base ++ " " ++ f cx ++ "," ++ f top ++ " " ++ f right ++ "," ++ f base), A.fill cloth ] []
+                , Svg.polygon [ A.points (f cx ++ "," ++ f top ++ " " ++ f right ++ "," ++ f base ++ " " ++ f (cx + 0.2) ++ "," ++ f base), A.fill shade ] []
+                , Svg.polygon [ A.points (f (cx - 0.15) ++ "," ++ f base ++ " " ++ f cx ++ "," ++ f (base - 0.42) ++ " " ++ f (cx + 0.15) ++ "," ++ f base), A.fill "#3b2f2a" ] []
+                , Svg.polygon [ A.points (f cx ++ "," ++ f (base - 0.42) ++ " " ++ f (cx + 0.15) ++ "," ++ f base ++ " " ++ f (cx + 0.26) ++ "," ++ f (base - 0.06)), A.fill shade ] []
+                , Svg.path [ A.d ("M" ++ f cx ++ " " ++ f top ++ " l0 -0.12 M" ++ f left ++ " " ++ f base ++ " l-0.1 0.02 M" ++ f right ++ " " ++ f base ++ " l0.1 0.02"), A.stroke "#6b4a2e", A.strokeWidth "0.03", A.strokeLinecap "round" ] []
+                , circle [ A.cx (f cx), A.cy (f (base - 0.25)), A.r "0.035", A.fill "#ffe08a", A.opacity "0.8" ] []
+                ]
+
+
+{-| A campfire: logs in a ring of stones, flames and a wisp of smoke.
+-}
+campfire : Float -> Float -> Svg msg
+campfire cx base =
+    g [ A.class "campfire" ]
+        ([ circle [ A.cx (f cx), A.cy (f (base - 0.3)), A.r "0.45", A.fill "rgba(255,170,60,0.12)" ] []
+         , ellipse [ A.cx (f cx), A.cy (f (base - 0.06)), A.rx "0.36", A.ry "0.13", A.fill "#4a3a30" ] []
+         ]
+            ++ List.map
+                (\k ->
+                    let
+                        a =
+                            toFloat k * 2 * pi / 9
+
+                        sx =
+                            cx + cos a * 0.34
+
+                        sy =
+                            base - 0.06 + sin a * 0.12
+                    in
+                    ellipse [ A.cx (f sx), A.cy (f sy), A.rx "0.08", A.ry "0.06", A.fill (if modBy 2 k == 0 then "#a8a397" else "#8c877c") ] []
+                )
+                (List.range 0 8)
+            ++ [ rect [ A.x (f (cx - 0.22)), A.y (f (base - 0.14)), A.width "0.44", A.height "0.08", A.rx "0.04", A.fill "#7a4a2a", A.transform ("rotate(18 " ++ f cx ++ " " ++ f (base - 0.1) ++ ")") ] []
+               , rect [ A.x (f (cx - 0.22)), A.y (f (base - 0.14)), A.width "0.44", A.height "0.08", A.rx "0.04", A.fill "#8b5a34", A.transform ("rotate(-18 " ++ f cx ++ " " ++ f (base - 0.1) ++ ")") ] []
+               , Svg.path [ A.d ("M" ++ f (cx - 0.16) ++ " " ++ f (base - 0.12) ++ " q-0.04 -0.22 0.08 -0.34 q-0.02 0.12 0.06 0.16 q0 -0.24 0.12 -0.36 q0.02 0.18 0.1 0.26 q0.06 0.14 -0.04 0.28 z"), A.fill "#ff7a2c" ] []
+               , Svg.path [ A.d ("M" ++ f (cx - 0.08) ++ " " ++ f (base - 0.12) ++ " q-0.02 -0.14 0.06 -0.22 q0 0.1 0.06 0.12 q0.02 -0.08 0.06 -0.14 q0.06 0.14 -0.02 0.24 z"), A.fill "#ffd23f" ] []
+               , Svg.path [ A.d ("M" ++ f (cx + 0.04) ++ " " ++ f (base - 0.62) ++ " q-0.1 -0.12 0 -0.24 q0.1 -0.12 0 -0.24"), A.stroke "rgba(255,255,255,0.45)", A.strokeWidth "0.05", A.fill "none", A.strokeLinecap "round" ] []
+               ]
+        )
+
+
+{-| A backpack floating in the lake, to hop on.
+-}
+backpack : Float -> Float -> Int -> Svg msg
+backpack cx y c =
+    let
+        ( bag, dark ) =
+            pickOf c [ ( "#e8743a", "#c25a26" ), ( "#3f8fb3", "#2f7399" ), ( "#d9534f", "#b53e3a" ), ( "#5e9447", "#477536" ), ( "#ffd23f", "#e0b21c" ) ] ( "#e8743a", "#c25a26" )
+    in
+    g [ A.class "backpack" ]
+        [ ellipse [ A.cx (f cx), A.cy (f (y + 0.68)), A.rx "0.42", A.ry "0.12", A.fill "rgba(255,255,255,0.35)" ] []
+        , rect [ A.x (f (cx - 0.34)), A.y (f (y + 0.14)), A.width "0.68", A.height "0.6", A.rx "0.2", A.fill dark ] []
+        , rect [ A.x (f (cx - 0.34)), A.y (f (y + 0.1)), A.width "0.68", A.height "0.54", A.rx "0.2", A.fill bag ] []
+        , Svg.path [ A.d ("M" ++ f (cx - 0.34) ++ " " ++ f (y + 0.3) ++ " q0.34 -0.2 0.68 0 v-0.06 q0 -0.2 -0.2 -0.2 h-0.28 q-0.2 0 -0.2 0.2 z"), A.fill dark ] []
+        , rect [ A.x (f (cx - 0.2)), A.y (f (y + 0.4)), A.width "0.4", A.height "0.2", A.rx "0.07", A.fill dark ] []
+        , rect [ A.x (f (cx - 0.04)), A.y (f (y + 0.38)), A.width "0.08", A.height "0.06", A.rx "0.02", A.fill "#d6d1c4" ] []
+        , rect [ A.x (f (cx - 0.3)), A.y (f (y + 0.62)), A.width "0.6", A.height "0.1", A.rx "0.05", A.fill "#4a6b3a" ] []
+        , Svg.path [ A.d ("M" ++ f (cx - 0.1) ++ " " ++ f (y + 0.1) ++ " q0.1 -0.14 0.2 0"), A.stroke "#3b2f2a", A.strokeWidth "0.04", A.fill "none" ] []
+        ]
+
+
+{-| A canoe gliding across the lake, paddle aboard.
+-}
+canoe : Bool -> Float -> Float -> World.Mover -> Svg msg
+canoe right x y m =
+    let
+        len =
+            m.len
+
+        ( hull, dark ) =
+            pickOf (round (m.at * 7)) [ ( "#d9534f", "#b53e3a" ), ( "#3f8fb3", "#2f7399" ), ( "#e8a23d", "#c4832a" ), ( "#5e9447", "#477536" ) ] ( "#d9534f", "#b53e3a" )
+
+        hullPath top bottom =
+            "M" ++ f x ++ " " ++ f top ++ " Q" ++ f (x + 0.25) ++ " " ++ f bottom ++ " " ++ f (x + len / 2) ++ " " ++ f bottom ++ " Q" ++ f (x + len - 0.25) ++ " " ++ f bottom ++ " " ++ f (x + len) ++ " " ++ f top ++ " Z"
+    in
+    g [ A.class "canoe" ]
+        ([ Svg.path [ A.d (hullPath (y + 0.22) (y + 0.92)), A.fill dark ] []
+         , Svg.path [ A.d (hullPath (y + 0.18) (y + 0.82)), A.fill hull ] []
+         , rect [ A.x (f (x + 0.25)), A.y (f (y + 0.2)), A.width (f (len - 0.5)), A.height "0.1", A.rx "0.05", A.fill "#8b5a34" ] []
+         , rect [ A.x (f (x + 0.25)), A.y (f (y + 0.44)), A.width (f (len - 0.5)), A.height "0.05", A.fill "rgba(255,255,255,0.35)" ] []
+         ]
+            ++ List.map (\k -> rect [ A.x (f (x + len * k - 0.04)), A.y (f (y + 0.2)), A.width "0.08", A.height "0.36", A.fill "#c49a6c" ] []) [ 0.33, 0.66 ]
+            ++ [ Svg.path [ A.d ("M" ++ f (x + len * 0.4) ++ " " ++ f (y + 0.12) ++ " L" ++ f (x + len * 0.62) ++ " " ++ f (y + 0.36)), A.stroke "#8b5a34", A.strokeWidth "0.04", A.strokeLinecap "round" ] []
+               , ellipse [ A.cx (f (x + len * 0.65)), A.cy (f (y + 0.39)), A.rx "0.08", A.ry "0.04", A.fill "#8b5a34", A.transform ("rotate(45 " ++ f (x + len * 0.65) ++ " " ++ f (y + 0.39) ++ ")") ] []
+               , ellipse [ A.cx (f (if right then x + len - 0.15 else x + 0.15)), A.cy (f (y + 0.22)), A.rx "0.06", A.ry "0.03", A.fill "#f4f1e8" ] []
+               ]
+        )
+
+
+{-| A little two-tone camper van with a pop-top roof and curtains.
+-}
+camperVan : Float -> Bool -> Float -> Float -> Float -> List (Svg msg)
+camperVan at right x y len =
+    let
+        ( body, dark ) =
+            pickOf (round (at * 7)) [ ( "#5bb8b0", "#43968f" ), ( "#e8743a", "#c25a26" ), ( "#ffd23f", "#e0b21c" ), ( "#8fbf5a", "#6f9f3f" ) ] ( "#5bb8b0", "#43968f" )
+
+        frontX =
+            if right then
+                x + len - 0.36
+
+            else
+                x + 0.12
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.08)), A.width (f len), A.height "0.74", A.rx "0.2", A.fill dark ] []
+    , rect [ A.x (f x), A.y (f (y + 0.08)), A.width (f len), A.height "0.6", A.rx "0.2", A.fill body ] []
+    , rect [ A.x (f x), A.y (f (y + 0.4)), A.width (f len), A.height "0.28", A.rx "0.1", A.fill "#f4f1e8" ] []
+    , rect [ A.x (f (x + 0.18)), A.y (f (y - 0.06)), A.width (f (len - 0.36)), A.height "0.16", A.rx "0.06", A.fill "#f4f1e8" ] []
+    , rect [ A.x (f frontX), A.y (f (y + 0.14)), A.width "0.24", A.height "0.24", A.rx "0.05", A.fill "#cfe8ff" ] []
+    , rect [ A.x (f (if right then x + 0.16 else x + len - 0.52)), A.y (f (y + 0.14)), A.width "0.36", A.height "0.22", A.rx "0.04", A.fill "#cfe8ff" ] []
+    , rect [ A.x (f (if right then x + 0.16 else x + len - 0.52)), A.y (f (y + 0.14)), A.width "0.36", A.height "0.08", A.fill "#f2a3b3" ] []
+    ]
+
+
+{-| A big RV: a long white motorhome with a stripe, windows, a bike on the
+back and a cab over the driver.
+-}
+rv : Bool -> Float -> Float -> Float -> List (Svg msg)
+rv right x y len =
+    let
+        cabX =
+            if right then
+                x + len - 0.5
+
+            else
+                x
+
+        backX =
+            if right then
+                x - 0.08
+
+            else
+                x + len - 0.02
+    in
+    [ rect [ A.x (f x), A.y (f (y - 0.12)), A.width (f len), A.height "0.94", A.rx "0.14", A.fill "#d6d1c4" ] []
+    , rect [ A.x (f x), A.y (f (y - 0.12)), A.width (f len), A.height "0.78", A.rx "0.14", A.fill "#f7f5ee" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.42)), A.width (f len), A.height "0.08", A.fill "#e8743a" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.52)), A.width (f len), A.height "0.04", A.fill "#c2571d" ] []
+    , rect [ A.x (f (if right then cabX + 0.18 else cabX + 0.08)), A.y (f (y + 0.02)), A.width "0.24", A.height "0.32", A.rx "0.06", A.fill "#cfe8ff" ] []
+    , rect [ A.x (f (if right then x + 0.3 else x + len - 1.2)), A.y (f (y + 0.04)), A.width "0.5", A.height "0.24", A.rx "0.04", A.fill "#5b6b80" ] []
+    , rect [ A.x (f (if right then x + 0.95 else x + len - 1.65)), A.y (f (y + 0.04)), A.width "0.3", A.height "0.24", A.rx "0.04", A.fill "#5b6b80" ] []
+    , rect [ A.x (f (if right then x + 0.3 else x + len - 1.2)), A.y (f (y - 0.2)), A.width "0.5", A.height "0.1", A.rx "0.03", A.fill "#c2571d" ] []
+    , circle [ A.cx (f backX), A.cy (f (y + 0.3)), A.r "0.1", A.fill "none", A.stroke "#3b2f2a", A.strokeWidth "0.025" ] []
+    , circle [ A.cx (f backX), A.cy (f (y + 0.58)), A.r "0.1", A.fill "none", A.stroke "#3b2f2a", A.strokeWidth "0.025" ] []
     ]

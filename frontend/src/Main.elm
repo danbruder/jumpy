@@ -3844,6 +3844,9 @@ zoneName z =
         16 ->
             "🪦 Ancient Graveyard"
 
+        17 ->
+            "🏕️ Campground"
+
         10 ->
             "🏙️ The Big City"
 
@@ -4674,6 +4677,9 @@ worldPrice z =
 
         15 ->
             90
+
+        17 ->
+            45
 
         5 ->
             100
