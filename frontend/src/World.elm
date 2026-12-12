@@ -43,6 +43,9 @@ module World exposing
     , macaronCar
     , cakeTruck
     , candy
+    , graveyard
+    , carriage
+    , statueCart
     , birthday
     , birthdaySign
     , boulder
@@ -325,6 +328,25 @@ cakeTruck =
     49
 
 
+{-| The Ancient Graveyard (16): old, mossy and misty rather than spooky.
+Statues and gravestones stand where trees would, the roads are cobbled,
+and old carriages and carts hauling statues roll along them.
+-}
+graveyard : Int
+graveyard =
+    16
+
+
+carriage : Int
+carriage =
+    50
+
+
+statueCart : Int
+statueCart =
+    51
+
+
 {-| Candy World (15): dessert cars only, rivers of chocolate cake batter
 with Swiss-roll logs, candy canes for trees and popsicle trains.
 -}
@@ -551,7 +573,8 @@ planGoal world =
 
 
 {-| Every zone, in the order a world goes through them: meadow (0), beach
-(9), city (10), desert (2), volcano (4), snow (1), night (3), Fourth of
+(9), city (10), desert (2), volcano (4), snow (1), night (3), the Ancient
+Graveyard (16), Fourth of
 July (14), sakura (6), Crimson Forest (11), North Pole (7), the Moon (12),
 Candy World (15), Birthday Bash (13), Rainbow Realm (5). Birthday Bash is
 off unless you pick it; either way it also turns up now and then by
@@ -559,7 +582,7 @@ surprise (see `zoneAt`).
 -}
 allZones : List Int
 allZones =
-    [ 0, 9, 10, 2, 4, 1, 3, 14, 6, 11, 7, 12, 15, 13, 5 ]
+    [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 11, 7, 12, 15, 13, 5 ]
 
 
 {-| The zones on until someone picks their own: everything but the
@@ -794,6 +817,9 @@ nextEndless world =
                             15 ->
                                 ( 0.24, 0.6 )
 
+                            16 ->
+                                ( 0.15, 0.58 )
+
                             9 ->
                                 ( 0.1, 0.45 )
 
@@ -892,8 +918,13 @@ build seed zoneOf y kind g prev =
                     avoid =
                         open :: (prev |> Maybe.map .pads |> Maybe.withDefault [])
 
+                    -- The graveyard is crowded with statues and stones.
                     count =
-                        pick (r 13) 0 (2 + round (2 * d))
+                        if base.zone == graveyard then
+                            pick (r 13) 1 (3 + round (2 * d))
+
+                        else
+                            pick (r 13) 0 (2 + round (2 * d))
 
                     trees =
                         List.range 0 (count - 1)
@@ -992,6 +1023,9 @@ build seed zoneOf y kind g prev =
                             14 ->
                                 paradeFloat
 
+                            16 ->
+                                statueCart
+
                             9 ->
                                 surfVan
 
@@ -1045,6 +1079,9 @@ build seed zoneOf y kind g prev =
 
                             14 ->
                                 Just starCar
+
+                            16 ->
+                                Just carriage
 
                             9 ->
                                 Just crab

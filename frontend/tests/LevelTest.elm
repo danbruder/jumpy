@@ -27,7 +27,7 @@ suite =
                         rowsOf 15 "rgwwpl"
 
                     mixed =
-                        rowsOf 0 "rg" ++ rowsOf 15 (String.repeat 7 "w" ++ "lt") ++ rowsOf 14 "f" ++ rowsOf 15 "x"
+                        rowsOf 0 "rg" ++ rowsOf 15 (String.repeat 7 "w" ++ "lt") ++ rowsOf 14 "f" ++ rowsOf 16 "wwlt" ++ rowsOf 15 "x"
                 in
                 ( Level.parse (Level.code alone), Level.parse (Level.code mixed) ) |> Expect.equal ( Just alone, Just mixed )
         , test "every length round-trips" <|

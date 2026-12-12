@@ -3841,6 +3841,9 @@ zoneName z =
         15 ->
             "🍭 Candy World"
 
+        16 ->
+            "🪦 Ancient Graveyard"
+
         10 ->
             "🏙️ The Big City"
 

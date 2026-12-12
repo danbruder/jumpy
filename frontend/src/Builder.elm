@@ -219,6 +219,7 @@ worlds =
     , ( 4, "🌋", "Volcano" )
     , ( 1, "❄️", "Winter" )
     , ( 3, "🌙", "Night" )
+    , ( 16, "🪦", "Graveyard" )
     , ( 14, "🎆", "4th of July" )
     , ( 6, "🌸", "Sakura" )
     , ( 11, "🍁", "Crimson" )

@@ -179,6 +179,9 @@ palette z =
         13 ->
             { grassA = "#ffdcea", grassB = "#ffd1e3", road = "#7a5c8a", roadEdge = "#664a75", dash = "#fff3a8", water = "#8fd8ff", waterEdge = "#74c6f0", streak = "#ffffff", rail = "#e6c8d8" }
 
+        16 ->
+            { grassA = "#93a57c", grassB = "#8b9d74", road = "#6f6b66", roadEdge = "#5c5854", dash = "#c2bcae", water = "#56706a", waterEdge = "#46605a", streak = "#9db5ae", rail = "#aaa497" }
+
         15 ->
             { grassA = "#cdf3df", grassB = "#c2ecd5", road = "#5b3423", roadEdge = "#48291b", dash = "#ffb3d1", water = "#a0643a", waterEdge = "#7e4a2a", streak = "#d6a477", rail = "#f3d9a4" }
 
@@ -259,6 +262,22 @@ ground r =
                             )
                             (List.range -60 82)
                     )
+
+            else if r.zone == World.graveyard then
+                -- Old cobbles, worn smooth.
+                g []
+                    [ band pal.road
+                    , g []
+                        (List.concatMap
+                            (\i ->
+                                [ rect [ A.x (f (toFloat i * 0.7 + 0.05)), A.y (f (y + 0.1)), A.width "0.6", A.height "0.36", A.rx "0.14", A.fill "#77736d" ] []
+                                , rect [ A.x (f (toFloat i * 0.7 + 0.4)), A.y (f (y + 0.54)), A.width "0.6", A.height "0.36", A.rx "0.14", A.fill "#77736d" ] []
+                                ]
+                            )
+                            (List.range -43 58)
+                        )
+                    , rect [ A.x "-30", A.y (f (y + 0.96)), A.width "71", A.height "0.06", A.fill pal.roadEdge ] []
+                    ]
 
             else if r.zone == World.candy then
                 -- A chocolate bar: scored squares and a pink icing line.
@@ -448,6 +467,31 @@ tuft r c =
 
         else
             Nothing
+
+    else if zone == World.graveyard then
+        -- The Ancient Graveyard: moss, pebbles, little white flowers and
+        -- low wisps of mist.
+        case modBy 10 h of
+            0 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.16", A.ry "0.06", A.fill "#7f9466" ] [])
+
+            1 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.07", A.ry "0.045", A.fill "#8c887f" ] [])
+
+            2 ->
+                Just
+                    (g []
+                        [ circle [ A.cx (f x), A.cy (f y), A.r "0.03", A.fill "#f4f1e8" ] []
+                        , circle [ A.cx (f (x + 0.08)), A.cy (f (y + 0.03)), A.r "0.025", A.fill "#f4f1e8" ] []
+                        , circle [ A.cx (f x), A.cy (f y), A.r "0.01", A.fill "#e8c95a" ] []
+                        ]
+                    )
+
+            3 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.45", A.ry "0.07", A.fill "rgba(255,255,255,0.28)" ] [])
+
+            _ ->
+                Nothing
 
     else if zone == World.candy then
         -- Candy World: sprinkles in the frosting, gumdrops, peppermints and
@@ -703,6 +747,15 @@ pad zone y c =
             , rect [ A.x (f (cx - 0.15)), A.y (f (y + 0.4)), A.width "0.08", A.height "0.03", A.fill "#ffd23f" ] []
             , rect [ A.x (f (cx + 0.06)), A.y (f (y + 0.46)), A.width "0.08", A.height "0.03", A.fill "#4fc3f7" ] []
             , rect [ A.x (f (cx - 0.04)), A.y (f (y + 0.56)), A.width "0.08", A.height "0.03", A.fill "#7ed957" ] []
+            ]
+
+    else if zone == World.graveyard then
+        -- An old mossy stepping stone.
+        g []
+            [ ellipse [ A.cx (f cx), A.cy (f (y + 0.58)), A.rx "0.4", A.ry "0.3", A.fill "#6f6b63" ] []
+            , ellipse [ A.cx (f cx), A.cy (f (y + 0.5)), A.rx "0.4", A.ry "0.3", A.fill "#9c978c" ] []
+            , ellipse [ A.cx (f (cx + 0.12)), A.cy (f (y + 0.42)), A.rx "0.16", A.ry "0.09", A.fill "#7f9466" ] []
+            , ellipse [ A.cx (f (cx - 0.14)), A.cy (f (y + 0.56)), A.rx "0.08", A.ry "0.04", A.fill "#86827a" ] []
             ]
 
     else if zone == World.candy then
@@ -1286,6 +1339,9 @@ tree zone x y h =
         15 ->
             candyCane x y h
 
+        16 ->
+            graveyard x y h
+
         14 ->
             if modBy 3 (h // 5) == 0 then
                 flagpole x y h
@@ -1583,6 +1639,9 @@ bunting zone y =
 
                 15 ->
                     [ "#ff6fa8", "#ffffff", "#7ed9b0", "#ffd23f", "#b8a6ff" ]
+
+                16 ->
+                    [ "#7c8a6a", "#c9c3b4", "#6f7f94" ]
 
                 _ ->
                     [ "#ff6b6b", "#ffd166", "#4ecdc4" ]
@@ -2859,6 +2918,9 @@ zoneCarColors zone city =
             14 ->
                 [ ( "#e8413a", "#c22e28" ), ( "#f4f5f8", "#d4d8e0" ), ( "#2f5fb3", "#244a8c" ), ( "#e8413a", "#c22e28" ), ( "#2f5fb3", "#244a8c" ), ( "#f4f5f8", "#d4d8e0" ) ]
 
+            16 ->
+                [ ( "#5f6b5a", "#4a5446" ), ( "#8c8577", "#6f695d" ), ( "#3f4a5c", "#2f3847" ), ( "#7a5a48", "#5f4537" ), ( "#b8b2a4", "#99938a" ), ( "#4f5f45", "#3d4a35" ) ]
+
             15 ->
                 [ ( "#ff9cc8", "#e67aa8" ), ( "#9fe6c8", "#7cc9a8" ), ( "#ffe08a", "#e6c266" ), ( "#c9a6ff", "#a886e6" ), ( "#9fdcff", "#7bbce6" ), ( "#ffb38a", "#e6936a" ) ]
 
@@ -2873,7 +2935,7 @@ zoneCarColors zone city =
 -}
 wheelless : Int -> Bool
 wheelless look =
-    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino, World.ufo ]
+    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino, World.ufo, World.carriage ]
 
 
 {-| Specials without headlights.
@@ -4107,6 +4169,12 @@ vehicle r x y m =
                     else if m.look == World.cakeTruck then
                         cakeTruck right x y len
 
+                    else if m.look == World.carriage then
+                        carriage right x y len
+
+                    else if m.look == World.statueCart then
+                        statueCart right x y len
+
                     else if len > 2 then
                         let
                             cabX =
@@ -4541,6 +4609,9 @@ floater zone city right t x y m =
 
             else if zone == World.candy && not city then
                 swissRoll right (x + dx) y m
+
+            else if zone == World.graveyard && not city then
+                mossyLog (x + dx) y m
 
             else if city && m.look == World.cruise then
                 cruiseShip right (x + dx) y m
@@ -6328,5 +6399,254 @@ cakeTruck right x y len =
         )
     , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.72", A.rx "0.16", A.fill "#7cc9a8" ] []
     , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.56", A.rx "0.16", A.fill "#9fe6c8" ] []
+    , rect [ A.x (f (if right then cabX + 0.42 else cabX + 0.1)), A.y (f (y + 0.13)), A.width "0.2", A.height "0.4", A.rx "0.06", A.fill "#cfe8ff" ] []
+    ]
+
+
+
+-- THE ANCIENT GRAVEYARD
+
+
+stoneA : String
+stoneA =
+    "#e2ddd2"
+
+
+stoneB : String
+stoneB =
+    "#aaa498"
+
+
+moss : String
+moss =
+    "#7f9466"
+
+
+{-| The Ancient Graveyard's scenery, where trees would be: weathered
+statues (angels, an old king, urns on plinths), obelisks, broken columns,
+mossy headstones, Celtic crosses and dark cypresses.
+-}
+graveyard : Float -> Float -> Int -> Svg msg
+graveyard x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.82
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.05)), A.cy (f (y + 0.8)), A.rx "0.38", A.ry "0.13", A.fill "rgba(40,50,40,0.22)" ] []
+
+        plinth w hgt =
+            [ rect [ A.x (f (cx - w / 2)), A.y (f (base - hgt)), A.width (f w), A.height (f hgt), A.rx "0.03", A.fill stoneB ] []
+            , rect [ A.x (f (cx - w / 2 - 0.03)), A.y (f (base - hgt)), A.width (f (w + 0.06)), A.height "0.06", A.rx "0.02", A.fill stoneA ] []
+            ]
+
+        mossAt mx my rx =
+            ellipse [ A.cx (f mx), A.cy (f my), A.rx (f rx), A.ry (f (rx * 0.45)), A.fill moss ] []
+
+        -- Everything here stands a little larger than life.
+        big =
+            A.transform ("translate(" ++ f cx ++ " " ++ f base ++ ") scale(1.25) translate(" ++ f -cx ++ " " ++ f -base ++ ")")
+    in
+    g [ big ] [ graveyardPiece cx base h shadow plinth mossAt ]
+
+
+graveyardPiece : Float -> Float -> Int -> Svg msg -> (Float -> Float -> List (Svg msg)) -> (Float -> Float -> Float -> Svg msg) -> Svg msg
+graveyardPiece cx base h shadow plinth mossAt =
+    case modBy 8 h of
+        0 ->
+            -- An angel with folded wings on a plinth.
+            g [ A.class "statue" ]
+                ([ shadow ]
+                    ++ plinth 0.44 0.22
+                    ++ [ ellipse [ A.cx (f (cx - 0.14)), A.cy (f (base - 0.55)), A.rx "0.13", A.ry "0.26", A.fill stoneB, A.transform ("rotate(-14 " ++ f (cx - 0.14) ++ " " ++ f (base - 0.55) ++ ")") ] []
+                       , ellipse [ A.cx (f (cx + 0.14)), A.cy (f (base - 0.55)), A.rx "0.13", A.ry "0.26", A.fill stoneB, A.transform ("rotate(14 " ++ f (cx + 0.14) ++ " " ++ f (base - 0.55) ++ ")") ] []
+                       , Svg.path [ A.d ("M" ++ f (cx - 0.16) ++ " " ++ f (base - 0.22) ++ " L" ++ f (cx - 0.08) ++ " " ++ f (base - 0.68) ++ " L" ++ f (cx + 0.08) ++ " " ++ f (base - 0.68) ++ " L" ++ f (cx + 0.16) ++ " " ++ f (base - 0.22) ++ " Z"), A.fill stoneA ] []
+                       , Svg.path [ A.d ("M" ++ f (cx - 0.02) ++ " " ++ f (base - 0.6) ++ " L" ++ f (cx - 0.05) ++ " " ++ f (base - 0.26) ++ " M" ++ f (cx + 0.06) ++ " " ++ f (base - 0.6) ++ " L" ++ f (cx + 0.08) ++ " " ++ f (base - 0.26)), A.stroke stoneB, A.strokeWidth "0.02" ] []
+                       , circle [ A.cx (f cx), A.cy (f (base - 0.78)), A.r "0.1", A.fill stoneA ] []
+                       , ellipse [ A.cx (f cx), A.cy (f (base - 0.9)), A.rx "0.1", A.ry "0.025", A.fill "none", A.stroke stoneB, A.strokeWidth "0.025" ] []
+                       , mossAt (cx - 0.12) (base - 0.22) 0.08
+                       ]
+                )
+
+        1 ->
+            -- An old king's bust on a column, crown and all.
+            g [ A.class "statue" ]
+                ([ shadow ]
+                    ++ plinth 0.34 0.46
+                    ++ [ Svg.path [ A.d ("M" ++ f (cx - 0.18) ++ " " ++ f (base - 0.46) ++ " q0 -0.16 0.18 -0.18 q0.18 0.02 0.18 0.18 z"), A.fill stoneA ] []
+                       , circle [ A.cx (f cx), A.cy (f (base - 0.72)), A.r "0.12", A.fill stoneA ] []
+                       , Svg.path [ A.d ("M" ++ f (cx - 0.12) ++ " " ++ f (base - 0.8) ++ " l0 -0.12 l0.06 0.06 l0.06 -0.08 l0.06 0.08 l0.06 -0.06 l0 0.12 z"), A.fill stoneB ] []
+                       , Svg.path [ A.d ("M" ++ f (cx - 0.06) ++ " " ++ f (base - 0.64) ++ " q0.06 0.08 0.12 0"), A.stroke stoneB, A.strokeWidth "0.02", A.fill "none" ] []
+                       , mossAt (cx + 0.1) (base - 0.46) 0.07
+                       , rect [ A.x (f (cx - 0.08)), A.y (f (base - 0.36)), A.width "0.16", A.height "0.03", A.fill "#8a857a" ] []
+                       ]
+                )
+
+        2 ->
+            -- An obelisk.
+            g [ A.class "statue" ]
+                ([ shadow ]
+                    ++ plinth 0.4 0.14
+                    ++ [ Svg.polygon [ A.points (f (cx - 0.13) ++ "," ++ f (base - 0.14) ++ " " ++ f (cx - 0.08) ++ "," ++ f (base - 0.95) ++ " " ++ f cx ++ "," ++ f (base - 1.08) ++ " " ++ f (cx + 0.08) ++ "," ++ f (base - 0.95) ++ " " ++ f (cx + 0.13) ++ "," ++ f (base - 0.14)), A.fill stoneA ] []
+                       , Svg.polygon [ A.points (f cx ++ "," ++ f (base - 1.08) ++ " " ++ f (cx + 0.08) ++ "," ++ f (base - 0.95) ++ " " ++ f (cx + 0.13) ++ "," ++ f (base - 0.14) ++ " " ++ f (cx + 0.03) ++ "," ++ f (base - 0.14)), A.fill stoneB ] []
+                       , mossAt (cx - 0.08) (base - 0.2) 0.07
+                       ]
+                )
+
+        3 ->
+            -- A broken column, its top fallen beside it.
+            g [ A.class "statue" ]
+                ([ shadow ]
+                    ++ plinth 0.36 0.1
+                    ++ [ Svg.path [ A.d ("M" ++ f (cx - 0.12) ++ " " ++ f (base - 0.1) ++ " L" ++ f (cx - 0.12) ++ " " ++ f (base - 0.7) ++ " l0.06 0.05 l0.05 -0.09 l0.06 0.07 l0.07 -0.04 L" ++ f (cx + 0.12) ++ " " ++ f (base - 0.1) ++ " Z"), A.fill stoneA ] []
+                       , rect [ A.x (f (cx - 0.05)), A.y (f (base - 0.62)), A.width "0.03", A.height "0.5", A.fill stoneB ] []
+                       , rect [ A.x (f (cx + 0.04)), A.y (f (base - 0.62)), A.width "0.03", A.height "0.5", A.fill stoneB ] []
+                       , rect [ A.x (f (cx + 0.12)), A.y (f (base - 0.12)), A.width "0.3", A.height "0.14", A.rx "0.05", A.fill stoneB, A.transform ("rotate(8 " ++ f (cx + 0.2) ++ " " ++ f base ++ ")") ] []
+                       , mossAt (cx + 0.02) (base - 0.12) 0.1
+                       ]
+                )
+
+        4 ->
+            -- A stone urn on a plinth.
+            g [ A.class "statue" ]
+                ([ shadow ]
+                    ++ plinth 0.36 0.36
+                    ++ [ Svg.path [ A.d ("M" ++ f (cx - 0.06) ++ " " ++ f (base - 0.36) ++ " l-0.04 -0.06 q-0.14 -0.04 -0.12 -0.2 q0.02 -0.12 0.14 -0.14 l-0.04 -0.06 h0.24 l-0.04 0.06 q0.12 0.02 0.14 0.14 q0.02 0.16 -0.12 0.2 l-0.04 0.06 z"), A.fill stoneA ] []
+                       , Svg.path [ A.d ("M" ++ f (cx + 0.1) ++ " " ++ f (base - 0.6) ++ " q0.12 0.02 0.12 0.14"), A.stroke stoneB, A.strokeWidth "0.03", A.fill "none" ] []
+                       , mossAt (cx - 0.1) (base - 0.36) 0.08
+                       ]
+                )
+
+        5 ->
+            -- A Celtic cross.
+            g [ A.class "gravestone" ]
+                [ shadow
+                , rect [ A.x (f (cx - 0.06)), A.y (f (base - 0.86)), A.width "0.12", A.height "0.86", A.fill stoneA ] []
+                , rect [ A.x (f (cx - 0.24)), A.y (f (base - 0.66)), A.width "0.48", A.height "0.11", A.fill stoneA ] []
+                , circle [ A.cx (f cx), A.cy (f (base - 0.61)), A.r "0.15", A.fill "none", A.stroke stoneA, A.strokeWidth "0.05" ] []
+                , rect [ A.x (f (cx + 0.02)), A.y (f (base - 0.86)), A.width "0.04", A.height "0.86", A.fill stoneB ] []
+                , rect [ A.x (f (cx - 0.12)), A.y (f (base - 0.1)), A.width "0.24", A.height "0.1", A.fill stoneB ] []
+                , mossAt (cx - 0.04) (base - 0.08) 0.1
+                ]
+
+        6 ->
+            -- A tall, dark cypress.
+            g []
+                [ shadow
+                , rect [ A.x (f (cx - 0.04)), A.y (f (base - 0.16)), A.width "0.08", A.height "0.16", A.fill "#5a4a3a" ] []
+                , ellipse [ A.cx (f cx), A.cy (f (base - 0.62)), A.rx "0.2", A.ry "0.54", A.fill "#2f4a36" ] []
+                , ellipse [ A.cx (f (cx - 0.05)), A.cy (f (base - 0.68)), A.rx "0.1", A.ry "0.42", A.fill "#3c5c43" ] []
+                ]
+
+        _ ->
+            -- Mossy headstones, leaning this way and that.
+            let
+                tilt =
+                    toFloat (modBy 13 (h // 8)) - 6
+
+                stone sx w hgt =
+                    g [ A.transform ("rotate(" ++ f tilt ++ " " ++ f sx ++ " " ++ f base ++ ")") ]
+                        [ Svg.path [ A.d ("M" ++ f (sx - w / 2) ++ " " ++ f base ++ " L" ++ f (sx - w / 2) ++ " " ++ f (base - hgt + w / 2) ++ " A" ++ f (w / 2) ++ " " ++ f (w / 2) ++ " 0 0 1 " ++ f (sx + w / 2) ++ " " ++ f (base - hgt + w / 2) ++ " L" ++ f (sx + w / 2) ++ " " ++ f base ++ " Z"), A.fill stoneA ] []
+                        , Svg.path [ A.d ("M" ++ f (sx + w / 2 - 0.06) ++ " " ++ f base ++ " L" ++ f (sx + w / 2 - 0.06) ++ " " ++ f (base - hgt + w / 2) ++ " A" ++ f (w / 2) ++ " " ++ f (w / 2) ++ " 0 0 1 " ++ f (sx + w / 2) ++ " " ++ f (base - hgt + w / 2) ++ " L" ++ f (sx + w / 2) ++ " " ++ f base ++ " Z"), A.fill stoneB ] []
+                        , rect [ A.x (f (sx - w / 4)), A.y (f (base - hgt + w / 2)), A.width (f (w / 2)), A.height "0.03", A.fill stoneB ] []
+                        , rect [ A.x (f (sx - w / 5)), A.y (f (base - hgt + w / 2 + 0.08)), A.width (f (w / 2.5)), A.height "0.025", A.fill stoneB ] []
+                        , mossAt (sx - w / 4) (base - hgt + w / 2 - 0.02) (w / 4)
+                        ]
+            in
+            g [ A.class "gravestone" ]
+                ([ shadow, stone (cx - 0.02) 0.42 0.62 ]
+                    ++ (if modBy 2 (h // 3) == 0 then
+                            [ stone (cx + 0.27) 0.22 0.34 ]
+
+                        else
+                            []
+                       )
+                    ++ [ ellipse [ A.cx (f cx), A.cy (f base), A.rx "0.32", A.ry "0.05", A.fill "#6f8a4e" ] [] ]
+                )
+
+
+{-| An old log in the graveyard's moat: moss on top and a trail of ivy.
+-}
+mossyLog : Float -> Float -> World.Mover -> Svg msg
+mossyLog x y m =
+    g []
+        (log x y m
+            :: rect [ A.x (f (x + 0.15)), A.y (f (y + 0.14)), A.width (f (m.len - 0.5)), A.height "0.12", A.rx "0.06", A.fill moss ] []
+            :: List.map
+                (\i ->
+                    let
+                        lx =
+                            x + 0.3 + toFloat i * 0.45
+                    in
+                    ellipse [ A.cx (f lx), A.cy (f (y + 0.3 + toFloat (modBy 2 i) * 0.12)), A.rx "0.07", A.ry "0.045", A.fill "#5f7a48", A.transform ("rotate(" ++ String.fromInt (modBy 2 i * 60 - 30) ++ " " ++ f lx ++ " " ++ f (y + 0.3) ++ ")") ] []
+                )
+                (List.range 0 (floor ((m.len - 0.6) / 0.45)))
+        )
+
+
+{-| An old black carriage with brass lamps and big spoked wheels.
+-}
+carriage : Bool -> Float -> Float -> Float -> List (Svg msg)
+carriage right x y len =
+    let
+        wheel wx r =
+            g []
+                [ circle [ A.cx (f wx), A.cy (f (y + 0.7)), A.r (f r), A.fill "none", A.stroke "#3a2f28", A.strokeWidth "0.05" ] []
+                , Svg.path [ A.d ("M" ++ f (wx - r) ++ " " ++ f (y + 0.7) ++ " h" ++ f (2 * r) ++ " M" ++ f wx ++ " " ++ f (y + 0.7 - r) ++ " v" ++ f (2 * r)), A.stroke "#3a2f28", A.strokeWidth "0.025" ] []
+                ]
+
+        lampX =
+            if right then
+                x + len - 0.12
+
+            else
+                x + 0.12
+    in
+    [ Svg.path [ A.d ("M" ++ f (x + 0.12) ++ " " ++ f (y + 0.56) ++ " L" ++ f (x + 0.06) ++ " " ++ f (y + 0.12) ++ " Q" ++ f (x + len / 2) ++ " " ++ f (y - 0.08) ++ " " ++ f (x + len - 0.06) ++ " " ++ f (y + 0.12) ++ " L" ++ f (x + len - 0.12) ++ " " ++ f (y + 0.56) ++ " Z"), A.fill "#2c2a33" ] []
+    , rect [ A.x (f (x + len / 2 - 0.2)), A.y (f (y + 0.16)), A.width "0.4", A.height "0.24", A.rx "0.05", A.fill "#8fa3a8" ] []
+    , rect [ A.x (f (x + 0.08)), A.y (f (y + 0.46)), A.width (f (len - 0.16)), A.height "0.05", A.fill "#b08d3e" ] []
+    , rect [ A.x (f (lampX - 0.04)), A.y (f (y + 0.02)), A.width "0.08", A.height "0.12", A.rx "0.02", A.fill "#ffe08a" ] []
+    , wheel (x + 0.3) 0.2
+    , wheel (x + len - 0.3) 0.2
+    ]
+
+
+{-| A cart hauling a stone statue to its new spot.
+-}
+statueCart : Bool -> Float -> Float -> Float -> List (Svg msg)
+statueCart right x y len =
+    let
+        cabX =
+            if right then
+                x + len - 0.72
+
+            else
+                x
+
+        bedX =
+            if right then
+                x
+
+            else
+                x + 0.78
+
+        bedW =
+            len - 0.78
+
+        sx =
+            bedX + bedW / 2
+    in
+    [ rect [ A.x (f bedX), A.y (f (y + 0.44)), A.width (f bedW), A.height "0.3", A.rx "0.05", A.fill "#6b5240" ] []
+    , rect [ A.x (f bedX), A.y (f (y + 0.44)), A.width (f bedW), A.height "0.08", A.fill "#86684f" ] []
+    , rect [ A.x (f (sx - 0.22)), A.y (f (y + 0.3)), A.width "0.44", A.height "0.14", A.rx "0.03", A.fill stoneB ] []
+    , Svg.path [ A.d ("M" ++ f (sx - 0.14) ++ " " ++ f (y + 0.3) ++ " L" ++ f (sx - 0.07) ++ " " ++ f (y - 0.08) ++ " L" ++ f (sx + 0.07) ++ " " ++ f (y - 0.08) ++ " L" ++ f (sx + 0.14) ++ " " ++ f (y + 0.3) ++ " Z"), A.fill stoneA ] []
+    , circle [ A.cx (f sx), A.cy (f (y - 0.17)), A.r "0.1", A.fill stoneA ] []
+    , ellipse [ A.cx (f (sx - 0.15)), A.cy (f (y + 0.02)), A.rx "0.1", A.ry "0.2", A.fill stoneB, A.transform ("rotate(-14 " ++ f (sx - 0.15) ++ " " ++ f (y + 0.02) ++ ")") ] []
+    , Svg.path [ A.d ("M" ++ f (sx - 0.3) ++ " " ++ f (y + 0.44) ++ " L" ++ f (sx - 0.05) ++ " " ++ f (y + 0.02) ++ " M" ++ f (sx + 0.3) ++ " " ++ f (y + 0.44) ++ " L" ++ f (sx + 0.05) ++ " " ++ f (y + 0.02)), A.stroke "#c9a86a", A.strokeWidth "0.03" ] []
+    , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.72", A.rx "0.16", A.fill "#3d4a35" ] []
+    , rect [ A.x (f cabX), A.y (f (y + 0.05)), A.width "0.72", A.height "0.56", A.rx "0.16", A.fill "#4f5f45" ] []
     , rect [ A.x (f (if right then cabX + 0.42 else cabX + 0.1)), A.y (f (y + 0.13)), A.width "0.2", A.height "0.4", A.rx "0.06", A.fill "#cfe8ff" ] []
     ]

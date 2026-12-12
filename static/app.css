@@ -331,6 +331,7 @@ input {
 .world .birthday-text { font-family: var(--display); font-weight: 800; font-size: 0.5px; fill: #ffffff; paint-order: stroke; stroke: rgba(160, 40, 100, 0.55); stroke-width: 0.06px; }
 .zone-banner.z13 { background: linear-gradient(100deg, #ffe0ef, #fff6cf, #dcefff); } .zone-banner.z13 .zone-big { color: #e0559a; }
 .zone-banner.z14 { background: linear-gradient(100deg, #ffe3e1, #ffffff, #e1ebff); } .zone-banner.z14 .zone-big { color: #2f5fb3; }
+.zone-banner.z16 { background: linear-gradient(100deg, #dfe3d6, #f1efe8, #cfd8cc); } .zone-banner.z16 .zone-big { color: #4f5f45; }
 .zone-banner.z15 { background: linear-gradient(100deg, #ffd9ec, #d9f7e8, #fff0c9); } .zone-banner.z15 .zone-big { color: #d6336c; }
 .world .plus { font-family: var(--display); font-weight: 800; font-size: 0.42px; fill: #ffd23f; paint-order: stroke; stroke: rgba(43, 36, 51, 0.55); stroke-width: 0.07px; }
 .world .emote { font-size: 0.62px; }
