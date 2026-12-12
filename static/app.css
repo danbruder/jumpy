@@ -1135,3 +1135,12 @@ a.chip-btn { text-decoration: none; }
 .builder-watch .bl-rows { pointer-events: none; }
 .builder-watch-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 .builder-watch-title span { color: var(--muted); font-weight: 700; }
+
+/* A built level's fastest finishes. */
+.level-board { margin: 6px auto 10px; max-width: 260px; text-align: left; }
+.level-board > b { display: block; text-align: center; font-size: 14px; margin-bottom: 4px; }
+.level-board ol { margin: 0; padding: 0 0 0 22px; }
+.level-board li { display: list-item; font-size: 14px; padding: 2px 4px; border-radius: 8px; }
+.level-board li span { display: inline-block; min-width: 140px; }
+.level-board li.me { background: rgba(255, 210, 63, 0.3); }
+.tip-record { display: block; font-size: 13px; margin-top: 4px; opacity: 0.9; }

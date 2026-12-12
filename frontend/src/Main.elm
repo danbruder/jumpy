@@ -405,6 +405,7 @@ type alias Model =
     , confirmRemove : Maybe String
     , friendInfo : Maybe (Result String FriendInfo)
     , watchB : Maybe ( String, Builder.Model )
+    , levelTimes : Maybe (List ( String, Int ))
     , levelBack : String
     , codeBox : Bool
     }
@@ -633,6 +634,7 @@ init flags url key =
             , confirmRemove = Nothing
             , friendInfo = Nothing
             , watchB = Nothing
+            , levelTimes = Nothing
             , levelBack = "/"
             , codeBox = False
             }
@@ -774,7 +776,9 @@ route url model =
                                 _ ->
                                     "/"
                     in
-                    ( startSolo { left | page = LevelPlay lc, shop = False, levelBack = back }, leaving )
+                    ( startSolo { left | page = LevelPlay lc, shop = False, levelBack = back, levelTimes = Nothing }
+                    , Cmd.batch [ leaving, levelTimesRpc "levelTimes" [ ( "code", JE.string lc ) ] ]
+                    )
 
                 Nothing ->
                     ( { left | page = Home, notice = Just "That level code didn't work.", shop = False }, Cmd.batch [ leaving, fetchScores, fetchDaily model.today ] )
@@ -1061,6 +1065,7 @@ type Msg
     | AskRemove (Maybe String)
     | OpenFriend String
     | GotFriendInfo (Result String FriendInfo)
+    | GotLevelTimes (Result String (List ( String, Int )))
     | RaceLevel String
     | Unfav Fav
     | InstallReady Bool
@@ -1859,6 +1864,12 @@ update msg model =
 
         OpenFriend n ->
             ( { model | panel = Nothing }, Nav.pushUrl model.key ("/friend/" ++ Url.percentEncode n) )
+
+        GotLevelTimes (Ok l) ->
+            ( { model | levelTimes = Just l }, Cmd.none )
+
+        GotLevelTimes (Err _) ->
+            ( model, Cmd.none )
 
         GotFriendInfo r ->
             ( { model | friendInfo = Just r }, Cmd.none )
@@ -2895,6 +2906,13 @@ step model t run =
 
                           else
                             Cmd.none
+                        , case ( builtCode model, model.account ) of
+                            ( Just c, Just _ ) ->
+                                -- Your time goes on the level's board (the server checks it).
+                                levelTimesRpc "levelFinish" [ ( "token", JE.string model.token ), ( "code", JE.string c ), ( "ms", JE.int (round (t * 1000)) ) ]
+
+                            _ ->
+                                Cmd.none
                         ]
 
                   else
@@ -5737,7 +5755,15 @@ levelHud c model =
                 , div [ class "score" ] [ b [] [ text (String.fromInt (min goal run.me.best) ++ "/" ++ String.fromInt goal) ] ]
                 , div [ class "chips" ] [ div [ class "best-chip" ] [ text ("🛠️ " ++ name) ] ]
                 , if not run.moved then
-                    div [ class "tip" ] [ text "Reach the 🏁 · hop to start" ]
+                    div [ class "tip" ]
+                        [ text "Reach the 🏁 · hop to start"
+                        , case model.levelTimes of
+                            Just (( n, ms ) :: _) ->
+                                span [ class "tip-record" ] [ text ("🏆 " ++ n ++ " · " ++ secs ms) ]
+
+                            _ ->
+                                text ""
+                        ]
 
                   else
                     text ""
@@ -5749,6 +5775,7 @@ levelHud c model =
                                 [ p [ class "how" ] [ text "🏁 You made it!" ]
                                 , div [ class "big-score" ] [ text (String.fromFloat (toFloat (round (at * 10)) / 10) ++ "s") ]
                                 , p [ class "muted" ] [ text name ]
+                                , levelBoard model
                                 , div [ class "actions" ]
                                     [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Play again" ]
                                     , button [ class "btn", E.onClick (RaceLevel c), A.disabled (not model.online) ] [ text "👯 Race friends" ]
@@ -6045,3 +6072,51 @@ watchBuildPage who model =
 withBuildState : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 withBuildState ( m, c ) =
     ( m, Cmd.batch [ c, buildState m ] )
+
+
+
+levelTimesRpc : String -> List ( String, JE.Value ) -> Cmd Msg
+levelTimesRpc method args =
+    rpc method args GotLevelTimes (D.field "times" (D.list (D.map2 Tuple.pair (D.field "name" D.string) (D.field "ms" D.int))))
+
+
+secs : Int -> String
+secs ms =
+    String.fromFloat (toFloat (round (toFloat ms / 100)) / 10) ++ "s"
+
+
+{-| A built level's fastest finishes, yours marked. -}
+levelBoard : Model -> Html Msg
+levelBoard model =
+    case model.levelTimes of
+        Just ((_ :: _) as times) ->
+            div [ class "level-board" ]
+                [ b [] [ text "🏆 Fastest" ]
+                , ol []
+                    (List.map
+                        (\( n, ms ) ->
+                            li [ classList [ ( "me", Just n == model.account ) ] ]
+                                [ span [] [ text n ], b [] [ text (secs ms) ] ]
+                        )
+                        (List.take 5 times)
+                    )
+                , if model.account == Nothing then
+                    p [ class "muted small-note" ] [ text "Claim your name to get on the board." ]
+
+                  else
+                    text ""
+                ]
+
+        Just [] ->
+            p [ class "muted small-note" ]
+                [ text
+                    (if model.account == Nothing then
+                        "No times yet. Claim your name to set the first one!"
+
+                     else
+                        "No times yet. Be the first!"
+                    )
+                ]
+
+        Nothing ->
+            text ""

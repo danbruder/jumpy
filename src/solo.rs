@@ -205,6 +205,18 @@ impl Solos {
         self.builds.lock().unwrap().get(key).cloned()
     }
 
+    /// The built level they're playing now (its code) and when, by the
+    /// server's clock, that run started.
+    pub fn level_run(&self, key: &str) -> Option<(String, i64)> {
+        self.runs.lock().unwrap().get(key).and_then(|r| r.level.clone().map(|l| (l, r.start_at)))
+    }
+
+    /// Whether their latest run (still on screen) is a built level. Those
+    /// never count, so a score sent from one is dropped.
+    pub fn on_level(&self, key: &str) -> bool {
+        self.runs.lock().unwrap().get(key).is_some_and(|r| r.level.is_some())
+    }
+
     /// Whether they're on the solo page right now.
     pub fn playing(&self, key: &str) -> bool {
         self.runs.lock().unwrap().contains_key(key)

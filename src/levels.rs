@@ -159,6 +159,27 @@ pub fn of_friend(conn: &Connection, key: &str, limit: i64) -> Result<Vec<Value>>
     Ok(out)
 }
 
+/// A finish on a level: keeps each name's fastest.
+pub fn record_time(conn: &Connection, code: &str, account: &str, ms: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO level_times (code, account, ms, at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (code, account) DO UPDATE SET ms = min(ms, excluded.ms), at = CASE WHEN excluded.ms < ms THEN excluded.at ELSE at END",
+        params![code, account, ms, crate::db::now_ms()],
+    )?;
+    Ok(())
+}
+
+/// A level's fastest finishes: name and time in ms, fastest first. Banned
+/// names stay off it.
+pub fn times(conn: &Connection, code: &str, limit: i64) -> Result<Vec<Value>> {
+    let mut st = conn.prepare(
+        "SELECT a.name, t.ms FROM level_times t JOIN accounts a ON a.key = t.account
+         WHERE t.code = ?1 AND a.ban = 0 ORDER BY t.ms, t.at LIMIT ?2",
+    )?;
+    let rows = st.query_map(params![code, limit], |r| Ok(json!({"name": r.get::<_, String>(0)?, "ms": r.get::<_, i64>(1)?})))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -136,6 +136,9 @@ struct ScoreIn {
     /// The daily challenge's date (YYYY-MM-DD), for a daily run.
     #[serde(default)]
     daily: Option<String>,
+    /// Set when the run was a built level: those never count.
+    #[serde(default)]
+    level: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -363,6 +366,29 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let me = signed_in(app, body["token"].as_str().unwrap_or(""))?;
             Ok(json!({"levels": levels::friends(&app.db.read(), &me.key, 50)?}))
         }
+        // A built level's fastest finishes.
+        "levelTimes" => {
+            let Some(code) = levels::clean_code(&body["code"]) else { return Err(oops("That isn't a level.")) };
+            Ok(json!({"times": levels::times(&app.db.read(), &code, 10)?}))
+        }
+        // You reached a built level's flag: your time goes on its board if
+        // the server saw you playing that level and the time fits.
+        "levelFinish" => {
+            let acc = signed_in(app, body["token"].as_str().unwrap_or(""))?;
+            let Some(code) = levels::clean_code(&body["code"]) else { return Err(oops("That isn't a level.")) };
+            let ms = body["ms"].as_i64().unwrap_or(0);
+            let rows = levels::rows(&code).unwrap_or(1) as i64;
+            let counted = match app.solos.level_run(&acc.key) {
+                // At least ~a hop per row, and no faster than the server's
+                // own clock says the run has been going (plus a little slack).
+                Some((playing, start_at)) => playing == code && ms >= rows * 100 && ms <= db_now() - start_at + 3000,
+                None => false,
+            };
+            if counted && !app.moderation.hidden(Some(&acc.key), &app.moderation.net(ip)) {
+                levels::record_time(&app.db.write(), &code, &acc.key, ms)?;
+            }
+            Ok(json!({"counted": counted, "times": levels::times(&app.db.read(), &code, 10)?}))
+        }
         // A friend's page: their hopper, best, average, recent runs and
         // the levels they built. Friends only (accepted, neither banned).
         "friendPage" => {
@@ -409,6 +435,11 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let Some(acc) = accounts::by_token(&app.db.read(), &b.token)? else {
                 return Err(oops("Claim your name to get on the leaderboard."));
             };
+            // Built levels never count (the page doesn't send them; this
+            // catches one that does while the level is still on screen).
+            if b.level.is_some() || app.solos.on_level(&acc.key) {
+                return Ok(json!({"top": with_online(app, scores::top(&app.db.read(), 10, None)?)}));
+            }
             if !app.moderation.hidden(Some(&acc.key), &app.moderation.net(ip)) {
                 scores::record(&app.db.write(), &acc.name, b.score, &mode, None, Some(&acc.key))?;
             }
@@ -560,4 +591,8 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
         }
         _ => Err(oops(format!("No such method: {method}"))),
     }
+}
+
+fn db_now() -> i64 {
+    crate::db::now_ms()
 }
