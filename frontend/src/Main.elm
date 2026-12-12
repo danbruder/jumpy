@@ -3180,17 +3180,7 @@ panelView panel model =
                 mates =
                     model.friends
                         |> List.filter (\f -> f.status == "friend")
-                        |> List.sortBy
-                            (\f ->
-                                if f.inRoom then
-                                    0
-
-                                else if f.online then
-                                    1
-
-                                else
-                                    2
-                            )
+                        |> List.sortBy (\f -> ( friendRank f, String.toLower f.name ))
 
                 row f extra =
                     li [ class "friend" ]
@@ -3371,6 +3361,27 @@ modeInfo race =
         ( "Classic", "Everyone hops at once. Last one standing wins." )
 
 
+{-| Friends you can do something with come first: a room you can join,
+then a run you can watch, then a full room, then online, then offline.
+-}
+friendRank : Friend -> Int
+friendRank f =
+    if f.inRoom && not f.roomFull then
+        0
+
+    else if f.solo then
+        1
+
+    else if f.inRoom then
+        2
+
+    else if f.online then
+        3
+
+    else
+        4
+
+
 {-| Friends on the home screen: who's around, with a door into their room.
 Guests get a nudge to claim a name instead.
 -}
@@ -3383,19 +3394,7 @@ friendsCard model =
         mates =
             model.friends
                 |> List.filter (\f -> f.status == "friend")
-                |> List.sortBy
-                    (\f ->
-                        ( if f.inRoom then
-                            0
-
-                          else if f.online then
-                            1
-
-                          else
-                            2
-                        , String.toLower f.name
-                        )
-                    )
+                |> List.sortBy (\f -> ( friendRank f, String.toLower f.name ))
 
         onlineCount =
             List.length (List.filter (\f -> f.online || f.inRoom) mates)
@@ -3410,6 +3409,13 @@ friendsCard model =
                       else
                         text ""
                     ]
+                    :: (if model.account /= Nothing && not (List.isEmpty mates) then
+                            span [ classList [ ( "friends-online", True ), ( "none", onlineCount == 0 ) ] ]
+                                [ i [ class "live-dot" ] [], text (String.fromInt onlineCount ++ " online") ]
+
+                        else
+                            text ""
+                       )
                     :: extra
                 )
     in
@@ -3475,10 +3481,10 @@ friendsCard model =
                                         text ""
                                     ]
                             )
-                            (List.take 6 mates)
+                            (List.take 5 mates)
                         )
-                , if List.length mates > 6 then
-                    button [ class "link friends-more", E.onClick (OpenPanel FriendsP) ] [ text ("See all " ++ String.fromInt (List.length mates) ++ " · " ++ String.fromInt onlineCount ++ " online") ]
+                , if List.length mates > 5 then
+                    button [ class "link friends-more", E.onClick (OpenPanel FriendsP) ] [ text ("See all " ++ String.fromInt (List.length mates) ++ " friends →") ]
 
                   else
                     text ""
@@ -3921,11 +3927,13 @@ home model =
                         , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
                         ]
                     , scoreList model
-                        (if model.board == "daily" then
+                        ((if model.board == "daily" then
                             model.dailyTop
 
-                         else
+                          else
                             model.top
+                         )
+                            |> Maybe.map (List.take 5)
                         )
                     , button [ class "link see-all", E.onClick (Go "/leaderboard") ] [ text "See everyone →" ]
                     ]

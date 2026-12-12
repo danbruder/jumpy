@@ -1115,3 +1115,8 @@ a.chip-btn { text-decoration: none; }
 .code-box { margin-top: 14px; text-align: center; }
 .code-box .link { font-size: 14px; }
 .code-box .seed-form { margin-top: 8px; }
+
+/* Friends online count on the home card. */
+.friends-online { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 13px; font-weight: 800; color: #1f9a68; background: rgba(70, 211, 164, 0.15); padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+.friends-online.none { color: var(--muted); background: var(--paper-2); }
+.friends-online.none .live-dot { background: var(--muted); animation: none; }
