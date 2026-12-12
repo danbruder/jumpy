@@ -763,7 +763,7 @@ route url model =
             in
             case Builder.fromCode lc (List.filter (\l -> l.code == lc) model.levels |> List.head) of
                 Just b ->
-                    withBuildState ( { left | page = BuilderPage, builder = b, shop = False }, leaving )
+                    withBuildState ( { left | page = BuilderPage, builder = ownedZone model b, shop = False }, leaving )
 
                 Nothing ->
                     ( { left | page = BuilderPage, shop = False }, leaving )
@@ -1048,6 +1048,7 @@ type Msg
     | GuestChecked (Result String Bool)
     | CloseShop
     | ShopTab String
+    | OpenWorlds
     | ShopFilter String
     | Wear String
     | ToggleBiome Int
@@ -1737,6 +1738,9 @@ update msg model =
         CloseShop ->
             ( { model | shop = False }, Cmd.none )
 
+        OpenWorlds ->
+            ( { model | shop = True, shopTab = "worlds" }, Cmd.none )
+
         ShopTab t ->
             ( { model | shopTab = t }, Cmd.none )
 
@@ -1897,10 +1901,10 @@ update msg model =
         BuilderMsg bm ->
             let
                 ( b, out ) =
-                    Builder.update bm model.builder
+                    Builder.update bm (ownedZone model model.builder)
 
                 m =
-                    { model | builder = b }
+                    { model | builder = ownedZone model b }
             in
             case out of
                 Just (Builder.PlayIt c) ->
@@ -1995,7 +1999,7 @@ update msg model =
             -- A friend's level is theirs: you get your own copy to change.
             case Builder.fromCode c Nothing of
                 Just b ->
-                    ( { model | builder = { b | name = String.left 30 (name ++ " remix") } }, Nav.pushUrl model.key "/build" )
+                    ( { model | builder = ownedZone model { b | name = String.left 30 (name ++ " remix") } }, Nav.pushUrl model.key "/build" )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -3283,11 +3287,18 @@ view model =
             BuilderPage ->
                 Builder.view model.now
                     BuilderMsg
+                    (worldUnlocked model)
+                    (\_ -> OpenWorlds)
                     (button [ class "icon-btn", E.onClick (OpenLevels MadeTab), A.attribute "aria-label" "Back to my levels", A.title "My levels" ] [ text "←" ])
                     model.builder
 
             LevelPlay c ->
                 levelHud c model
+        , if model.shop && model.page == BuilderPage then
+            shop model
+
+          else
+            text ""
         , if model.page == Solo || model.page == Daily then
             div [] [ cheersView model, saysView False model ]
 
@@ -4699,6 +4710,19 @@ worldPrice z =
 
             else
                 100
+
+
+{-| New rows in the builder only use worlds you own: a level you open (or
+remix) that ends in one you don't starts you back in Sunny Meadows. Rows
+already in it keep their worlds.
+-}
+ownedZone : Model -> Builder.Model -> Builder.Model
+ownedZone model b =
+    if worldUnlocked model b.zone then
+        b
+
+    else
+        { b | zone = 0 }
 
 
 freeZones : List Int

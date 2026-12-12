@@ -1044,6 +1044,9 @@ button.bl-name:hover { background: var(--paper-2); }
 }
 .builder-chip:hover { transform: translateY(-1px); }
 .builder-chip.on { border-color: var(--sun); background: #fff4d1; color: var(--ink); }
+.builder-chip.locked { opacity: 0.55; border-style: dashed; }
+.builder-chip.locked .bc-icon { filter: grayscale(0.7); }
+.bc-lock { font-size: 11px; margin-left: 2px; }
 .bc-icon { font-size: 17px; line-height: 1; }
 .builder-add { width: 100%; margin: 6px 0 6px; }
 .builder-foot { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }

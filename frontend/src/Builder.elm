@@ -242,9 +242,17 @@ pieceOf c =
     Level.pieces |> List.filter (\p -> p.letter == c) |> List.head |> Maybe.withDefault { letter = c, icon = "?", name = "?" }
 
 
-view : Float -> (Msg -> msg) -> Html msg -> Model -> Html msg
-view now wrap homeLink model =
+view : Float -> (Msg -> msg) -> (Int -> Bool) -> (Int -> msg) -> Html msg -> Model -> Html msg
+view now wrap owns unlock homeLink model =
     let
+        -- A world you don't own can't take new rows: show Meadow instead.
+        zone =
+            if owns model.zone then
+                model.zone
+
+            else
+                0
+
         n =
             List.length model.rows
 
@@ -284,14 +292,26 @@ view now wrap homeLink model =
                 , div [ class "builder-scroll" ]
                     (List.map
                         (\( z, icon, name ) ->
-                            button
-                                [ classList [ ( "builder-chip", True ), ( "on", z == model.zone ) ]
-                                , E.onClick (wrap (PickWorld z))
-                                , A.attribute "aria-pressed" (boolAttr (z == model.zone))
-                                ]
-                                [ span [ class "bc-icon" ] [ text icon ], text name ]
+                            if owns z then
+                                button
+                                    [ classList [ ( "builder-chip", True ), ( "on", z == zone ) ]
+                                    , E.onClick (wrap (PickWorld z))
+                                    , A.attribute "aria-pressed" (boolAttr (z == zone))
+                                    ]
+                                    [ span [ class "bc-icon" ] [ text icon ], text name ]
+
+                            else
+                                -- Not yours yet: opens the Worlds tab to unlock it.
+                                button
+                                    [ class "builder-chip locked"
+                                    , E.onClick (unlock z)
+                                    , A.title ("Unlock " ++ name ++ " with Jumpbux to build with it")
+                                    , A.attribute "aria-label" ("Unlock " ++ name)
+                                    ]
+                                    [ span [ class "bc-icon" ] [ text icon ], text name, span [ class "bc-lock", A.attribute "aria-hidden" "true" ] [ text "🔒" ] ]
                         )
-                        worlds
+                        -- Yours first, locked ones after.
+                        (List.sortBy (\( z, _, _ ) -> if owns z then 0 else 1) worlds)
                     )
                 , div [ class "builder-label" ] [ text "Row" ]
                 , div [ class "builder-scroll" ]
@@ -313,7 +333,7 @@ view now wrap homeLink model =
 
                          else
                             "+ Add "
-                                ++ worldIcon model.zone
+                                ++ worldIcon zone
                                 ++ p.icon
                                 ++ " "
                                 ++ String.toLower p.name
