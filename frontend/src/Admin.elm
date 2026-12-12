@@ -175,12 +175,13 @@ type alias Model =
     , busy : Bool
     , toast : Maybe String
     , renameTo : String
+    , open : Maybe String
     }
 
 
 init : String -> ( Model, Cmd Msg )
 init token =
-    ( { data = Nothing, denied = False, error = Nothing, tab = Live, search = "", ask = Nothing, busy = False, toast = Nothing, renameTo = "" }
+    ( { data = Nothing, denied = False, error = Nothing, tab = Live, search = "", ask = Nothing, busy = False, toast = Nothing, renameTo = "", open = Nothing }
     , fetch token
     )
 
@@ -196,6 +197,7 @@ type Msg
     | Act Ask
     | Done String (Result String ())
     | RenameTo String
+    | Open (Maybe String)
 
 
 fetch : String -> Cmd Msg
@@ -294,7 +296,7 @@ update token msg model =
                 ( { model | toast = Nothing }, fetch token )
 
         SetTab t ->
-            ( { model | tab = t }, Cmd.none )
+            ( { model | tab = t, open = Nothing }, Cmd.none )
 
         Search s ->
             ( { model | search = s }, Cmd.none )
@@ -323,6 +325,9 @@ update token msg model =
         RenameTo t ->
             ( { model | renameTo = t }, Cmd.none )
 
+        Open o ->
+            ( { model | open = o }, Cmd.none )
+
         Cancel ->
             ( { model | ask = Nothing }, Cmd.none )
 
@@ -335,7 +340,20 @@ update token msg model =
                     ( model, Cmd.none )
 
         Act a ->
-            ( { model | busy = True, toast = Nothing }, send token model.renameTo a )
+            let
+                -- The player's card goes with their old name.
+                open =
+                    case a of
+                        Delete _ ->
+                            Nothing
+
+                        Rename _ ->
+                            Nothing
+
+                        _ ->
+                            model.open
+            in
+            ( { model | busy = True, toast = Nothing, open = open }, send token model.renameTo a )
 
         Done said (Ok ()) ->
             ( { model | busy = False, toast = Just said }, fetch token )
@@ -397,6 +415,12 @@ view now me model =
                     , a [ A.href "https://db-ip.com", A.target "_blank", A.rel "noopener" ] [ text "IP Geolocation by DB-IP" ]
                     , text " (CC BY 4.0). We keep a scrambled network tag, never IP addresses."
                     ]
+                , case ( model.tab, model.open |> Maybe.andThen (\n -> List.head (List.filter (\pl -> pl.name == n) d.signups)) ) of
+                    ( Players, Just pl ) ->
+                        playerSheet now (String.toLower pl.name == String.toLower me) model d pl
+
+                    _ ->
+                        text ""
                 , case model.ask of
                     Just ask ->
                         confirmSheet model ask
@@ -626,7 +650,51 @@ playersTab now me model d =
             div [ class "card admin-card" ] [ empty "No players match." ]
 
           else
-            div [ class "admin-players" ] (List.map (\pl -> playerView now (String.toLower pl.name == String.toLower me) model d pl) shown)
+            div [ class "card admin-card admin-players" ] (List.map (playerRow now d) shown)
+        ]
+
+
+{-| One compact line per player; tapping it opens their card with the actions.
+-}
+playerRow : Float -> Overview -> Player -> Html Msg
+playerRow now d pl =
+    button [ classList [ ( "admin-prow", True ), ( "banned", pl.ban > 0 ) ], E.onClick (Open (Just pl.name)) ]
+        [ span [ class "flag big" ] [ text (flag pl.country) ]
+        , span [ class "grow admin-prow-main" ]
+            [ b [] [ text pl.name ]
+            , span [ class "muted small" ]
+                [ text
+                    -- Seen first: on a phone the joined part is what gets cut.
+                    ("Seen "
+                        ++ (pl.seen |> Maybe.map (ago now) |> Maybe.withDefault "never")
+                        ++ " · joined "
+                        ++ ago now pl.created
+                    )
+                ]
+            ]
+        , case pl.ban of
+            0 ->
+                if List.length (namesOn d pl.net) > 1 then
+                    span [ class "badge" ] [ text ("🌐 ×" ++ String.fromInt (List.length (namesOn d pl.net))) ]
+
+                else
+                    text ""
+
+            1 ->
+                span [ class "badge warn" ] [ text "Shadow" ]
+
+            _ ->
+                span [ class "badge bad" ] [ text "Hard ban" ]
+        , span [ class "fact" ] [ text ("🏆 " ++ (pl.best |> Maybe.map String.fromInt |> Maybe.withDefault "–")) ]
+        , span [ class "admin-chev", A.attribute "aria-hidden" "true" ] [ text "›" ]
+        ]
+
+
+playerSheet : Float -> Bool -> Model -> Overview -> Player -> Html Msg
+playerSheet now isMe model d pl =
+    div [ class "overlay center shop-wrap admin-detail-wrap", E.onClick (Open Nothing) ]
+        [ div [ class "admin-detail", E.stopPropagationOn "click" (D.succeed ( Open (Just pl.name), True )) ]
+            [ playerView now isMe model d pl ]
         ]
 
 
@@ -711,6 +779,7 @@ playerView now isMe model d pl =
 
                 _ ->
                     span [ class "badge bad" ] [ text "Hard ban" ]
+            , button [ class "icon-btn admin-close", E.onClick (Open Nothing), A.attribute "aria-label" "Close" ] [ text "✕" ]
             ]
         , div [ class "admin-how" ] [ text how ]
         , div [ class "admin-facts" ]
