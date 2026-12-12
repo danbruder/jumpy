@@ -845,7 +845,7 @@ startSolo model =
                 { world =
                     case ( model.page, Maybe.andThen Level.parse (builtCode model) ) of
                       ( Daily, _ ) ->
-                        World.initWith (World.dailyZones (dailySeed model.today)) (dailySeed model.today)
+                        World.initWith World.dailyZones (dailySeed model.today)
 
                       ( LevelPlay _, Just rows ) ->
                         Level.world rows
@@ -4098,8 +4098,7 @@ home model =
                         [ b [] [ text "Daily challenge" ]
                         , span []
                             [ text
-                                ("Today: "
-                                    ++ (World.dailyZones (dailySeed model.today) |> List.map (zoneName >> String.words >> List.head >> Maybe.withDefault "") |> String.concat)
+                                ("Every world in order"
                                     ++ (if model.dailyBest > 0 then
                                             " · your best " ++ String.fromInt model.dailyBest
 

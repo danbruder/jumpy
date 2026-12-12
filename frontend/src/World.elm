@@ -474,18 +474,13 @@ defaultZones =
     List.filter (\z -> z /= 11 && z /= 12) allZones
 
 
-{-| The daily challenge's four worlds, picked from every world by the
-day's seed (so the same for everyone that day), in world order.
+{-| The daily challenge's worlds: every world that's on by default, in
+world order, the same as a fresh solo run. Only the rows change from day
+to day (they come from the day's seed), so everyone gets the same road.
 -}
-dailyZones : Int -> List Int
-dailyZones seed =
-    let
-        picked =
-            allZones
-                |> List.sortBy (\z -> hash seed (z + 4099))
-                |> List.take 4
-    in
-    List.filter (\z -> List.member z picked) allZones
+dailyZones : List Int
+dailyZones =
+    defaultZones
 
 
 {-| Make sure rows up to `y` exist.
