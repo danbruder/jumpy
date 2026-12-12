@@ -77,6 +77,8 @@ struct Seat {
     /// Rounds won in this room.
     wins: u32,
     last_emote: i64,
+    /// When they last sent a message (spectators only), for the 3s gap.
+    last_say: i64,
     /// The claimed name's key, when they're signed in.
     account: Option<String>,
     /// Where they're connecting from (see `moderation`), for the admin page.
@@ -105,7 +107,7 @@ pub fn clean_zones(v: &Value) -> Vec<u8> {
 
 pub const SKINS: &[&str] = &["pip", "frog", "duck", "robot", "cat", "bunny", "pig", "panda", "penguin", "fox", "giraffe", "dragon", "lion", "dog", "parrot", "ninja", "unicorn", "peppermint", "hotsauce", "astronaut", "starship", "dolphin", "fish", "ev", "lava", "squid", "tropical", "whale", "turtle"];
 /// How many emoji there are to send (the page has the pictures).
-pub const EMOTES: u8 = 4;
+pub const EMOTES: u8 = 6;
 
 fn skin_or_default(skin: Option<String>) -> String {
     skin.filter(|s| SKINS.contains(&s.as_str())).unwrap_or_else(|| "pip".into())
@@ -147,6 +149,8 @@ pub enum Action {
     Pos { x: f64, y: i64, best: i64 },
     Out { best: i64, how: String },
     Emote { e: u8 },
+    /// A spectator's message (out of the round, or waiting for the next).
+    Say { text: String },
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -354,6 +358,28 @@ impl Hub {
         })
     }
 
+    /// A spectator's message to the room: everyone in it sees it as a
+    /// toast with their name. One every 3 seconds, checked like a solo
+    /// watcher's. Returns the cleaned text, or why it can't go.
+    pub fn say(&self, room: &Room, pid: &str, text: &str) -> Result<String, &'static str> {
+        let mut s = room.state.lock().unwrap();
+        let (phase, race) = (s.phase, s.race);
+        let Some(seat) = s.seats.iter_mut().find(|x| x.pid == pid) else { return Err("Join the room first.") };
+        if phase != Phase::Playing || race || (seat.playing && seat.alive) {
+            return Err("You can send messages while you watch the others.");
+        }
+        let now = now_ms();
+        if now - seat.last_say < 3000 {
+            return Err("Slow down a little, then send again.");
+        }
+        let text = crate::names::message(text)?;
+        seat.last_say = now;
+        let msg = json!({"type": "say", "from": seat.name, "text": text});
+        drop(s);
+        let _ = room.tx.send(Event::Pos(msg.to_string().into()));
+        Ok(text)
+    }
+
     pub fn act(&self, room: &Room, pid: &str, action: Action) -> anyhow::Result<()> {
         let mut s = room.state.lock().unwrap();
         match action {
@@ -387,7 +413,7 @@ impl Hub {
                     return Err(oops("This room is full (four hoppers). You can watch."));
                 } else {
                     let slot = (0..MAX_PLAYERS as u8).find(|i| s.seats.iter().all(|x| x.slot != *i)).unwrap_or(0);
-                    s.seats.push(Seat { pid: pid.to_string(), slot, name, conns: 1, playing: false, alive: false, best: 0, how: None, skin, wins: 0, last_emote: 0, account, net: String::new(), country: String::new() });
+                    s.seats.push(Seat { pid: pid.to_string(), slot, name, conns: 1, playing: false, alive: false, best: 0, how: None, skin, wins: 0, last_emote: 0, last_say: 0, account, net: String::new(), country: String::new() });
                 }
                 s.empty_since = None;
                 drop(s);
@@ -444,17 +470,27 @@ impl Hub {
             }
             Action::Emote { e } => {
                 let now = now_ms();
+                let (phase, race) = (s.phase, s.race);
                 let Some(seat) = s.seats.iter_mut().find(|x| x.pid == pid) else { return Ok(()) };
                 // One every half second is plenty.
                 if e >= EMOTES || now - seat.last_emote < 500 {
                     return Ok(());
                 }
                 seat.last_emote = now;
-                let msg = json!({"type": "emote", "slot": seat.slot, "e": e});
+                // Out of the round (or waiting for the next one), watching
+                // the others: a cheer that floats up everyone's screen with
+                // their name, like a solo watcher's.
+                let watching = phase == Phase::Playing && !race && !(seat.playing && seat.alive);
+                let msg = if watching {
+                    json!({"type": "cheer", "e": e, "from": seat.name})
+                } else {
+                    json!({"type": "emote", "slot": seat.slot, "e": e})
+                };
                 drop(s);
                 let _ = room.tx.send(Event::Pos(msg.to_string().into()));
                 return Ok(());
             }
+            Action::Say { .. } => return Ok(()),
             Action::Out { best, how } => {
                 // Racers respawn on their own page; nobody goes out.
                 if s.race {
@@ -604,6 +640,22 @@ mod tests {
         assert!(rx.try_recv().is_err(), "too soon for another");
         hub.act(&room, "a", Action::Out { best: 7, how: "splash".into() }).unwrap();
         assert_eq!(hub.view(&room, None)["phase"], "playing");
+        while rx.try_recv().is_ok() {}
+        // Watching (c joined mid-round): cheers float with c's name, and
+        // short messages go to the whole room.
+        hub.act(&room, "c", Action::Emote { e: 5 }).unwrap();
+        match rx.try_recv().unwrap() {
+            Event::Pos(m) => assert!(m.contains("\"cheer\"") && m.contains("\"from\":\"c\""), "{m}"),
+            e => panic!("{e:?}"),
+        }
+        assert_eq!(hub.say(&room, "c", "  go   b! "), Ok("go b!".into()));
+        match rx.try_recv().unwrap() {
+            Event::Pos(m) => assert!(m.contains("\"say\"") && m.contains("go b!"), "{m}"),
+            e => panic!("{e:?}"),
+        }
+        assert!(hub.say(&room, "c", "again").unwrap_err().contains("Slow down"));
+        assert!(hub.say(&room, "b", "hi").is_err(), "still hopping: no messages");
+        assert!(hub.say(&room, "zz", "hi").is_err());
         // Leaving mid-round counts as out, and ends the round.
         hub.leave(&room, "b");
         let v = hub.view(&room, None);

@@ -525,7 +525,7 @@ skins =
 
 emojis : List String
 emojis =
-    [ "👋", "😂", "😱", "🔥" ]
+    [ "👋", "😂", "😱", "🔥", "🫧", "👍" ]
 
 
 emojiAt : Int -> String
@@ -1350,6 +1350,23 @@ update msg model =
                     case D.decodeValue (D.map2 Tuple.pair (D.field "slot" D.int) (D.field "e" D.int)) v of
                         Ok ( slot, e ) ->
                             ( { model | emotes = { slot = slot, e = e, at = model.now } :: List.filter (\x -> x.slot /= slot) model.emotes }, Cmd.none )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                Ok "cheer" ->
+                    -- Someone in the room who's out, watching, cheering everyone on.
+                    case D.decodeValue (D.map2 Tuple.pair (D.field "e" D.int) (D.field "from" D.string)) v of
+                        Ok ( e, from ) ->
+                            ( { model | cheers = { e = e, from = from, at = model.now } :: List.filter (\x -> model.now - x.at < 3500) model.cheers |> List.take 12 }, Cmd.none )
+
+                        Err _ ->
+                            ( model, Cmd.none )
+
+                Ok "say" ->
+                    case D.decodeValue (D.map2 Tuple.pair (D.field "from" D.string) (D.field "text" D.string)) v of
+                        Ok ( from, txt ) ->
+                            ( { model | says = List.take 2 ({ from = from, text = txt, at = model.now } :: List.filter (\x -> model.now - x.at < 5000) model.says) }, Cmd.none )
 
                         Err _ ->
                             ( model, Cmd.none )
@@ -3208,7 +3225,10 @@ view model =
             LevelPlay c ->
                 levelHud c model
         , if model.page == Solo || model.page == Daily then
-            div [] [ cheersView model, saysView model ]
+            div [] [ cheersView model, saysView False model ]
+
+          else if isParty model.page then
+            div [] [ cheersView model, saysView (partyWatching model) model ]
 
           else
             text ""
@@ -4700,9 +4720,9 @@ cheersView model =
 {-| Messages from watching friends: at most two, small, near the top, and
 gone after five seconds. They never catch taps.
 -}
-saysView : Model -> Html Msg
-saysView model =
-    div [ class "says", A.attribute "aria-live" "polite" ]
+saysView : Bool -> Model -> Html Msg
+saysView overBar model =
+    div [ classList [ ( "says", True ), ( "over-bar", overBar ) ], A.attribute "aria-live" "polite" ]
         (model.says
             |> List.filter (\s -> model.now - s.at < 5000)
             |> List.reverse
@@ -4738,24 +4758,7 @@ watchHud model =
         [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
         , if model.connected && model.notice == Nothing && seat /= Nothing then
             -- One tidy bar along the bottom: cheers on top, the message box under them.
-            div [ class "watch-bar" ]
-                [ div [ class "watch-cheers", A.title ("Cheer " ++ who ++ " on") ]
-                    (List.indexedMap (\i e -> button [ class "emote-btn", E.onClick (SendEmote i), A.attribute "aria-label" ("Cheer " ++ e) ] [ text e ]) emojis)
-                , Html.form [ class "say-form", E.onSubmit SaySend ]
-                    [ input [ A.value model.sayDraft, E.onInput SayDraft, A.maxlength 60, A.placeholder ("Say something to " ++ who), A.attribute "aria-label" ("Message " ++ who), A.attribute "autocomplete" "off" ] []
-                    , button [ class "btn small primary", A.type_ "submit", A.disabled (String.trim model.sayDraft == "") ] [ text "Send" ]
-                    , case model.sayNote of
-                        Just ( note, at ) ->
-                            if model.now - at < 3500 then
-                                span [ classList [ ( "say-note", True ), ( "ok", note == "Sent!" ) ] ] [ text note ]
-
-                            else
-                                text ""
-
-                        Nothing ->
-                            text ""
-                    ]
-                ]
+            watchBar who model
 
           else
             text ""
@@ -4825,6 +4828,53 @@ inviteList seats model =
                     )
                     (List.take 6 mates)
             )
+
+
+{-| A watcher's bar along the bottom: cheers on top, the message box
+under them. Solo watchers and party players who are out both get it.
+-}
+watchBar : String -> Model -> Html Msg
+watchBar who model =
+    div [ class "watch-bar" ]
+        [ div [ class "watch-cheers", A.title ("Cheer " ++ who ++ " on") ]
+            (List.indexedMap (\i e -> button [ class "emote-btn", E.onClick (SendEmote i), A.attribute "aria-label" ("Cheer " ++ e) ] [ text e ]) emojis)
+        , Html.form [ class "say-form", E.onSubmit SaySend ]
+            [ input [ A.value model.sayDraft, E.onInput SayDraft, A.maxlength 60, A.placeholder ("Say something to " ++ who), A.attribute "aria-label" ("Message " ++ who), A.attribute "autocomplete" "off" ] []
+            , button [ class "btn small primary", A.type_ "submit", A.disabled (String.trim model.sayDraft == "") ] [ text "Send" ]
+            , case model.sayNote of
+                Just ( note, at ) ->
+                    if model.now - at < 3500 then
+                        span [ classList [ ( "say-note", True ), ( "ok", note == "Sent!" ) ] ] [ text note ]
+
+                    else
+                        text ""
+
+                Nothing ->
+                    text ""
+            ]
+        ]
+
+
+{-| Out of a party round (or waiting for the next one) and watching the
+others: the same cheers and messages a solo watcher has. Not in races,
+where you respawn.
+-}
+partyWatching : Model -> Bool
+partyWatching model =
+    case ( model.room, model.run ) of
+        ( Just room, Just run ) ->
+            room.phase
+                == "playing"
+                && room.you
+                /= Nothing
+                && model.connected
+                && not run.race
+                && clock model run
+                >= 0
+                && (run.watching || run.me.dead /= Nothing)
+
+        _ ->
+            False
 
 
 partyHud : String -> Model -> Html Msg
@@ -4953,6 +5003,11 @@ partyHud id model =
             Nothing ->
                 text ""
         , roster
+        , if partyWatching model && model.name /= "" then
+            watchBar "everyone" model
+
+          else
+            text ""
         , if not model.connected then
             div [ class "tip" ] [ text "Connecting…" ]
 
@@ -5015,12 +5070,12 @@ partyHud id model =
                                 div [ class "overlay center countdown" ] [ div [ class "count" ] [ text (String.fromInt (ceiling -t)) ] ]
 
                             else if run.watching then
-                                div [ class "tip" ] [ text "Watching this round. You're in the next one!" ]
+                                div [ classList [ ( "tip", True ), ( "over-bar", partyWatching model ) ] ] [ text "Watching this round. You're in the next one!" ]
 
                             else
                                 case run.me.dead of
                                     Just ( how, _ ) ->
-                                        div [ class "tip out" ]
+                                        div [ classList [ ( "tip out", True ), ( "over-bar", partyWatching model ) ] ]
                                             [ text
                                                 (if run.race then
                                                     deathLine how ++ " Back in a sec…"
@@ -6093,6 +6148,16 @@ friendPage name model =
                         ]
                     ]
                 ]
+
+
+isParty : Page -> Bool
+isParty page =
+    case page of
+        Party _ ->
+            True
+
+        _ ->
+            False
 
 
 isFriendPage : Page -> Bool

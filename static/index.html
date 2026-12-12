@@ -154,7 +154,7 @@
       // ---- Touch: a tap hops forward, a swipe hops that way.
       var start = null;
       document.addEventListener("pointerdown", function (e) {
-        if (e.target.closest && e.target.closest("button, input, a, .card, .builder-page")) { start = null; return; }
+        if (e.target.closest && e.target.closest("button, input, a, .card, .builder-page, .watch-bar")) { start = null; return; }
         start = { x: e.clientX, y: e.clientY, id: e.pointerId };
         unlockAudio();
       });

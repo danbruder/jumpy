@@ -533,6 +533,16 @@ async fn play(app: App, room: std::sync::Arc<rooms::Room>, socket: WebSocket, or
                     pid = Some(p.clone());
                 }
                 let Some(me) = pid.clone() else { continue };
+                if let Action::Say { text } = &action {
+                    let reply = match app.hub.say(&room, &me, text) {
+                        Ok(text) => json!({"type": "said", "text": text}),
+                        Err(why) => json!({"type": "sayError", "message": why}),
+                    };
+                    if tx.send(Message::Text(reply.to_string().into())).await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 let joining = matches!(action, Action::Join { .. });
                 match app.hub.act(&room, &me, action) {
                     Ok(()) => {
