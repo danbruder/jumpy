@@ -34,6 +34,8 @@ struct WalletIn {
     owned: Vec<String>,
     #[serde(default)]
     skin: String,
+    #[serde(default)]
+    found: Option<accounts::Found>,
 }
 
 #[derive(Deserialize)]
@@ -203,7 +205,11 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             accounts::check_claim(&app.db.read(), &b.name, &b.password)?;
             limit(app, "claim", ip, limits::CLAIM, SLOW_DOWN)?;
             let pass_hash = accounts::hash_async(b.password.clone()).await?;
-            let (acc, token) = accounts::claim_hashed(&app.db.write(), &b.name, &pass_hash, wallet(&b.wallet))?;
+            let (mut acc, token) = accounts::claim_hashed(&app.db.write(), &b.name, &pass_hash, wallet(&b.wallet))?;
+            if let Some(f) = b.wallet.found {
+                accounts::save_found(&app.db.write(), &acc.key, f)?;
+                acc = accounts::by_token(&app.db.read(), &token)?.unwrap_or(acc);
+            }
             moderation::claimed_from(&app.db.write(), &acc.key, &app.moderation.origin(ip))?;
             Ok(json!({"token": token, "account": acc.json()}))
         }
@@ -247,6 +253,9 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let b: SaveWalletIn = parse(body)?;
             let acc = signed_in(app, &b.token)?;
             accounts::save_wallet(&app.db.write(), &acc.key, wallet(&b.wallet))?;
+            if let Some(f) = b.wallet.found {
+                accounts::save_found(&app.db.write(), &acc.key, f)?;
+            }
             Ok(json!({}))
         }
 

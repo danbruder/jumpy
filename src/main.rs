@@ -828,10 +828,16 @@ mod tests {
         assert_eq!(v["top"].as_array().unwrap().len(), 1);
         assert_eq!(v["top"][0]["name"], "Pip");
         // Wallet and friends.
-        let (s, _) = send(&app, rpc_req("saveWallet", json!({"token": token, "coins": 99, "owned": ["frog", "duck"], "skin": "duck"}))).await;
+        let (s, _) = send(&app, rpc_req("saveWallet", json!({"token": token, "coins": 99, "owned": ["frog", "duck"], "skin": "duck", "found": {"gold": 40, "purple": 3, "rainbow": 1}}))).await;
         assert_eq!(s, StatusCode::OK);
         let (_, v) = send(&app, rpc_req("me", json!({"token": token}))).await;
         assert_eq!(v["account"]["skin"], "duck");
+        assert_eq!(v["account"]["found"], json!({"gold": 40, "purple": 3, "rainbow": 1}));
+        // A device that's behind never lowers the counts; old pages send none.
+        send(&app, rpc_req("saveWallet", json!({"token": token, "coins": 99, "owned": [], "skin": "duck", "found": {"gold": 2, "purple": 9}}))).await;
+        send(&app, rpc_req("saveWallet", json!({"token": token, "coins": 99, "owned": [], "skin": "duck"}))).await;
+        let (_, v) = send(&app, rpc_req("me", json!({"token": token}))).await;
+        assert_eq!(v["account"]["found"], json!({"gold": 40, "purple": 9, "rainbow": 1}));
         let (_, v) = send(&app, rpc_req("claim", json!({"name": "Bo", "password": "hopper123"}))).await;
         let bo = v["token"].as_str().unwrap().to_string();
         send(&app, rpc_req("addFriend", json!({"token": token, "name": "bo"}))).await;

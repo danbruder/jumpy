@@ -76,7 +76,7 @@ port submitScore : { name : String, score : Int, daily : String } -> Cmd msg
 
 {-| Coins, the hoppers you own, and the one you play as.
 -}
-port saveWallet : { coins : Int, owned : List String, skin : String } -> Cmd msg
+port saveWallet : { coins : Int, owned : List String, skin : String, found : Found } -> Cmd msg
 
 
 {-| The zones you've picked for your worlds.
@@ -187,6 +187,7 @@ type alias Flags =
     , now : Float
     , origin : String
     , coins : Int
+    , found : Found
     , owned : List String
     , skin : String
     , favs : List Fav
@@ -320,7 +321,37 @@ type alias Friend =
 
 
 type alias Account =
-    { name : String, coins : Int, owned : List String, skin : String, zones : Maybe (List Int), admin : Bool }
+    { name : String, coins : Int, owned : List String, skin : String, zones : Maybe (List Int), admin : Bool, found : Found }
+
+
+{-| How many of each coin you've ever grabbed: gold (1), purple (5) and
+rainbow diamond (20). Spending never lowers them.
+-}
+type alias Found =
+    { gold : Int, purple : Int, rainbow : Int }
+
+
+{-| Count what a frame's Jumpbux came from (a 20 is a diamond, a 5 purple).
+-}
+addFound : Int -> Found -> Found
+addFound gained f =
+    if gained <= 0 then
+        f
+
+    else
+        { gold = f.gold + modBy 5 (modBy 20 gained), purple = f.purple + modBy 20 gained // 5, rainbow = f.rainbow + gained // 20 }
+
+
+{-| Two devices' counts: each kind keeps the bigger one.
+-}
+mergeFound : Found -> Found -> Found
+mergeFound a b =
+    { gold = max a.gold b.gold, purple = max a.purple b.purple, rainbow = max a.rainbow b.rainbow }
+
+
+encodeFound : Found -> JE.Value
+encodeFound f =
+    JE.object [ ( "gold", JE.int f.gold ), ( "purple", JE.int f.purple ), ( "rainbow", JE.int f.rainbow ) ]
 
 
 type alias Model =
@@ -349,6 +380,7 @@ type alias Model =
     , code : String
     , busyNow : Bool
     , coins : Int
+    , found : Found
     , owned : List String
     , skin : String
     , favs : List Fav
@@ -581,6 +613,7 @@ init flags url key =
             , code = ""
             , busyNow = False
             , coins = flags.coins
+            , found = flags.found
             , owned = flags.owned
             , skin = flags.skin
             , favs = flags.favs
@@ -1569,6 +1602,7 @@ update msg model =
                                           , ( "coins", JE.int model.coins )
                                           , ( "owned", JE.list JE.string model.owned )
                                           , ( "skin", JE.string model.skin )
+                                          , ( "found", encodeFound model.found )
                                           ]
                                         )
 
@@ -1609,6 +1643,7 @@ update msg model =
                             else
                                 acc.coins
                         , owned = unique (model.owned ++ acc.owned)
+                        , found = mergeFound model.found acc.found
                         , skin = acc.skin
                         , panel =
                             if panel == ClaimP then
@@ -1644,7 +1679,7 @@ update msg model =
         GotMe (Ok acc) ->
             let
                 m =
-                    { model | account = Just acc.name, admin = acc.admin, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = acc.skin }
+                    { model | account = Just acc.name, admin = acc.admin, name = acc.name, draft = acc.name, coins = acc.coins, found = mergeFound model.found acc.found, owned = unique (model.owned ++ acc.owned), skin = acc.skin }
 
 
                 ( m2, zonesCmd ) =
@@ -2439,6 +2474,12 @@ frame now model0 =
                         , backdrop = backdrop
                         , busyNow = run2.me.dead == Nothing
                         , coins = model.coins + gained
+                        , found =
+                            if run2.watching then
+                                model.found
+
+                            else
+                                addFound gained model.found
                         , best =
                             if justDied && model.page == Solo && not run2.explore then
                                 max model.best run2.me.best
@@ -2524,13 +2565,14 @@ frame now model0 =
 wallet : Model -> Cmd Msg
 wallet model =
     Cmd.batch
-        [ saveWallet { coins = model.coins, owned = model.owned, skin = model.skin }
+        [ saveWallet { coins = model.coins, owned = model.owned, skin = model.skin, found = model.found }
         , if model.account /= Nothing && model.online then
             rpc "saveWallet"
                 [ ( "token", JE.string model.token )
                 , ( "coins", JE.int model.coins )
                 , ( "owned", JE.list JE.string model.owned )
                 , ( "skin", JE.string model.skin )
+                , ( "found", encodeFound model.found )
                 ]
                 (\_ -> NoOp)
                 (D.succeed ())
@@ -2709,13 +2751,23 @@ friendDecoder =
 
 accountDecoder : D.Decoder Account
 accountDecoder =
-    D.map6 Account
+    D.map7 Account
         (D.field "name" D.string)
         (D.field "coins" D.int)
         (D.field "owned" (D.list D.string))
         (D.field "skin" D.string)
         (D.oneOf [ D.field "zones" (D.nullable (D.list D.int)), D.succeed Nothing ])
         (D.oneOf [ D.field "admin" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "found" foundDecoder, D.succeed (Found 0 0 0) ])
+
+
+foundDecoder : D.Decoder Found
+foundDecoder =
+    let
+        n k =
+            D.oneOf [ D.field k D.int, D.succeed 0 ]
+    in
+    D.map3 Found (n "gold") (n "purple") (n "rainbow")
 
 
 {-| Signed in: the account's world picks win if it has any; otherwise this
@@ -6058,6 +6110,7 @@ favoritesPage model =
 
               else
                 text ""
+            , coinJar model.found
             , runsGraph (myStats model)
             ]
         , div [ class "card favs-page levels-page" ]
@@ -6069,6 +6122,29 @@ favoritesPage model =
                     ]
                 :: body
             )
+        ]
+
+
+{-| How many of each coin you've grabbed (asked for by a player who
+wanted to see her purples and diamonds).
+-}
+coinJar : Found -> Html msg
+coinJar f =
+    let
+        tile kind n label =
+            div [ class ("jar-tile " ++ kind) ]
+                [ i [ class ("coin-icon big " ++ kind), A.attribute "aria-hidden" "true" ] []
+                , b [] [ text (String.fromInt n) ]
+                , span [] [ text label ]
+                ]
+    in
+    div [ class "coin-jar" ]
+        [ h3 [] [ text "🪙 Coins I've found" ]
+        , div [ class "jar-tiles" ]
+            [ tile "gold" f.gold "Gold"
+            , tile "purple" f.purple "Purple"
+            , tile "rainbow" f.rainbow "Diamond"
+            ]
         ]
 
 

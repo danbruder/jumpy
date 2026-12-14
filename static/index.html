@@ -73,7 +73,7 @@
         runs: (json("jumpy-runs", {}).runs | 0), total: (json("jumpy-runs", {}).total | 0),
         recent: (function () { var r = json("jumpy-runs", {}).recent; return Array.isArray(r) ? r.filter(function (v) { return typeof v === "number"; }).map(function (v) { return v | 0; }).slice(-40) : []; })(),
         w: innerWidth, h: innerHeight, online: navigator.onLine !== false, now: Date.now(), origin: location.origin,
-        coins: wallet.coins | 0, owned: Array.isArray(wallet.owned) ? wallet.owned : [], skin: typeof wallet.skin === "string" ? wallet.skin : "pip",
+        coins: wallet.coins | 0, found: (function () { var f = wallet.found || {}; return { gold: Math.max(0, f.gold | 0), purple: Math.max(0, f.purple | 0), rainbow: Math.max(0, f.rainbow | 0) }; })(), owned: Array.isArray(wallet.owned) ? wallet.owned : [], skin: typeof wallet.skin === "string" ? wallet.skin : "pip",
         biomes: (function () { var b = json("jumpy-biomes", []); return Array.isArray(b) ? b.filter(function (z) { return typeof z === "number"; }) : []; })(),
         muted: muted, today: today, dailyBest: daily.date === today ? daily.best | 0 : 0, install: installHint,
         favs: (function () { var f = json("jumpy-favs", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.seed === "number" && Array.isArray(v.zones); }).map(function (v) { return { seed: v.seed | 0, zones: v.zones.filter(function (z) { return typeof z === "number"; }).map(function (z) { return z | 0; }), at: +v.at || 0 }; }).slice(0, 200) : []; })(),

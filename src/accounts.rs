@@ -34,11 +34,24 @@ pub struct Account {
     pub zones: Option<Vec<u8>>,
     /// See `moderation`: 0 none, 1 shadow, 2 hard.
     pub ban: i64,
+    /// Coins ever grabbed, by kind: gold, purple, rainbow.
+    pub found: Found,
+}
+
+/// How many of each coin someone has ever grabbed.
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+pub struct Found {
+    #[serde(default)]
+    pub gold: i64,
+    #[serde(default)]
+    pub purple: i64,
+    #[serde(default)]
+    pub rainbow: i64,
 }
 
 impl Account {
     pub fn json(&self) -> Value {
-        json!({"name": self.name, "coins": self.coins, "owned": self.owned, "skin": self.skin, "zones": self.zones, "admin": crate::moderation::is_admin(&self.key)})
+        json!({"name": self.name, "coins": self.coins, "owned": self.owned, "skin": self.skin, "zones": self.zones, "found": {"gold": self.found.gold, "purple": self.found.purple, "rainbow": self.found.rainbow}, "admin": crate::moderation::is_admin(&self.key)})
     }
 }
 
@@ -222,7 +235,7 @@ pub fn logout(conn: &Connection, token: &str) -> Result<()> {
 
 fn by_key(conn: &Connection, key: &str) -> Result<Option<Account>> {
     Ok(conn
-        .query_row("SELECT key, name, coins, owned, skin, zones, ban FROM accounts WHERE key = ?1", [key], |r| {
+        .query_row("SELECT key, name, coins, owned, skin, zones, ban, found_gold, found_purple, found_rainbow FROM accounts WHERE key = ?1", [key], |r| {
             Ok(Account {
                 key: r.get(0)?,
                 name: r.get(1)?,
@@ -231,6 +244,7 @@ fn by_key(conn: &Connection, key: &str) -> Result<Option<Account>> {
                 skin: r.get(4)?,
                 zones: serde_json::from_str(&r.get::<_, String>(5)?).ok(),
                 ban: r.get(6)?,
+                found: Found { gold: r.get(7)?, purple: r.get(8)?, rainbow: r.get(9)? },
             })
         })
         .optional()?)
@@ -247,6 +261,16 @@ pub fn by_token(conn: &Connection, token: &str) -> Result<Option<Account>> {
         Some(k) => Ok(by_key(conn, &k)?.filter(|a| a.ban != crate::moderation::HARD)),
         None => Ok(None),
     }
+}
+
+/// Coin counts only go up: a device that's behind never lowers them.
+pub fn save_found(conn: &Connection, key: &str, found: Found) -> Result<()> {
+    let c = |n: i64| n.clamp(0, MAX_COINS);
+    conn.execute(
+        "UPDATE accounts SET found_gold = max(found_gold, ?2), found_purple = max(found_purple, ?3), found_rainbow = max(found_rainbow, ?4) WHERE key = ?1",
+        params![key, c(found.gold), c(found.purple), c(found.rainbow)],
+    )?;
+    Ok(())
 }
 
 pub fn save_wallet(conn: &Connection, key: &str, wallet: Wallet) -> Result<()> {
