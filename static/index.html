@@ -61,11 +61,11 @@
       // Worlds that are new since this device last loaded: they start on,
       // even for players who already picked their worlds.
       var seen = parseInt(load("jumpy-worlds-seen", "0"), 10) || 0;
-      var fresh = [14, 15, 16, 17].filter(function (z) { return z > seen || (z === 14 && seen < 15); });
+      var fresh = [14, 15, 16, 17, 19].filter(function (z) { return z > seen || (z === 14 && seen < 15); });
       if (fresh.length) {
         var picked = json("jumpy-biomes", []);
         if (Array.isArray(picked) && picked.length) save("jumpy-biomes", JSON.stringify(picked.concat(fresh.filter(function (z) { return picked.indexOf(z) < 0; }))));
-        save("jumpy-worlds-seen", "17");
+        save("jumpy-worlds-seen", "19");
       }
 
       var app = Elm.Main.init({ flags: {

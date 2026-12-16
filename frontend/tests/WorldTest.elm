@@ -75,7 +75,7 @@ suite =
             \_ ->
                 let
                     world =
-                        World.ensure 3000 (World.init 11)
+                        World.ensure 3000 (World.init 12)
 
                     looks =
                         List.range 0 3000 |> List.concatMap (\y -> (World.row y world).movers) |> List.map .look
@@ -207,8 +207,8 @@ suite =
                     lengthsOk =
                         List.all (\( _, n ) -> n == 30) middle && List.length middle > 10
                 in
-                Expect.equal ( [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 11, 7, 12, 15, 13, 5, 0 ], True, True )
-                    ( List.map Tuple.first runs |> List.take 18
+                Expect.equal ( [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 19, 11, 7, 12, 15, 13, 5, 0 ], True, True )
+                    ( List.map Tuple.first runs |> List.take 19
                     , lengthsOk
                     , World.zone World.allZones 29 == 0 && World.zone World.allZones 30 == 9
                     )

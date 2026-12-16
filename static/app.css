@@ -332,6 +332,7 @@ input {
 .zone-banner.z13 { background: linear-gradient(100deg, #ffe0ef, #fff6cf, #dcefff); } .zone-banner.z13 .zone-big { color: #e0559a; }
 .zone-banner.z14 { background: linear-gradient(100deg, #ffe3e1, #ffffff, #e1ebff); } .zone-banner.z14 .zone-big { color: #2f5fb3; }
 .zone-banner.z16 { background: linear-gradient(100deg, #dfe3d6, #f1efe8, #cfd8cc); } .zone-banner.z16 .zone-big { color: #4f5f45; }
+.zone-banner.z19 { background: linear-gradient(100deg, #d7eef2, #f6e2b3, #cfe1ea); } .zone-banner.z19 .zone-big { color: #8a3b1e; }
 .zone-banner.z17 { background: linear-gradient(100deg, #e3f2d3, #fff1d6, #d6ecf7); } .zone-banner.z17 .zone-big { color: #c2571d; }
 .zone-banner.z15 { background: linear-gradient(100deg, #ffd9ec, #d9f7e8, #fff0c9); } .zone-banner.z15 .zone-big { color: #d6336c; }
 .world .plus { font-family: var(--display); font-weight: 800; font-size: 0.42px; fill: #ffd23f; paint-order: stroke; stroke: rgba(43, 36, 51, 0.55); stroke-width: 0.07px; }

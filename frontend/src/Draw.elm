@@ -179,6 +179,9 @@ palette z =
         13 ->
             { grassA = "#ffdcea", grassB = "#ffd1e3", road = "#7a5c8a", roadEdge = "#664a75", dash = "#fff3a8", water = "#8fd8ff", waterEdge = "#74c6f0", streak = "#ffffff", rail = "#e6c8d8" }
 
+        19 ->
+            { grassA = "#ecd49a", grassB = "#e6cc8c", road = "#6e635b", roadEdge = "#5c524b", dash = "#e8c25a", water = "#1f86a8", waterEdge = "#186f8e", streak = "#bfeaf5", rail = "#9c8a74" }
+
         17 ->
             { grassA = "#86b86a", grassB = "#7fb063", road = "#9a8262", roadEdge = "#846d50", dash = "#c9b48c", water = "#4fa3c7", waterEdge = "#3f8fb3", streak = "#a8dcef", rail = "#b8a98d" }
 
@@ -231,6 +234,9 @@ ground r =
 
             else if (r.zone == 10) then
                 pavement r y
+
+            else if r.zone == World.pirate then
+                dock r y
 
             else
             g []
@@ -480,6 +486,35 @@ tuft r c =
 
         else
             Nothing
+
+    else if zone == World.pirate then
+        -- Pirate Cove's docks: coils of rope, knotholes and a seagull.
+        case modBy 13 h of
+            0 ->
+                Just
+                    (g []
+                        [ circle [ A.cx (f x), A.cy (f y), A.r "0.1", A.fill "none", A.stroke "#d9b36c", A.strokeWidth "0.03" ] []
+                        , circle [ A.cx (f x), A.cy (f y), A.r "0.06", A.fill "none", A.stroke "#c9a05a", A.strokeWidth "0.03" ] []
+                        , circle [ A.cx (f x), A.cy (f y), A.r "0.022", A.fill "#c9a05a" ] []
+                        ]
+                    )
+
+            1 ->
+                Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.05", A.ry "0.03", A.fill "#7d5532" ] [])
+
+            2 ->
+                Just
+                    (g []
+                        [ ellipse [ A.cx (f x), A.cy (f y), A.rx "0.09", A.ry "0.055", A.fill "#ffffff" ] []
+                        , ellipse [ A.cx (f (x - 0.02)), A.cy (f (y - 0.01)), A.rx "0.06", A.ry "0.03", A.fill "#aab3bf" ] []
+                        , circle [ A.cx (f (x + 0.08)), A.cy (f (y - 0.04)), A.r "0.04", A.fill "#ffffff" ] []
+                        , circle [ A.cx (f (x + 0.09)), A.cy (f (y - 0.05)), A.r "0.01", A.fill "#2b2433" ] []
+                        , Svg.path [ A.d ("M" ++ f (x + 0.115) ++ " " ++ f (y - 0.045) ++ " l0.05 0.01 l-0.05 0.015 z"), A.fill "#ffa53a" ] []
+                        ]
+                    )
+
+            _ ->
+                Nothing
 
     else if zone == World.campground then
         -- The Campground: grass tufts, pinecones, wildflowers and pebbles.
@@ -787,6 +822,9 @@ pad zone y c =
 
     else if zone == World.campground then
         backpack cx y c
+
+    else if zone == World.pirate then
+        floatingBarrel cx y
 
     else if zone == World.graveyard then
         -- An old mossy stepping stone.
@@ -1495,6 +1533,9 @@ tree zone x y h =
         17 ->
             camp x y h
 
+        19 ->
+            pirateProp x y h
+
         14 ->
             if modBy 3 (h // 5) == 0 then
                 flagpole x y h
@@ -1798,6 +1839,9 @@ bunting zone y =
 
                 17 ->
                     [ "#e8743a", "#ffd23f", "#3f8fb3", "#5e9447" ]
+
+                19 ->
+                    [ "#2b2433", "#d9413a", "#ffd23f", "#f4efe2" ]
 
                 _ ->
                     [ "#ff6b6b", "#ffd166", "#4ecdc4" ]
@@ -3074,6 +3118,9 @@ zoneCarColors zone city =
             14 ->
                 [ ( "#e8413a", "#c22e28" ), ( "#f4f5f8", "#d4d8e0" ), ( "#2f5fb3", "#244a8c" ), ( "#e8413a", "#c22e28" ), ( "#2f5fb3", "#244a8c" ), ( "#f4f5f8", "#d4d8e0" ) ]
 
+            19 ->
+                [ ( "#a86c3a", "#7d5532" ), ( "#d9413a", "#a83030" ), ( "#2b2433", "#1b1620" ), ( "#e8c25a", "#c49a2a" ), ( "#f4efe2", "#d6cfbf" ), ( "#1f86a8", "#186f8e" ) ]
+
             17 ->
                 [ ( "#e8743a", "#c25a26" ), ( "#3f8fb3", "#2f7399" ), ( "#ffd23f", "#e6b81f" ), ( "#5e9447", "#477536" ), ( "#f4f1e8", "#d6d1c4" ), ( "#a0522d", "#7f4023" ) ]
 
@@ -3094,7 +3141,7 @@ zoneCarColors zone city =
 -}
 wheelless : Int -> Bool
 wheelless look =
-    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino, World.ufo, World.carriage ]
+    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino, World.ufo, World.carriage, World.rollingBarrel, World.treasureWagon ]
 
 
 {-| Specials without headlights.
@@ -4337,6 +4384,12 @@ vehicle r x y m =
                     else if m.look == World.carriage then
                         carriage right x y len
 
+                    else if m.look == World.rollingBarrel then
+                        rollingBarrel right x y len
+
+                    else if m.look == World.treasureWagon then
+                        treasureWagon right x y len
+
                     else if m.look == World.statueCart then
                         statueCart right x y len
 
@@ -4777,6 +4830,9 @@ floater zone city right t x y m =
 
             else if zone == World.campground && not city then
                 canoe right (x + dx) y m
+
+            else if zone == World.pirate && not city then
+                pirateShip right (x + dx) y m
 
             else if zone == World.graveyard && not city then
                 mossyLog (x + dx) y m
@@ -5466,6 +5522,14 @@ pip p =
                 "ninja" ->
                     []
 
+                "pirate" ->
+                    -- An eye patch on its strap, a curly moustache and a grin.
+                    [ Svg.path [ A.d ("M" ++ f (cx - 0.24 + ex) ++ " " ++ f (eyeY + ey - 0.15) ++ " L" ++ f (cx + 0.3 + ex) ++ " " ++ f (eyeY + ey + 0.05)), A.stroke "#2b2433", A.strokeWidth "0.025", A.strokeLinecap "round" ] []
+                    , ellipse [ A.cx (f (cx + 0.12 + ex)), A.cy (f (eyeY + ey)), A.rx "0.1", A.ry (f (0.105 * squash)), A.fill "#2b2433" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - 0.06 + ex) ++ " " ++ f (by + 0.125 + ey) ++ " q0.06 0.06 0.12 0"), A.stroke "#2b2433", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx + ex) ++ " " ++ f (by + 0.07 + ey) ++ " q-0.06 -0.05 -0.13 0 q-0.04 0.03 -0.06 -0.02 q0.02 0.08 0.09 0.06 q0.06 -0.01 0.1 -0.02 z M" ++ f (cx + ex) ++ " " ++ f (by + 0.07 + ey) ++ " q0.06 -0.05 0.13 0 q0.04 0.03 0.06 -0.02 q-0.02 0.08 -0.09 0.06 q-0.06 -0.01 -0.1 -0.02 z"), A.fill "#5a3a22" ] []
+                    ]
+
                 "dog" ->
                     [ ellipse [ A.cx (f (cx + ex * 1.3)), A.cy (f (by + 0.055 + ey)), A.rx "0.045", A.ry "0.032", A.fill "#2b2433" ] []
                     , ellipse [ A.cx (f (cx + 0.02 + ex * 1.3)), A.cy (f (by + 0.135 + ey)), A.rx "0.028", A.ry "0.035", A.fill "#ff7f93" ] []
@@ -5504,7 +5568,7 @@ pip p =
 
                 Nothing ->
                     if back then
-                        if p.skin == "hotsauce" then
+                        if p.skin == "hotsauce" || p.skin == "pirate" then
                             []
 
                         else if p.skin == "ev" then
@@ -5526,7 +5590,7 @@ pip p =
                     else
                         underEyes
                             ++ [ eye -0.12, eye 0.12 ]
-                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "dolphin", "fish", "lava", "squid", "tropical", "whale", "turtle" ] then
+                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "dolphin", "fish", "lava", "squid", "tropical", "whale", "turtle", "pirate" ] then
                                     cheeks
 
                                 else
@@ -5635,6 +5699,35 @@ pip p =
 
                 "penguin" ->
                     [ ellipse [ A.cx (f cx), A.cy (f (by + ry * 0.55)), A.rx (f (rx * 0.62)), A.ry (f (ry * 0.42)), A.fill "#fbfbf8" ] [] ]
+
+                "pirate" ->
+                    -- A red and white striped shirt, a gold earring, and a
+                    -- black tricorn hat with a little skull and crossbones.
+                    let
+                        hb =
+                            by - ry * 0.5
+
+                        ct =
+                            top - 0.2
+
+                        sx =
+                            cx
+
+                        sy =
+                            hb - 0.17
+                    in
+                    [ Svg.path [ A.d ("M" ++ f (cx - rx * 0.98) ++ " " ++ f (by + ry * 0.15) ++ " A" ++ f rx ++ " " ++ f (ry * 0.94) ++ " 0 0 0 " ++ f (cx + rx * 0.98) ++ " " ++ f (by + ry * 0.15) ++ " Z"), A.fill "#fbf7ef" ] []
+                    , rect [ A.x (f (cx - rx * 0.89)), A.y (f (by + ry * 0.38)), A.width (f (rx * 1.78)), A.height (f (0.055 * squash)), A.fill "#d9413a" ] []
+                    , rect [ A.x (f (cx - rx * 0.64)), A.y (f (by + ry * 0.68)), A.width (f (rx * 1.28)), A.height (f (0.055 * squash)), A.fill "#d9413a" ] []
+                    , circle [ A.cx (f (cx - rx * 0.99)), A.cy (f (by + 0.02)), A.r "0.04", A.fill "none", A.stroke "#e8b923", A.strokeWidth "0.022" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - rx * 0.72) ++ " " ++ f hb ++ " Q" ++ f (cx - rx * 0.66) ++ " " ++ f ct ++ " " ++ f cx ++ " " ++ f ct ++ " Q" ++ f (cx + rx * 0.66) ++ " " ++ f ct ++ " " ++ f (cx + rx * 0.72) ++ " " ++ f hb ++ " Z"), A.fill "#2b2433" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - rx * 1.18) ++ " " ++ f (hb - 0.2) ++ " Q" ++ f (cx - rx * 0.5) ++ " " ++ f (hb + 0.06) ++ " " ++ f cx ++ " " ++ f (hb + 0.04) ++ " Q" ++ f (cx + rx * 0.5) ++ " " ++ f (hb + 0.06) ++ " " ++ f (cx + rx * 1.18) ++ " " ++ f (hb - 0.2) ++ " Q" ++ f (cx + rx * 0.5) ++ " " ++ f (hb - 0.06) ++ " " ++ f cx ++ " " ++ f (hb - 0.08) ++ " Q" ++ f (cx - rx * 0.5) ++ " " ++ f (hb - 0.06) ++ " " ++ f (cx - rx * 1.18) ++ " " ++ f (hb - 0.2) ++ " Z"), A.fill "#2b2433" ] []
+                    , Svg.path [ A.d ("M" ++ f (cx - rx * 1.18) ++ " " ++ f (hb - 0.2) ++ " Q" ++ f (cx - rx * 0.5) ++ " " ++ f (hb + 0.06) ++ " " ++ f cx ++ " " ++ f (hb + 0.04) ++ " Q" ++ f (cx + rx * 0.5) ++ " " ++ f (hb + 0.06) ++ " " ++ f (cx + rx * 1.18) ++ " " ++ f (hb - 0.2)), A.stroke "#e8b923", A.strokeWidth "0.025", A.fill "none" ] []
+                    , Svg.path [ A.d ("M" ++ f (sx - 0.065) ++ " " ++ f (sy + 0.02) ++ " l0.13 0.07 M" ++ f (sx + 0.065) ++ " " ++ f (sy + 0.02) ++ " l-0.13 0.07"), A.stroke "#f4efe2", A.strokeWidth "0.022", A.strokeLinecap "round" ] []
+                    , circle [ A.cx (f sx), A.cy (f sy), A.r "0.05", A.fill "#f4efe2" ] []
+                    , circle [ A.cx (f (sx - 0.017)), A.cy (f (sy - 0.005)), A.r "0.012", A.fill "#2b2433" ] []
+                    , circle [ A.cx (f (sx + 0.017)), A.cy (f (sy - 0.005)), A.r "0.012", A.fill "#2b2433" ] []
+                    ]
 
                 "ninja" ->
                     -- A red headband with its tails flying out the side.
@@ -5900,6 +5993,9 @@ pip p =
                 "ninja" ->
                     "#1b1e28"
 
+                "pirate" ->
+                    "#3b2a20"
+
                 "ev" ->
                     "#232836"
 
@@ -6078,6 +6174,9 @@ skinColors p =
 
         "squid" ->
             ( "#f6a0c8", "#dc7fab" )
+
+        "pirate" ->
+            ( "#f7cfa6", "#e3ad7e" )
 
         "tropical" ->
             ( "#ffd23f", "#e8b21f" )
@@ -7024,4 +7123,346 @@ rv right x y len =
     , rect [ A.x (f (if right then x + 0.3 else x + len - 1.2)), A.y (f (y - 0.2)), A.width "0.5", A.height "0.1", A.rx "0.03", A.fill "#c2571d" ] []
     , circle [ A.cx (f backX), A.cy (f (y + 0.3)), A.r "0.1", A.fill "none", A.stroke "#3b2f2a", A.strokeWidth "0.025" ] []
     , circle [ A.cx (f backX), A.cy (f (y + 0.58)), A.r "0.1", A.fill "none", A.stroke "#3b2f2a", A.strokeWidth "0.025" ] []
+    ]
+
+
+
+-- PIRATE COVE
+
+
+{-| Pirate Cove's docks: three weathered boards with seams, staggered
+joints and nails, and the odd coil of rope or seagull on top.
+-}
+dock : Row -> Float -> Svg msg
+dock r y =
+    let
+        wood =
+            if modBy 2 r.y == 0 then
+                "#b3814f"
+
+            else
+                "#aa7847"
+
+        joint b c =
+            let
+                h =
+                    World.hash (r.look + 505 + b * 17) c
+
+                x =
+                    toFloat c + toFloat (modBy 100 h) / 100
+
+                top =
+                    y + toFloat b * 0.34
+            in
+            if modBy 5 h > 1 then
+                []
+
+            else
+                [ rect [ A.x (f x), A.y (f top), A.width "0.025", A.height "0.34", A.fill "#7d5532" ] []
+                , circle [ A.cx (f (x - 0.06)), A.cy (f (top + 0.17)), A.r "0.018", A.fill "#5e4630" ] []
+                , circle [ A.cx (f (x + 0.085)), A.cy (f (top + 0.17)), A.r "0.018", A.fill "#5e4630" ] []
+                ]
+    in
+    g [ A.class "dock" ]
+        ([ rect [ A.x "-30", A.y (f y), A.width "71", A.height "1.02", A.fill wood ] []
+         , rect [ A.x "-30", A.y (f (y + 0.04)), A.width "71", A.height "0.04", A.fill "rgba(255,255,255,0.12)" ] []
+         , rect [ A.x "-30", A.y (f (y + 0.33)), A.width "71", A.height "0.025", A.fill "#7d5532" ] []
+         , rect [ A.x "-30", A.y (f (y + 0.67)), A.width "71", A.height "0.025", A.fill "#7d5532" ] []
+         , rect [ A.x "-30", A.y (f (y + 0.97)), A.width "71", A.height "0.05", A.fill "#6b4728" ] []
+         ]
+            ++ List.concatMap (\b -> List.concatMap (joint b) (List.range -8 18)) [ 0, 1, 2 ]
+            ++ List.filterMap (tuft r) (List.range -8 18)
+        )
+
+
+{-| Pirate Cove's scenery: treasure chests spilling gold, stacks of
+barrels, cannons with a pile of cannonballs, and flag masts.
+-}
+pirateProp : Float -> Float -> Int -> Svg msg
+pirateProp x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.84
+
+        shadow =
+            ellipse [ A.cx (f (cx + 0.05)), A.cy (f (base - 0.02)), A.rx "0.42", A.ry "0.12", A.fill "rgba(60,35,15,0.25)" ] []
+
+        piece =
+            case modBy 6 h of
+                0 ->
+                    treasureChest cx base shadow
+
+                1 ->
+                    treasureChest cx base shadow
+
+                2 ->
+                    cannon cx base shadow
+
+                3 ->
+                    flagMast cx base
+
+                _ ->
+                    g []
+                        ([ shadow ]
+                            ++ barrelUp (cx - 0.2) base 0.36 0.46
+                            ++ barrelUp (cx + 0.2) base 0.36 0.46
+                            ++ barrelUp cx (base - 0.42) 0.34 0.42
+                        )
+    in
+    g [ A.transform ("translate(" ++ f cx ++ " " ++ f base ++ ") scale(1.2) translate(" ++ f -cx ++ " " ++ f -base ++ ")") ]
+        [ piece ]
+
+
+{-| An upright barrel: staves, two iron hoops and a lid.
+-}
+barrelUp : Float -> Float -> Float -> Float -> List (Svg msg)
+barrelUp bx bottom w ht =
+    [ rect [ A.x (f (bx - w / 2)), A.y (f (bottom - ht)), A.width (f w), A.height (f ht), A.rx (f (w * 0.28)), A.fill "#8a5a2e" ] []
+    , rect [ A.x (f (bx - w / 2 + 0.03)), A.y (f (bottom - ht)), A.width (f (w - 0.06)), A.height (f (ht - 0.03)), A.rx (f (w * 0.26)), A.fill "#a86c3a" ] []
+    , rect [ A.x (f (bx - w * 0.3)), A.y (f (bottom - ht + 0.06)), A.width "0.04", A.height (f (ht - 0.12)), A.rx "0.02", A.fill "rgba(255,255,255,0.18)" ] []
+    , rect [ A.x (f (bx - w / 2)), A.y (f (bottom - ht * 0.8)), A.width (f w), A.height "0.04", A.fill "#4a3a2e" ] []
+    , rect [ A.x (f (bx - w / 2)), A.y (f (bottom - ht * 0.28)), A.width (f w), A.height "0.04", A.fill "#4a3a2e" ] []
+    , ellipse [ A.cx (f bx), A.cy (f (bottom - ht + 0.02)), A.rx (f (w * 0.42)), A.ry "0.05", A.fill "#c08850" ] []
+    ]
+
+
+{-| An open treasure chest heaped with gold coins and a gem or two.
+-}
+treasureChest : Float -> Float -> Svg msg -> Svg msg
+treasureChest cx base shadow =
+    g [ A.class "treasure" ]
+        [ shadow
+        , rect [ A.x (f (cx - 0.36)), A.y (f (base - 0.7)), A.width "0.72", A.height "0.26", A.rx "0.12", A.fill "#6f4521" ] []
+        , rect [ A.x (f (cx - 0.32)), A.y (f (base - 0.66)), A.width "0.64", A.height "0.18", A.rx "0.09", A.fill "#4a2e14" ] []
+        , ellipse [ A.cx (f cx), A.cy (f (base - 0.44)), A.rx "0.33", A.ry "0.12", A.fill "#f2b81f" ] []
+        , ellipse [ A.cx (f cx), A.cy (f (base - 0.47)), A.rx "0.26", A.ry "0.09", A.fill "#ffd23f" ] []
+        , circle [ A.cx (f (cx - 0.15)), A.cy (f (base - 0.5)), A.r "0.05", A.fill "#ffe680", A.stroke "#e0a81a", A.strokeWidth "0.015" ] []
+        , circle [ A.cx (f (cx + 0.12)), A.cy (f (base - 0.52)), A.r "0.05", A.fill "#ffe680", A.stroke "#e0a81a", A.strokeWidth "0.015" ] []
+        , Svg.polygon [ A.points (f (cx - 0.02) ++ "," ++ f (base - 0.6) ++ " " ++ f (cx + 0.04) ++ "," ++ f (base - 0.54) ++ " " ++ f (cx - 0.02) ++ "," ++ f (base - 0.46) ++ " " ++ f (cx - 0.08) ++ "," ++ f (base - 0.54)), A.fill "#e8413a" ] []
+        , circle [ A.cx (f (cx + 0.22)), A.cy (f (base - 0.45)), A.r "0.035", A.fill "#4fc3f7" ] []
+        , rect [ A.x (f (cx - 0.36)), A.y (f (base - 0.44)), A.width "0.72", A.height "0.44", A.rx "0.06", A.fill "#6f4521" ] []
+        , rect [ A.x (f (cx - 0.36)), A.y (f (base - 0.44)), A.width "0.72", A.height "0.38", A.rx "0.06", A.fill "#8b5a2b" ] []
+        , rect [ A.x (f (cx - 0.36)), A.y (f (base - 0.44)), A.width "0.72", A.height "0.05", A.fill "#e8b923" ] []
+        , rect [ A.x (f (cx - 0.27)), A.y (f (base - 0.44)), A.width "0.06", A.height "0.44", A.fill "#e8b923" ] []
+        , rect [ A.x (f (cx + 0.21)), A.y (f (base - 0.44)), A.width "0.06", A.height "0.44", A.fill "#e8b923" ] []
+        , rect [ A.x (f (cx - 0.06)), A.y (f (base - 0.38)), A.width "0.12", A.height "0.13", A.rx "0.02", A.fill "#e8b923" ] []
+        , circle [ A.cx (f cx), A.cy (f (base - 0.32)), A.r "0.02", A.fill "#4a2e14" ] []
+        ]
+
+
+{-| A cannon on its wooden carriage, with cannonballs stacked beside it.
+-}
+cannon : Float -> Float -> Svg msg -> Svg msg
+cannon cx base shadow =
+    let
+        ball bx by =
+            g []
+                [ circle [ A.cx (f bx), A.cy (f by), A.r "0.075", A.fill "#2f3238" ] []
+                , circle [ A.cx (f (bx - 0.025)), A.cy (f (by - 0.025)), A.r "0.02", A.fill "rgba(255,255,255,0.35)" ] []
+                ]
+    in
+    g [ A.class "cannon" ]
+        [ shadow
+        , rect [ A.x (f (cx - 0.34)), A.y (f (base - 0.28)), A.width "0.48", A.height "0.18", A.rx "0.04", A.fill "#7a4a26" ] []
+        , g [ A.transform ("rotate(-14 " ++ f (cx - 0.1) ++ " " ++ f (base - 0.34) ++ ")") ]
+            [ rect [ A.x (f (cx - 0.42)), A.y (f (base - 0.44)), A.width "0.66", A.height "0.2", A.rx "0.1", A.fill "#2f3238" ] []
+            , rect [ A.x (f (cx - 0.36)), A.y (f (base - 0.42)), A.width "0.5", A.height "0.04", A.rx "0.02", A.fill "rgba(255,255,255,0.25)" ] []
+            , ellipse [ A.cx (f (cx + 0.24)), A.cy (f (base - 0.34)), A.rx "0.05", A.ry "0.12", A.fill "#454951" ] []
+            , ellipse [ A.cx (f (cx + 0.25)), A.cy (f (base - 0.34)), A.rx "0.025", A.ry "0.07", A.fill "#15171b" ] []
+            ]
+        , circle [ A.cx (f (cx - 0.16)), A.cy (f (base - 0.1)), A.r "0.12", A.fill "#5e3b1c" ] []
+        , circle [ A.cx (f (cx - 0.16)), A.cy (f (base - 0.1)), A.r "0.04", A.fill "#d9b36c" ] []
+        , ball (cx + 0.22) (base - 0.07)
+        , ball (cx + 0.37) (base - 0.07)
+        , ball (cx + 0.295) (base - 0.19)
+        ]
+
+
+{-| A flag mast with a black pirate flag: a friendly skull and
+crossbones.
+-}
+flagMast : Float -> Float -> Svg msg
+flagMast cx base =
+    let
+        fx =
+            cx + 0.03
+
+        fy =
+            base - 1.18
+
+        sx =
+            fx + 0.23
+
+        sy =
+            fy + 0.15
+    in
+    g [ A.class "flag-mast" ]
+        [ ellipse [ A.cx (f cx), A.cy (f (base - 0.02)), A.rx "0.2", A.ry "0.07", A.fill "rgba(60,35,15,0.25)" ] []
+        , rect [ A.x (f (cx - 0.035)), A.y (f (base - 1.24)), A.width "0.07", A.height "1.24", A.rx "0.03", A.fill "#6b4728" ] []
+        , circle [ A.cx (f cx), A.cy (f (base - 1.26)), A.r "0.05", A.fill "#e8b923" ] []
+        , Svg.path [ A.d ("M" ++ f fx ++ " " ++ f fy ++ " q0.12 -0.05 0.24 0 t0.24 0 v0.32 q-0.12 -0.05 -0.24 0 t-0.24 0 z"), A.fill "#2b2433" ] []
+        , Svg.path [ A.d ("M" ++ f (sx - 0.09) ++ " " ++ f (sy + 0.02) ++ " l0.18 0.1 M" ++ f (sx + 0.09) ++ " " ++ f (sy + 0.02) ++ " l-0.18 0.1"), A.stroke "#f4efe2", A.strokeWidth "0.03", A.strokeLinecap "round" ] []
+        , circle [ A.cx (f sx), A.cy (f (sy - 0.01)), A.r "0.065", A.fill "#f4efe2" ] []
+        , circle [ A.cx (f (sx - 0.022)), A.cy (f (sy - 0.015)), A.r "0.016", A.fill "#2b2433" ] []
+        , circle [ A.cx (f (sx + 0.022)), A.cy (f (sy - 0.015)), A.r "0.016", A.fill "#2b2433" ] []
+        ]
+
+
+{-| A barrel bobbing in the sea, to hop on.
+-}
+floatingBarrel : Float -> Float -> Svg msg
+floatingBarrel cx y =
+    g [ A.class "float-barrel" ]
+        [ ellipse [ A.cx (f cx), A.cy (f (y + 0.7)), A.rx "0.42", A.ry "0.12", A.fill "rgba(255,255,255,0.35)" ] []
+        , rect [ A.x (f (cx - 0.3)), A.y (f (y + 0.12)), A.width "0.6", A.height "0.6", A.rx "0.16", A.fill "#7d5532" ] []
+        , rect [ A.x (f (cx - 0.3)), A.y (f (y + 0.12)), A.width "0.6", A.height "0.54", A.rx "0.16", A.fill "#a86c3a" ] []
+        , rect [ A.x (f (cx - 0.3)), A.y (f (y + 0.3)), A.width "0.6", A.height "0.05", A.fill "#4a3a2e" ] []
+        , rect [ A.x (f (cx - 0.3)), A.y (f (y + 0.56)), A.width "0.6", A.height "0.05", A.fill "#4a3a2e" ] []
+        , ellipse [ A.cx (f cx), A.cy (f (y + 0.16)), A.rx "0.29", A.ry "0.1", A.fill "#c08850" ] []
+        , ellipse [ A.cx (f cx), A.cy (f (y + 0.16)), A.rx "0.2", A.ry "0.06", A.fill "none", A.stroke "#8a5a2e", A.strokeWidth "0.02" ] []
+        ]
+
+
+{-| A little pirate ship sailing the cove: a wooden hull with a gold
+stripe and gun ports, a deck to stand on, sails and a black flag.
+-}
+pirateShip : Bool -> Float -> Float -> World.Mover -> Svg msg
+pirateShip right x y m =
+    let
+        len =
+            m.len
+
+        bowX =
+            if right then
+                x + len
+
+            else
+                x
+
+        sternX =
+            if right then
+                x
+
+            else
+                x + len
+
+        toward d =
+            if right then
+                d
+
+            else
+                -d
+
+        hull =
+            "M" ++ f sternX ++ " " ++ f (y + 0.12)
+                ++ " L" ++ f (bowX + toward 0.08) ++ " " ++ f (y + 0.26)
+                ++ " Q" ++ f (bowX - toward 0.1) ++ " " ++ f (y + 0.86) ++ " " ++ f (bowX - toward 0.45) ++ " " ++ f (y + 0.9)
+                ++ " L" ++ f (sternX + toward 0.15) ++ " " ++ f (y + 0.9)
+                ++ " Q" ++ f (sternX - toward 0.02) ++ " " ++ f (y + 0.6) ++ " " ++ f sternX ++ " " ++ f (y + 0.12)
+                ++ " Z"
+
+        masts =
+            if len > 3 then
+                [ 0.32, 0.68 ]
+
+            else
+                [ 0.5 ]
+
+        mast k =
+            let
+                mx =
+                    x + len * k
+
+                st =
+                    y - 0.26
+
+                sb =
+                    y + 0.18
+            in
+            [ rect [ A.x (f (mx - 0.035)), A.y (f (y - 0.36)), A.width "0.07", A.height "0.66", A.fill "#5e3b1c" ] []
+            , Svg.path [ A.d ("M" ++ f (mx - 0.3) ++ " " ++ f st ++ " Q" ++ f mx ++ " " ++ f (st - 0.05) ++ " " ++ f (mx + 0.3) ++ " " ++ f st ++ " Q" ++ f (mx + 0.3 + toward 0.08) ++ " " ++ f ((st + sb) / 2) ++ " " ++ f (mx + 0.28) ++ " " ++ f sb ++ " Q" ++ f mx ++ " " ++ f (sb + 0.05) ++ " " ++ f (mx - 0.28) ++ " " ++ f sb ++ " Q" ++ f (mx - 0.3 + toward 0.08) ++ " " ++ f ((st + sb) / 2) ++ " " ++ f (mx - 0.3) ++ " " ++ f st ++ " Z"), A.fill "#f4efe2", A.stroke "#d6cfbf", A.strokeWidth "0.02" ] []
+            , circle [ A.cx (f mx), A.cy (f ((st + sb) / 2 - 0.02)), A.r "0.055", A.fill "#2b2433" ] []
+            , circle [ A.cx (f (mx - 0.018)), A.cy (f ((st + sb) / 2 - 0.025)), A.r "0.012", A.fill "#f4efe2" ] []
+            , circle [ A.cx (f (mx + 0.018)), A.cy (f ((st + sb) / 2 - 0.025)), A.r "0.012", A.fill "#f4efe2" ] []
+            , Svg.path [ A.d ("M" ++ f mx ++ " " ++ f (y - 0.36) ++ " l" ++ f (-(toward 0.22)) ++ " 0.05 l" ++ f (toward 0.22) ++ " 0.06 z"), A.fill "#2b2433" ] []
+            ]
+    in
+    g [ A.class "pirate-ship" ]
+        ([ Svg.path [ A.d hull, A.fill "#5e3b1c" ] []
+         , Svg.path [ A.d hull, A.fill "#7a4a26", A.transform "translate(0 -0.06)" ] []
+         , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.12)), A.width (f (len - 0.24)), A.height "0.16", A.rx "0.05", A.fill "#c49a6c" ] []
+         , rect [ A.x (f (x + 0.18)), A.y (f (y + 0.42)), A.width (f (len - 0.4)), A.height "0.06", A.fill "#e8b923" ] []
+         ]
+            ++ List.map (\i -> circle [ A.cx (f (x + 0.45 + toFloat i * 0.5)), A.cy (f (y + 0.62)), A.r "0.06", A.fill "#2b2433" ] []) (List.range 0 (floor ((len - 0.8) / 0.5)))
+            ++ List.concatMap mast masts
+        )
+
+
+{-| A big barrel rolling along the harbour road.
+-}
+rollingBarrel : Bool -> Float -> Float -> Float -> List (Svg msg)
+rollingBarrel right x y len =
+    let
+        endX =
+            if right then
+                x + len - 0.14
+
+            else
+                x + 0.14
+
+        -- Staves slide round as it rolls.
+        roll =
+            (x * 3 - toFloat (floor (x * 3))) * 0.3
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.12)), A.width (f len), A.height "0.74", A.rx "0.32", A.fill "#7d5532" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.12)), A.width (f len), A.height "0.66", A.rx "0.32", A.fill "#a86c3a" ] []
+    , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.2 + roll)), A.width (f (len - 0.24)), A.height "0.025", A.fill "#8a5a2e" ] []
+    , rect [ A.x (f (x + 0.12)), A.y (f (y + 0.5 + roll * 0.6)), A.width (f (len - 0.24)), A.height "0.025", A.fill "#8a5a2e" ] []
+    , rect [ A.x (f (x + 0.24)), A.y (f (y + 0.14)), A.width "0.08", A.height "0.7", A.fill "#4a3a2e" ] []
+    , rect [ A.x (f (x + len - 0.32)), A.y (f (y + 0.14)), A.width "0.08", A.height "0.7", A.fill "#4a3a2e" ] []
+    , ellipse [ A.cx (f endX), A.cy (f (y + 0.47)), A.rx "0.13", A.ry "0.33", A.fill "#c08850" ] []
+    , ellipse [ A.cx (f endX), A.cy (f (y + 0.47)), A.rx "0.07", A.ry "0.2", A.fill "none", A.stroke "#8a5a2e", A.strokeWidth "0.02" ] []
+    ]
+
+
+{-| A wooden wagon heaped with gold, gems glinting, a little black flag
+on the back.
+-}
+treasureWagon : Bool -> Float -> Float -> Float -> List (Svg msg)
+treasureWagon right x y len =
+    let
+        backX =
+            if right then
+                x + 0.2
+
+            else
+                x + len - 0.2
+
+        wheel wx =
+            g []
+                [ circle [ A.cx (f wx), A.cy (f (y + 0.78)), A.r "0.17", A.fill "#5e3b1c" ] []
+                , circle [ A.cx (f wx), A.cy (f (y + 0.78)), A.r "0.12", A.fill "none", A.stroke "#8a5a2e", A.strokeWidth "0.03" ] []
+                , circle [ A.cx (f wx), A.cy (f (y + 0.78)), A.r "0.04", A.fill "#d9b36c" ] []
+                ]
+
+        goldCoin cx cy =
+            circle [ A.cx (f cx), A.cy (f cy), A.r "0.06", A.fill "#ffe680", A.stroke "#e0a81a", A.strokeWidth "0.015" ] []
+    in
+    [ rect [ A.x (f (backX - 0.02)), A.y (f (y - 0.5)), A.width "0.04", A.height "0.6", A.fill "#5e3b1c" ] []
+    , Svg.path [ A.d ("M" ++ f backX ++ " " ++ f (y - 0.5) ++ " l" ++ f (if right then -0.3 else 0.3) ++ " 0.04 l" ++ f (if right then 0.3 else -0.3) ++ " 0.16 z"), A.fill "#2b2433" ] []
+    , Svg.path [ A.d ("M" ++ f (x + 0.15) ++ " " ++ f (y + 0.22) ++ " Q" ++ f (x + len * 0.3) ++ " " ++ f (y - 0.2) ++ " " ++ f (x + len / 2) ++ " " ++ f (y - 0.18) ++ " Q" ++ f (x + len * 0.7) ++ " " ++ f (y - 0.2) ++ " " ++ f (x + len - 0.15) ++ " " ++ f (y + 0.22) ++ " Z"), A.fill "#f2b81f" ] []
+    , goldCoin (x + len * 0.3) (y - 0.02)
+    , goldCoin (x + len * 0.5) (y - 0.1)
+    , goldCoin (x + len * 0.68) (y + 0.0)
+    , circle [ A.cx (f (x + len * 0.42)), A.cy (f (y + 0.06)), A.r "0.05", A.fill "#e8413a" ] []
+    , circle [ A.cx (f (x + len * 0.6)), A.cy (f (y + 0.1)), A.r "0.045", A.fill "#4fc3f7" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.18)), A.width (f len), A.height "0.56", A.rx "0.08", A.fill "#6f4521" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.18)), A.width (f len), A.height "0.48", A.rx "0.08", A.fill "#8b5a2b" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.38)), A.width (f len), A.height "0.025", A.fill "#6f4521" ] []
+    , rect [ A.x (f x), A.y (f (y + 0.18)), A.width (f len), A.height "0.05", A.fill "#e8b923" ] []
+    , wheel (x + 0.45)
+    , wheel (x + len - 0.45)
     ]

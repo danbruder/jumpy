@@ -514,6 +514,7 @@ skins =
     , ( "lion", "Lion", 35 )
     , ( "frog", "Frog", 40 )
     , ( "ninja", "Ninja", 45 )
+    , ( "pirate", "Pirate", 50 )
     , ( "hotsauce", "Hot Sauce", 50 )
     , ( "dolphin", "Dolphin", 55 )
     , ( "whale", "Whale", 65 )
@@ -3945,6 +3946,9 @@ zoneName z =
         17 ->
             "🏕️ Campground"
 
+        19 ->
+            "🏴‍☠️ Pirate Cove"
+
         10 ->
             "🏙️ The Big City"
 
@@ -4820,6 +4824,9 @@ worldPrice z =
 
         17 ->
             45
+
+        19 ->
+            75
 
         5 ->
             100

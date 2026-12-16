@@ -47,6 +47,9 @@ module World exposing
     , campground
     , camperVan
     , rv
+    , pirate
+    , rollingBarrel
+    , treasureWagon
     , carriage
     , statueCart
     , birthday
@@ -371,6 +374,26 @@ rv =
     53
 
 
+{-| Pirate Cove (19): wooden docks to hop along, treasure chests,
+barrels, cannons and flag masts where trees would be, a choppy sea with
+little pirate ships for logs and floating barrels for lily pads, and
+harbour roads with rolling barrels and treasure wagons.
+-}
+pirate : Int
+pirate =
+    19
+
+
+rollingBarrel : Int
+rollingBarrel =
+    60
+
+
+treasureWagon : Int
+treasureWagon =
+    61
+
+
 {-| Candy World (15): dessert cars only, rivers of chocolate cake batter
 with Swiss-roll logs, candy canes for trees and popsicle trains.
 -}
@@ -599,14 +622,14 @@ planGoal world =
 {-| Every zone, in the order a world goes through them: meadow (0), beach
 (9), city (10), desert (2), volcano (4), snow (1), night (3), the Ancient
 Graveyard (16), Fourth of
-July (14), sakura (6), the Campground (17), Crimson Forest (11), North Pole (7), the Moon (12),
+July (14), sakura (6), the Campground (17), Pirate Cove (19), Crimson Forest (11), North Pole (7), the Moon (12),
 Candy World (15), Birthday Bash (13), Rainbow Realm (5). Birthday Bash is
 off unless you pick it; either way it also turns up now and then by
 surprise (see `zoneAt`).
 -}
 allZones : List Int
 allZones =
-    [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 11, 7, 12, 15, 13, 5 ]
+    [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 19, 11, 7, 12, 15, 13, 5 ]
 
 
 {-| The zones on until someone picks their own: everything but the
@@ -846,6 +869,10 @@ nextEndless world =
 
                             17 ->
                                 ( 0.12, 0.52 )
+
+                            19 ->
+                                -- Pirates love the sea, and there are no trains.
+                                ( 0.0, 0.45 )
 
                             9 ->
                                 ( 0.1, 0.45 )
@@ -1154,6 +1181,10 @@ build seed zoneOf y kind g prev =
             else if z == campground then
                 -- Campers only: vans in the car lanes, RVs in the truck lanes.
                 { base | speed = speed * 0.9, movers = spread (r 17) n len (cycleFor len) (\_ -> if truck then rv else camperVan) (\i -> r (40 + i)) }
+
+            else if z == pirate then
+                -- Barrels roll along the harbour; trucks are treasure wagons.
+                { base | speed = speed * 0.9, movers = spread (r 17) n len (cycleFor len) (\_ -> if truck then treasureWagon else rollingBarrel) (\i -> r (40 + i)) }
 
             else if z == candy then
                 -- Desserts only: no race cars, no bacon.
