@@ -169,7 +169,7 @@ average). Signed in, it's your account's across every device, matching the
 leaderboard; as a guest, this device's.
 -}
 type alias Stats =
-    { best : Int, runs : Int, total : Int, recent : List Int }
+    { best : Int, runs : Int, total : Int, recent : List Int, wins : Int }
 
 
 {-| A friend's page: what your own Me page shows, for them. -}
@@ -280,7 +280,7 @@ type alias Other =
 
 
 type alias Score =
-    { name : String, score : Int, online : Bool }
+    { name : String, score : Int, online : Bool, wins : Int }
 
 
 {-| The sign-in and friends sheets.
@@ -589,7 +589,7 @@ init flags url key =
             , draft = flags.name
             , best = flags.best
             , stats = Nothing
-            , localRuns = { best = flags.best, runs = flags.runs, total = flags.total, recent = flags.recent }
+            , localRuns = { best = flags.best, runs = flags.runs, total = flags.total, recent = flags.recent, wins = 0 }
             , pid = flags.pid
             , w = flags.w
             , h = flags.h
@@ -627,7 +627,7 @@ init flags url key =
             , today = flags.today
             , dailyBest = flags.dailyBest
             , dailyTop = Nothing
-            , board = "all"
+            , board = "daily"
             , full = []
             , fullMore = False
             , fullLoading = False
@@ -2487,7 +2487,7 @@ frame now model0 =
                                 model.best
                         , localRuns =
                             if justDied && (model.page == Solo || model.page == Daily) && not run2.explore && run2.me.best > 0 then
-                                { best = max model.localRuns.best run2.me.best, runs = model.localRuns.runs + 1, total = model.localRuns.total + run2.me.best, recent = lastRuns (model.localRuns.recent ++ [ run2.me.best ]) }
+                                { best = max model.localRuns.best run2.me.best, runs = model.localRuns.runs + 1, total = model.localRuns.total + run2.me.best, recent = lastRuns (model.localRuns.recent ++ [ run2.me.best ]), wins = 0 }
 
                             else
                                 model.localRuns
@@ -2642,7 +2642,7 @@ myStats model =
             s
 
         _ ->
-            { best = max model.best model.localRuns.best, runs = model.localRuns.runs, total = model.localRuns.total, recent = model.localRuns.recent }
+            { best = max model.best model.localRuns.best, runs = model.localRuns.runs, total = model.localRuns.total, recent = model.localRuns.recent, wins = 0 }
 
 
 {-| A line graph of your recent runs, oldest on the left, with your
@@ -2719,7 +2719,7 @@ runsGraph st =
 fetchStats : Model -> Cmd Msg
 fetchStats model =
     if model.account /= Nothing && model.token /= "" then
-        rpc "myStats" [ ( "token", JE.string model.token ) ] GotStats (D.map4 Stats (D.field "best" D.int) (D.field "runs" D.int) (D.field "total" D.int) (D.oneOf [ D.field "recent" (D.list D.int), D.succeed [] ]))
+        rpc "myStats" [ ( "token", JE.string model.token ) ] GotStats (D.map5 Stats (D.field "best" D.int) (D.field "runs" D.int) (D.field "total" D.int) (D.oneOf [ D.field "recent" (D.list D.int), D.succeed [] ]) winsField)
 
     else
         Cmd.none
@@ -4412,22 +4412,9 @@ home model =
                     ]
                 , notice model
                 ]
-                , div [ class "card board" ]
-                    [ div [ class "tabs" ]
-                        [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowBoard "all") ] [ text "Farthest hops" ]
-                        , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
-                        ]
-                    , scoreList model
-                        ((if model.board == "daily" then
-                            model.dailyTop
-
-                          else
-                            model.top
-                         )
-                            |> Maybe.map (List.take 5)
-                        )
-                    , button [ class "link see-all", E.onClick (Go "/leaderboard") ] [ text "See everyone →" ]
-                    ]
+                , meCard model
+                , feedbackCard model
+                , installHint model
                 ]
             , div [ class "home-col home-side" ]
                 [ button [ class "card daily-card", E.onClick (Go "/daily") ]
@@ -4441,17 +4428,30 @@ home model =
                                             " · your best " ++ String.fromInt model.dailyBest
 
                                         else
-                                            " · same road for everyone"
+                                            " · new road at midnight Eastern"
                                        )
                                 )
                             ]
                         ]
                     , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
                     ]
+                , div [ class "card board" ]
+                    [ div [ class "tabs" ]
+                        [ button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
+                        , button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowBoard "all") ] [ text "All-time farthest" ]
+                        ]
+                    , scoreList model
+                        ((if model.board == "daily" then
+                            model.dailyTop
+
+                          else
+                            model.top
+                         )
+                            |> Maybe.map (List.take 5)
+                        )
+                    , button [ class "link see-all", E.onClick (Go "/leaderboard") ] [ text "See everyone →" ]
+                    ]
                 , friendsCard model
-                , meCard model
-                , feedbackCard model
-                , installHint model
                 ]
             ]
         , p [ class "controls" ] [ text "Arrow keys or WASD to hop. On a phone: tap to hop forward, swipe to turn. Grab Jumpbux for new hoppers!" ]
@@ -4476,6 +4476,7 @@ scoreList model scores =
                         li []
                             [ span [ class "board-name" ]
                                 [ span [ class "board-text" ] [ text sc.name ]
+                                , winsChip sc.wins
                                 , if (if model.live == Nothing then sc.online else isOnline model sc.name) then
                                     span [ class "online-now", A.title "Online now" ] [ i [ class "live-dot" ] [], text "online" ]
 
@@ -5636,7 +5637,37 @@ notice model =
 
 scoreDecoder : D.Decoder Score
 scoreDecoder =
-    D.map3 Score (D.field "name" D.string) (D.field "score" D.int) (D.oneOf [ D.field "online" D.bool, D.succeed False ])
+    D.map4 Score (D.field "name" D.string) (D.field "score" D.int) (D.oneOf [ D.field "online" D.bool, D.succeed False ]) winsField
+
+
+{-| How many daily challenges they've won (topped the board when the day
+ended at midnight Eastern).
+-}
+winsField : D.Decoder Int
+winsField =
+    D.oneOf [ D.field "wins" D.int, D.succeed 0 ]
+
+
+{-| A little trophy with their daily wins, next to a name on the boards.
+-}
+winsChip : Int -> Html msg
+winsChip n =
+    if n > 0 then
+        span [ class "wins-chip", A.title (plural n "daily challenge won" "daily challenges won") ] [ text ("🏆 " ++ String.fromInt n) ]
+
+    else
+        text ""
+
+
+{-| "🏆 Won 3 daily challenges", for Me and friends' pages.
+-}
+winsLine : Int -> Html msg
+winsLine n =
+    if n > 0 then
+        p [ class "wins-line" ] [ text ("🏆 Won " ++ plural n "daily challenge" "daily challenges") ]
+
+    else
+        text ""
 
 
 {-| A page of the full leaderboard (all time, or today's daily), 100 at a
@@ -5675,6 +5706,7 @@ leaderboardPage model =
                 [ i_ [ class "rank" ] [ text (String.fromInt (i + 1)) ]
                 , span [ class "board-name" ]
                     [ span [ class "board-text" ] [ text sc.name ]
+                    , winsChip sc.wins
                     , if (if model.live == Nothing then sc.online else isOnline model sc.name) then
                         span [ class "online-now", A.title "Online now" ] [ Html.i [ class "live-dot" ] [], text "online" ]
 
@@ -5693,8 +5725,8 @@ leaderboardPage model =
         , div [ class "card board full-board" ]
             [ h2 [] [ text "Leaderboard" ]
             , div [ class "tabs" ]
-                [ button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowFull "all") ] [ text "Farthest hops" ]
-                , button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowFull "daily") ] [ text "Today's daily" ]
+                [ button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowFull "daily") ] [ text "Today's daily" ]
+                , button [ classList [ ( "tab", True ), ( "on", model.board == "all" ) ], E.onClick (ShowFull "all") ] [ text "All-time farthest" ]
                 ]
             , if List.isEmpty model.full && not model.fullLoading then
                 p [ class "muted" ] [ text "No scores yet. Be the first!" ]
@@ -6110,6 +6142,7 @@ favoritesPage model =
 
               else
                 text ""
+            , winsLine (myStats model).wins
             , runsGraph (myStats model)
             ]
         , div [ class "card favs-page levels-page" ]
@@ -6458,7 +6491,7 @@ fetchFriendInfo model name =
             (D.map4 FriendInfo
                 (D.field "name" D.string)
                 (D.field "skin" D.string)
-                (D.map4 Stats (D.field "best" D.int) (D.field "runs" D.int) (D.field "total" D.int) (D.field "recent" (D.list D.int)))
+                (D.map5 Stats (D.field "best" D.int) (D.field "runs" D.int) (D.field "total" D.int) (D.field "recent" (D.list D.int)) winsField)
                 (D.field "levels" (D.list (D.map2 (\c n -> { code = c, name = n }) (D.field "code" D.string) (D.field "name" D.string))))
             )
 
@@ -6511,6 +6544,7 @@ friendPage name model =
 
                       else
                         text ""
+                    , winsLine info.stats.wins
                     , if List.length info.stats.recent < 2 then
                         p [ class "muted small-note" ] [ text (info.name ++ " hasn't played many runs yet.") ]
 

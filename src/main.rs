@@ -821,7 +821,7 @@ mod tests {
         app.presence.sign_in(pip_tab, Some("pip".into()));
         let (_, v) = send(&app, rpc_req("scores", json!({}))).await;
         assert_eq!(v["top"][0]["online"], true);
-        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let today = crate::scores::daily_today().to_string();
         let (s, _) = send(&app, rpc_req("submitScore", json!({"token": token, "score": 5, "daily": today}))).await;
         assert_eq!(s, StatusCode::OK);
         let (_, v) = send(&app, rpc_req("scores", json!({"daily": today}))).await;

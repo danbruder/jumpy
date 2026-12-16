@@ -39,6 +39,41 @@ pub fn page(conn: &Connection, limit: i64, offset: i64, mode: Option<&str>) -> R
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The daily challenge's day: the date in US Eastern time, so the whole
+/// world rolls over together at midnight Eastern (EST in winter, EDT in
+/// summer: daylight time runs from 2am on the second Sunday of March to
+/// 2am on the first Sunday of November).
+pub fn daily_today() -> chrono::NaiveDate {
+    eastern_date(chrono::Utc::now().naive_utc())
+}
+
+/// The US Eastern date at this UTC time.
+pub fn eastern_date(utc: chrono::NaiveDateTime) -> chrono::NaiveDate {
+    use chrono::{Datelike, Duration, NaiveDate, Weekday};
+    let year = utc.date().year();
+    let sunday = |month: u32, nth: u8| NaiveDate::from_weekday_of_month_opt(year, month, Weekday::Sun, nth).expect("a Sunday");
+    // 2am EST = 7:00 UTC; 2am EDT = 6:00 UTC.
+    let dst_start = sunday(3, 2).and_hms_opt(7, 0, 0).expect("a time");
+    let dst_end = sunday(11, 1).and_hms_opt(6, 0, 0).expect("a time");
+    let offset = if utc >= dst_start && utc < dst_end { 4 } else { 5 };
+    (utc - Duration::hours(offset)).date()
+}
+
+/// How many daily challenges each claimed name has won: a day's winner is
+/// whoever topped that day's board (best run, earliest on a tie, the same
+/// order the board shows) once the day is over. Days before `today` only.
+pub fn daily_wins(conn: &Connection, today: chrono::NaiveDate) -> Result<std::collections::HashMap<String, i64>> {
+    let mut st = conn.prepare(
+        "WITH best AS (
+           SELECT s.mode, s.account, max(s.score) AS b, min(s.id) AS first FROM scores s JOIN accounts acc ON acc.key = s.account
+           WHERE s.mode LIKE 'daily:%' AND s.mode < ?1 AND acc.ban = 0 GROUP BY s.mode, s.account),
+         ranked AS (SELECT account, row_number() OVER (PARTITION BY mode ORDER BY b DESC, first) AS rn FROM best)
+         SELECT account, count(*) FROM ranked WHERE rn = 1 GROUP BY account",
+    )?;
+    let rows = st.query_map([format!("daily:{today}")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// A claimed name's last `n` counted runs, oldest first, for the graph.
 pub fn recent(conn: &Connection, account: &str, n: i64) -> Result<Vec<i64>> {
     let mut st = conn.prepare("SELECT score FROM (SELECT id, score FROM scores WHERE account = ?1 ORDER BY id DESC LIMIT ?2) ORDER BY id")?;
@@ -93,5 +128,45 @@ mod tests {
         let d = top(&db.read(), 10, Some("daily:2026-12-08")).unwrap();
         assert_eq!(d.len(), 1);
         assert_eq!(d[0]["name"], "Eve");
+    }
+
+    #[test]
+    fn daily_wins_go_to_the_top_of_each_finished_day() {
+        let db = crate::db::Db::temp();
+        let w = db.write();
+        let wallet = || crate::accounts::Wallet { coins: 0, owned: &[], skin: "pip" };
+        for n in ["Ada", "Bo"] {
+            crate::accounts::claim(&w, n, "hopper123", wallet()).unwrap();
+        }
+        record(&w, "Ada", 30, "daily:2026-12-01", None, Some("ada")).unwrap();
+        record(&w, "Bo", 20, "daily:2026-12-01", None, Some("bo")).unwrap();
+        record(&w, "Bo", 50, "daily:2026-12-02", None, Some("bo")).unwrap();
+        record(&w, "Ada", 50, "daily:2026-12-02", None, Some("ada")).unwrap();
+        record(&w, "Ada", 10, "daily:2026-12-03", None, Some("ada")).unwrap();
+        record(&w, "Bo", 99, "solo", None, Some("bo")).unwrap();
+        let day = |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap();
+        let wins = daily_wins(&w, day("2026-12-03")).unwrap();
+        // Day 1 Ada; day 2 a tie, Bo got there first; day 3 isn't over.
+        assert_eq!(wins.get("ada"), Some(&1));
+        assert_eq!(wins.get("bo"), Some(&1));
+        assert_eq!(daily_wins(&w, day("2026-12-04")).unwrap().get("ada"), Some(&2));
+    }
+
+    #[test]
+    fn the_daily_day_is_us_eastern() {
+        let at = |s: &str| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+        let day = |s: &str| eastern_date(at(s)).to_string();
+        // Winter (EST, UTC-5): midnight Eastern is 5:00 UTC.
+        assert_eq!(day("2026-12-16 04:59"), "2026-12-15");
+        assert_eq!(day("2026-12-16 05:00"), "2026-12-16");
+        // Summer (EDT, UTC-4): midnight Eastern is 4:00 UTC.
+        assert_eq!(day("2026-07-04 03:59"), "2026-07-03");
+        assert_eq!(day("2026-07-04 04:00"), "2026-07-04");
+        // Around the switches (2026: Mar 8 and Nov 1).
+        assert_eq!(day("2026-03-08 04:59"), "2026-03-07");
+        assert_eq!(day("2026-03-09 04:00"), "2026-03-09");
+        assert_eq!(day("2026-11-01 03:59"), "2026-10-31");
+        assert_eq!(day("2026-11-02 04:59"), "2026-11-01");
+        assert_eq!(day("2026-11-02 05:00"), "2026-11-02");
     }
 }

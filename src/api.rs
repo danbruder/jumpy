@@ -72,11 +72,19 @@ fn signed_in(app: &App, token: &str) -> Result<accounts::Account> {
 
 /// Mark the leaderboard names that have the game open right now.
 fn with_online(app: &App, mut top: Vec<Value>) -> Vec<Value> {
+    let wins = scores::daily_wins(&app.db.read(), scores::daily_today()).unwrap_or_default();
     for row in top.iter_mut() {
         let key = accounts::key_of(row["name"].as_str().unwrap_or(""));
         row["online"] = json!(app.presence.online(&key));
+        row["wins"] = json!(wins.get(&key).copied().unwrap_or(0));
     }
     top
+}
+
+/// How many daily challenges this claimed name has won.
+fn wins_of(app: &App, key: &str) -> i64 {
+    let wins = scores::daily_wins(&app.db.read(), scores::daily_today());
+    wins.ok().and_then(|w| w.get(key).copied()).unwrap_or(0)
 }
 
 /// A player's friends and requests, with who's online and in a room.
@@ -152,12 +160,13 @@ struct ScoresIn {
     limit: Option<i64>,
 }
 
-/// A daily challenge date: YYYY-MM-DD, within a couple of days of ours
-/// (people are in every time zone).
+/// A daily challenge date: YYYY-MM-DD. Everyone's day is US Eastern
+/// (`scores::daily_today`); a day back is still fine for a run that
+/// finished just after midnight or was sent late from offline.
 fn daily_mode(date: &str) -> Result<String> {
     let d = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| oops("That's not a day."))?;
-    let today = chrono::Utc::now().date_naive();
-    if (d - today).num_days().abs() > 2 {
+    let today = scores::daily_today();
+    if (d - today).num_days().abs() > 1 {
         return Err(oops("That daily challenge is over."));
     }
     Ok(format!("daily:{d}"))
@@ -422,8 +431,9 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
                 db.query_row("SELECT name, skin FROM accounts WHERE key = ?1", [&them], |r| Ok((r.get(0)?, r.get(1)?)))?;
             let (best, runs, total) = scores::stats(&db, &them)?;
             let recent = scores::recent(&db, &them, 40)?;
+            let wins = scores::daily_wins(&db, scores::daily_today())?.get(&them).copied().unwrap_or(0);
             Ok(json!({
-                "name": name, "skin": skin, "best": best, "runs": runs, "total": total, "recent": recent,
+                "name": name, "skin": skin, "best": best, "runs": runs, "total": total, "recent": recent, "wins": wins,
                 "levels": levels::of_friend(&db, &them, 50)?,
             }))
         }
@@ -433,7 +443,7 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let me = signed_in(app, &b.token)?;
             let (best, runs, total) = scores::stats(&app.db.read(), &me.key)?;
             let recent = scores::recent(&app.db.read(), &me.key, 40)?;
-            Ok(json!({"best": best, "runs": runs, "total": total, "recent": recent}))
+            Ok(json!({"best": best, "runs": runs, "total": total, "recent": recent, "wins": wins_of(app, &me.key)}))
         }
         "scores" => {
             let b: ScoresIn = parse(body).unwrap_or_default();

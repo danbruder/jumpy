@@ -603,18 +603,18 @@ input {
 /* ------------------------------------------------------------ home layout */
 
 .home-main { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; }
-/* On a phone it's one column: the hero, the daily, friends, your runs,
-   then the leaderboard. On a wide screen it's two: the hero and the
-   leaderboard on the left; the daily, friends, your runs and the install
-   hint on the right. */
+/* On a phone it's one column: the hero, the daily, the leaderboard
+   (today's daily first), friends, me, ideas, then the install hint. On a
+   wide screen it's two: the hero, me, ideas and the install hint on the
+   left; the daily, the leaderboard and friends on the right. */
 .home-col { display: contents; }
 .home-main .hero { order: 1; }
 .home-main .daily-card { order: 2; }
-.home-main .friends-card { order: 3; }
-.home-main .me-card { order: 4; }
+.home-main .board { order: 3; }
+.home-main .friends-card { order: 4; }
+.home-main .me-card { order: 5; }
 .home-main .feedback-card { order: 6; }
 .home-main .install { order: 7; }
-.home-main .board { order: 8; }
 @media (min-width: 900px) {
   .home-main { flex-direction: row; justify-content: center; align-items: flex-start; }
   .home-col { display: flex; flex-direction: column; gap: 16px; }
@@ -773,6 +773,12 @@ input {
 }
 .online-now .live-dot { display: inline-block; flex: none; width: 7px; height: 7px; }
 .board-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Daily challenges won, next to a name on the boards. */
+.wins-chip {
+  flex: none; display: inline-flex; align-items: center; padding: 3px 7px; border-radius: 999px;
+  background: #fff4d1; color: var(--sun-deep); font-size: 11px; font-weight: 800; line-height: 1;
+}
+.wins-line { margin: 6px 0 0; font-weight: 800; color: var(--sun-deep); }
 .zone-banner.z7 { background: repeating-linear-gradient(135deg, #fff 0 14px, #ffe3e0 14px 28px); } .zone-banner.z7 .zone-big { color: #d9372b; }
 .zone-banner.z11 { background: linear-gradient(180deg, #5a1f27, #a3222d); } .zone-banner.z11 .zone-big { color: #ffd27a; } .zone-banner.z11 .zone-small { color: #f6d9d0; }
 .zone-banner.z12 { background: linear-gradient(180deg, #0f1233, #2c2f66); } .zone-banner.z12 .zone-big { color: #fff3b0; } .zone-banner.z12 .zone-small { color: #c9d1ff; }
