@@ -521,11 +521,21 @@ skins =
     , ( "unicorn", "Unicorn", 60 )
     , ( "duck", "Duck", 80 )
     , ( "lava", "Lava", 90 )
-    , ( "ev", "Electric SUV", 100 )
+    , ( "ev", "Sizzle Sue", 100 )
     , ( "cat", "Cat", 120 )
-    , ( "starship", "Starship", 150 )
     , ( "robot", "Robot", 200 )
     ]
+
+
+{-| A hopper that was removed from the shop falls back to Pip.
+-}
+knownSkin : String -> String
+knownSkin skin =
+    if List.any (\( k, _, _ ) -> k == skin) skins then
+        skin
+
+    else
+        "pip"
 
 
 emojis : List String
@@ -582,7 +592,7 @@ init flags url key =
             , busyNow = False
             , coins = flags.coins
             , owned = flags.owned
-            , skin = flags.skin
+            , skin = knownSkin flags.skin
             , favs = flags.favs
             , level = Nothing
             , favSeed = ""
@@ -1609,7 +1619,7 @@ update msg model =
                             else
                                 acc.coins
                         , owned = unique (model.owned ++ acc.owned)
-                        , skin = acc.skin
+                        , skin = knownSkin acc.skin
                         , panel =
                             if panel == ClaimP then
                                 Just RememberP
@@ -1644,7 +1654,7 @@ update msg model =
         GotMe (Ok acc) ->
             let
                 m =
-                    { model | account = Just acc.name, admin = acc.admin, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = acc.skin }
+                    { model | account = Just acc.name, admin = acc.admin, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = knownSkin acc.skin }
 
 
                 ( m2, zonesCmd ) =

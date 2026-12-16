@@ -5504,7 +5504,7 @@ pip p =
 
                 Nothing ->
                     if back then
-                        if p.skin == "hotsauce" || p.skin == "starship" then
+                        if p.skin == "hotsauce" then
                             []
 
                         else if p.skin == "ev" then
@@ -5526,7 +5526,7 @@ pip p =
                     else
                         underEyes
                             ++ [ eye -0.12, eye 0.12 ]
-                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "starship", "dolphin", "fish", "lava", "squid", "tropical", "whale", "turtle" ] then
+                            ++ (if List.member p.skin [ "pip", "cat", "bunny", "pig", "lion", "giraffe", "fox", "dog", "unicorn", "peppermint", "hotsauce", "dolphin", "fish", "lava", "squid", "tropical", "whale", "turtle" ] then
                                     cheeks
 
                                 else
@@ -5846,22 +5846,6 @@ pip p =
                     , ellipse [ A.cx (f (cx + rx * 0.98)), A.cy (f (by - ry * 0.2)), A.rx "0.08", A.ry "0.045", A.fill body ] []
                     ]
 
-                "starship" ->
-                    -- A rounded nose cone, two small forward flaps up top
-                    -- and two big aft flaps at the bottom, in dark tiles.
-                    let
-                        w =
-                            rx * 0.78
-
-                        flapC =
-                            "#3b3f4c"
-                    in
-                    [ Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by - ry * 1.08 + 0.12) ++ " l-0.1 -0.02 l0 0.16 l0.1 0.04 z M" ++ f (cx + w) ++ " " ++ f (by - ry * 1.08 + 0.12) ++ " l0.1 -0.02 l0 0.16 l-0.1 0.04 z"), A.fill flapC, A.strokeLinejoin "round" ] []
-                    , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by + ry * 0.2) ++ " l-0.14 0.06 l0 0.32 l0.14 0.02 z M" ++ f (cx + w) ++ " " ++ f (by + ry * 0.2) ++ " l0.14 0.06 l0 0.32 l-0.14 0.02 z"), A.fill flapC, A.strokeLinejoin "round" ] []
-                    , Svg.path [ A.d ("M" ++ f (cx - w) ++ " " ++ f (by - ry * 1.08 + 0.1) ++ " Q" ++ f (cx - w) ++ " " ++ f (top - 0.2) ++ " " ++ f cx ++ " " ++ f (top - 0.27) ++ " Q" ++ f (cx + w) ++ " " ++ f (top - 0.2) ++ " " ++ f (cx + w) ++ " " ++ f (by - ry * 1.08 + 0.1) ++ " Z"), A.fill body ] []
-                    , ellipse [ A.cx (f (cx - 0.08)), A.cy (f (top - 0.1)), A.rx "0.05", A.ry "0.09", A.fill "rgba(255,255,255,0.55)", A.transform ("rotate(25 " ++ f (cx - 0.08) ++ " " ++ f (top - 0.1) ++ ")") ] []
-                    ]
-
                 "fish" ->
                     -- A frilly fin on top, a tail fanning out behind and
                     -- two little side fins.
@@ -5916,9 +5900,6 @@ pip p =
                 "ninja" ->
                     "#1b1e28"
 
-                "starship" ->
-                    "#3b3f4c"
-
                 "ev" ->
                     "#232836"
 
@@ -5927,7 +5908,7 @@ pip p =
 
         torso =
             if p.skin == "ev" then
-                -- A sleek electric crossover, nose on: a pink glass-topped
+                -- Sizzle Sue, a sleek white electric crossover, nose on: a glass-topped
                 -- cabin over a low, smooth body with slim headlights and
                 -- no grille.
                 let
@@ -5952,16 +5933,7 @@ pip p =
                 , rect [ A.x (f (cx - rx * 1.06)), A.y (f (by - 0.02)), A.width (f (rx * 2.12)), A.height (f (ry * 0.96)), A.rx "0.15", A.fill body ] []
                 , rect [ A.x (f (cx - rx * 0.95)), A.y (f (by + 0.03)), A.width "0.2", A.height "0.045", A.rx "0.022", A.fill "#fff6e0" ] []
                 , rect [ A.x (f (cx + rx * 0.95 - 0.2)), A.y (f (by + 0.03)), A.width "0.2", A.height "0.045", A.rx "0.022", A.fill "#fff6e0" ] []
-                , rect [ A.x (f (cx - 0.15)), A.y (f (by + ry * 0.66)), A.width "0.3", A.height "0.05", A.rx "0.025", A.fill "#b8577e" ] []
-                ]
-
-            else if p.skin == "starship" then
-                -- A tall stainless hull with welded rings.
-                [ rect [ A.x (f (cx - rx * 0.78)), A.y (f (by - ry * 1.08 + 0.03)), A.width (f (rx * 1.56)), A.height (f (ry * 2.08)), A.rx "0.12", A.fill shade ] []
-                , rect [ A.x (f (cx - rx * 0.78)), A.y (f (by - ry * 1.08)), A.width (f (rx * 1.56)), A.height (f (ry * 2.04)), A.rx "0.12", A.fill body ] []
-                , rect [ A.x (f (cx - rx * 0.78)), A.y (f (by - ry * 0.55)), A.width (f (rx * 1.56)), A.height "0.018", A.fill "#c3c9d3" ] []
-                , rect [ A.x (f (cx - rx * 0.78)), A.y (f (by + ry * 0.5)), A.width (f (rx * 1.56)), A.height "0.018", A.fill "#c3c9d3" ] []
-                , rect [ A.x (f (cx - rx * 0.62)), A.y (f (by - ry * 0.95)), A.width "0.05", A.height (f (ry * 1.7)), A.rx "0.025", A.fill "rgba(255,255,255,0.55)" ] []
+                , rect [ A.x (f (cx - 0.15)), A.y (f (by + ry * 0.66)), A.width "0.3", A.height "0.05", A.rx "0.025", A.fill "#4a505c" ] []
                 ]
 
             else if p.skin == "hotsauce" then
@@ -6092,14 +6064,11 @@ skinColors p =
         "hotsauce" ->
             ( "#e23b2e", "#b52a20" )
 
-        "starship" ->
-            ( "#dfe3ea", "#a9b0bc" )
-
         "dolphin" ->
             ( "#7cc3e8", "#5aa6d0" )
 
         "ev" ->
-            ( "#ff9ec4", "#e57ea8" )
+            ( "#f7f8fa", "#cfd4dc" )
 
         "fish" ->
             ( "#ff8c3a", "#e06d22" )
