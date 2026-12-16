@@ -16,6 +16,11 @@ use serde_json::{json, Value};
 
 use crate::db::now;
 use crate::rooms::SKINS;
+
+/// Hoppers taken out of the shop. They stay in an account's owned list
+/// until the game refunds them (Main.elm refundRemoved), so an older page
+/// saving the wallet can't lose the refund.
+const RETIRED_SKINS: &[&str] = &["starship"];
 use crate::util::{clean_name, oops, token};
 
 pub const MIN_PASSWORD: usize = 6;
@@ -86,7 +91,7 @@ pub fn check_password(p: &str) -> Result<()> {
 }
 
 fn clean_owned(owned: &[String]) -> Vec<String> {
-    let mut v: Vec<String> = SKINS.iter().filter(|s| owned.iter().any(|o| o == *s)).map(|s| s.to_string()).collect();
+    let mut v: Vec<String> = SKINS.iter().chain(RETIRED_SKINS).filter(|s| owned.iter().any(|o| o == *s)).map(|s| s.to_string()).collect();
     v.dedup();
     // Worlds bought with Jumpbux ride along as "z<zone>".
     v.extend(crate::rooms::ZONES.iter().map(|z| format!("z{z}")).filter(|z| owned.contains(z)));

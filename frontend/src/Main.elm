@@ -538,6 +538,23 @@ knownSkin skin =
         "pip"
 
 
+{-| Hoppers taken out of the shop give back what they cost: the price
+goes back into Jumpbux and the hopper leaves the owned list.
+-}
+refundRemoved : Int -> List String -> ( Int, List String )
+refundRemoved coins owned =
+    let
+        removed =
+            [ ( "starship", 150 ) ]
+
+        back =
+            List.filter (\( k, _ ) -> List.member k owned) removed
+                |> List.map Tuple.second
+                |> List.sum
+    in
+    ( coins + back, List.filter (\k -> not (List.any (\( r, _ ) -> r == k) removed)) owned )
+
+
 emojis : List String
 emojis =
     [ "👋", "😂", "😱", "🔥", "🫧", "👍" ]
@@ -590,8 +607,8 @@ init flags url key =
             , copied = False
             , code = ""
             , busyNow = False
-            , coins = flags.coins
-            , owned = flags.owned
+            , coins = Tuple.first (refundRemoved flags.coins flags.owned)
+            , owned = Tuple.second (refundRemoved flags.coins flags.owned)
             , skin = knownSkin flags.skin
             , favs = flags.favs
             , level = Nothing
@@ -673,6 +690,13 @@ init flags url key =
     ( routed
     , Cmd.batch
         [ cmd
+        , if List.member "starship" flags.owned then
+            -- Only this device: a signed-in account gets its own refund
+            -- when it loads, so it is never paid twice.
+            saveWallet { coins = routed.coins, owned = routed.owned, skin = routed.skin }
+
+          else
+            Cmd.none
         , fetchScores
         , fetchDaily flags.today
         , if flags.token /= "" && flags.online then
@@ -1613,12 +1637,17 @@ update msg model =
                         , name = acc.name
                         , draft = acc.name
                         , coins =
-                            if panel == ClaimP then
-                                model.coins
+                            Tuple.first
+                                (refundRemoved
+                                    (if panel == ClaimP then
+                                        model.coins
 
-                            else
-                                acc.coins
-                        , owned = unique (model.owned ++ acc.owned)
+                                     else
+                                        acc.coins
+                                    )
+                                    acc.owned
+                                )
+                        , owned = Tuple.second (refundRemoved 0 (unique (model.owned ++ acc.owned)))
                         , skin = knownSkin acc.skin
                         , panel =
                             if panel == ClaimP then
@@ -1654,7 +1683,7 @@ update msg model =
         GotMe (Ok acc) ->
             let
                 m =
-                    { model | account = Just acc.name, admin = acc.admin, name = acc.name, draft = acc.name, coins = acc.coins, owned = unique (model.owned ++ acc.owned), skin = knownSkin acc.skin }
+                    { model | account = Just acc.name, admin = acc.admin, name = acc.name, draft = acc.name, coins = Tuple.first (refundRemoved acc.coins acc.owned), owned = Tuple.second (refundRemoved 0 (unique (model.owned ++ acc.owned))), skin = knownSkin acc.skin }
 
 
                 ( m2, zonesCmd ) =
