@@ -182,6 +182,9 @@ palette z =
         19 ->
             { grassA = "#ecd49a", grassB = "#e6cc8c", road = "#6e635b", roadEdge = "#5c524b", dash = "#e8c25a", water = "#1f86a8", waterEdge = "#186f8e", streak = "#bfeaf5", rail = "#9c8a74" }
 
+        18 ->
+            { grassA = "#8fca5c", grassB = "#86c254", road = "#a47b4f", roadEdge = "#8a6440", dash = "#e6c86a", water = "#5fb3d6", waterEdge = "#4c9fc2", streak = "#b9e4f5", rail = "#bfa888" }
+
         17 ->
             { grassA = "#86b86a", grassB = "#7fb063", road = "#9a8262", roadEdge = "#846d50", dash = "#c9b48c", water = "#4fa3c7", waterEdge = "#3f8fb3", streak = "#a8dcef", rail = "#b8a98d" }
 
@@ -271,6 +274,18 @@ ground r =
                             )
                             (List.range -60 82)
                     )
+
+            else if r.zone == World.farm then
+                -- A dirt farm lane: tractor tyre ruts with a grassy
+                -- strip down the middle and wisps of dropped hay.
+                g []
+                    [ band pal.road
+                    , rect [ A.x "-30", A.y (f (y + 0.2)), A.width "71", A.height "0.14", A.fill pal.roadEdge, A.opacity "0.55" ] []
+                    , rect [ A.x "-30", A.y (f (y + 0.66)), A.width "71", A.height "0.14", A.fill pal.roadEdge, A.opacity "0.55" ] []
+                    , rect [ A.x "-30", A.y (f (y + 0.44)), A.width "71", A.height "0.1", A.fill "#7fae4f", A.opacity "0.7" ] []
+                    , g [] (List.map (\i -> Svg.path [ A.d ("M" ++ f (toFloat i * 0.71 + toFloat (modBy 3 i) * 0.13) ++ " " ++ f (y + 0.1 + toFloat (modBy 4 (i * 5)) * 0.22) ++ " l0.16 0.04"), A.stroke pal.dash, A.strokeWidth "0.035", A.strokeLinecap "round" ] []) (List.range -42 58))
+                    , rect [ A.x "-30", A.y (f (y + 0.96)), A.width "71", A.height "0.06", A.fill pal.roadEdge ] []
+                    ]
 
             else if r.zone == World.campground then
                 -- A dirt camp road: tyre ruts and gravel.
@@ -512,6 +527,42 @@ tuft r c =
                         , Svg.path [ A.d ("M" ++ f (x + 0.115) ++ " " ++ f (y - 0.045) ++ " l0.05 0.01 l-0.05 0.015 z"), A.fill "#ffa53a" ] []
                         ]
                     )
+
+            _ ->
+                Nothing
+
+    else if zone == World.farm then
+        -- The Farm: clover, dandelions, wisps of hay and the odd egg.
+        case modBy 10 h of
+            0 ->
+                Just (Svg.path [ A.d ("M" ++ f x ++ " " ++ f (y + 0.06) ++ " l0.03 -0.12 l0.03 0.12 l0.04 -0.09 l0.02 0.09"), A.stroke "#5e9e3a", A.strokeWidth "0.025", A.fill "none", A.strokeLinecap "round" ] [])
+
+            1 ->
+                Just
+                    (g []
+                        [ circle [ A.cx (f (x - 0.03)), A.cy (f y), A.r "0.03", A.fill "#4f9a35" ] []
+                        , circle [ A.cx (f (x + 0.03)), A.cy (f y), A.r "0.03", A.fill "#4f9a35" ] []
+                        , circle [ A.cx (f x), A.cy (f (y - 0.04)), A.r "0.03", A.fill "#4f9a35" ] []
+                        ]
+                    )
+
+            2 ->
+                Just
+                    (g []
+                        [ circle [ A.cx (f x), A.cy (f y), A.r "0.04", A.fill "#ffd23f" ] []
+                        , circle [ A.cx (f x), A.cy (f y), A.r "0.016", A.fill "#f2a516" ] []
+                        ]
+                    )
+
+            3 ->
+                Just (Svg.path [ A.d ("M" ++ f (x - 0.08) ++ " " ++ f y ++ " l0.16 -0.03 M" ++ f (x - 0.05) ++ " " ++ f (y + 0.04) ++ " l0.14 0.02"), A.stroke "#e6c86a", A.strokeWidth "0.025", A.strokeLinecap "round" ] [])
+
+            4 ->
+                if modBy 3 (h // 10) == 0 then
+                    Just (ellipse [ A.cx (f x), A.cy (f y), A.rx "0.045", A.ry "0.06", A.fill "#fbf3e4", A.stroke "#e2d3b8", A.strokeWidth "0.01" ] [])
+
+                else
+                    Nothing
 
             _ ->
                 Nothing
@@ -822,6 +873,9 @@ pad zone y c =
 
     else if zone == World.campground then
         backpack cx y c
+
+    else if zone == World.farm then
+        duck cx y c
 
     else if zone == World.pirate then
         floatingBarrel cx y
@@ -1533,6 +1587,9 @@ tree zone x y h =
         17 ->
             camp x y h
 
+        18 ->
+            farmProp x y h
+
         19 ->
             pirateProp x y h
 
@@ -1839,6 +1896,9 @@ bunting zone y =
 
                 17 ->
                     [ "#e8743a", "#ffd23f", "#3f8fb3", "#5e9447" ]
+
+                18 ->
+                    [ "#d64541", "#ffffff", "#ffd23f", "#6aa84f" ]
 
                 19 ->
                     [ "#2b2433", "#d9413a", "#ffd23f", "#f4efe2" ]
@@ -3121,6 +3181,9 @@ zoneCarColors zone city =
             19 ->
                 [ ( "#a86c3a", "#7d5532" ), ( "#d9413a", "#a83030" ), ( "#2b2433", "#1b1620" ), ( "#e8c25a", "#c49a2a" ), ( "#f4efe2", "#d6cfbf" ), ( "#1f86a8", "#186f8e" ) ]
 
+            18 ->
+                [ ( "#d64541", "#b23431" ), ( "#3f7fbf", "#2f6399" ), ( "#f4f1e8", "#d6d1c4" ), ( "#6aa84f", "#4f8a3a" ), ( "#ffd23f", "#e0b21c" ), ( "#8a5a33", "#6b4426" ) ]
+
             17 ->
                 [ ( "#e8743a", "#c25a26" ), ( "#3f8fb3", "#2f7399" ), ( "#ffd23f", "#e6b81f" ), ( "#5e9447", "#477536" ), ( "#f4f1e8", "#d6d1c4" ), ( "#a0522d", "#7f4023" ) ]
 
@@ -3141,7 +3204,7 @@ zoneCarColors zone city =
 -}
 wheelless : Int -> Bool
 wheelless look =
-    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino, World.ufo, World.carriage, World.rollingBarrel, World.treasureWagon ]
+    List.member look [ World.ghost, World.boulder, World.sleigh, World.crab, World.dino, World.ufo, World.carriage, World.rollingBarrel, World.treasureWagon, World.cow ]
 
 
 {-| Specials without headlights.
@@ -4375,6 +4438,15 @@ vehicle r x y m =
                     else if m.look == World.cakeTruck then
                         cakeTruck right x y len
 
+                    else if m.look == World.pickup then
+                        pickupTruck m.at right x y len
+
+                    else if m.look == World.cow then
+                        cowWalking right (x * 0.3) x y len
+
+                    else if m.look == World.combine then
+                        combineHarvester right (x * 0.3) x y len
+
                     else if m.look == World.camperVan then
                         camperVan m.at right x y len
 
@@ -4830,6 +4902,9 @@ floater zone city right t x y m =
 
             else if zone == World.campground && not city then
                 canoe right (x + dx) y m
+
+            else if zone == World.farm && not city then
+                hayRaft (x + dx) y m
 
             else if zone == World.pirate && not city then
                 pirateShip right (x + dx) y m
@@ -7466,3 +7541,500 @@ treasureWagon right x y len =
     , wheel (x + 0.45)
     , wheel (x + len - 0.45)
     ]
+
+
+
+-- THE FARM
+
+
+{-| The Farm's scenery: big red barns, silos, hay bales, cows, pigs,
+sheep, chickens and a scarecrow.
+-}
+farmProp : Float -> Float -> Int -> Svg msg
+farmProp x y h =
+    let
+        cx =
+            x + 0.5
+
+        base =
+            y + 0.84
+
+        shadow w =
+            ellipse [ A.cx (f (cx + 0.04)), A.cy (f (base - 0.02)), A.rx (f w), A.ry "0.11", A.fill "rgba(40,70,20,0.22)" ] []
+
+        dir =
+            if modBy 2 (h // 11) == 0 then
+                1
+
+            else
+                -1
+
+        animal shape s =
+            g [] [ shadow 0.36, g [ A.transform ("translate(" ++ f cx ++ " " ++ f base ++ ") scale(" ++ f s ++ ")") ] shape ]
+    in
+    case modBy 10 h of
+        0 ->
+            barn cx base (shadow 0.5)
+
+        1 ->
+            barn cx base (shadow 0.5)
+
+        2 ->
+            silo cx base (shadow 0.3)
+
+        3 ->
+            hayBales cx base (shadow 0.44)
+
+        4 ->
+            animal (cowShape dir 0) 1.0
+
+        5 ->
+            animal (pigShape dir) 1.0
+
+        6 ->
+            animal (sheepShape dir) 1.0
+
+        7 ->
+            g []
+                [ shadow 0.4
+                , g [ A.transform ("translate(" ++ f (cx - 0.16) ++ " " ++ f base ++ ")") ] (henShape dir)
+                , g [ A.transform ("translate(" ++ f (cx + 0.2) ++ " " ++ f (base - 0.12) ++ ") scale(0.9)") ] (henShape -dir)
+                , g [ A.transform ("translate(" ++ f (cx + 0.08) ++ " " ++ f (base + 0.02) ++ ")") ] (chickShape dir)
+                ]
+
+        8 ->
+            scarecrow cx base (shadow 0.3)
+
+        _ ->
+            hayBales cx base (shadow 0.44)
+
+
+{-| A big red barn: gambrel roof, white trim, crossed doors and a hayloft.
+-}
+barn : Float -> Float -> Svg msg -> Svg msg
+barn cx base shadow =
+    let
+        pt ( dx, dy ) =
+            f (cx + dx) ++ "," ++ f (base + dy)
+
+        poly ps fill =
+            Svg.polygon [ A.points (String.join " " (List.map pt ps)), A.fill fill ] []
+    in
+    g [ A.class "barn" ]
+        [ shadow
+        , rect [ A.x (f (cx - 0.44)), A.y (f (base - 0.62)), A.width "0.88", A.height "0.62", A.fill "#c8352f" ] []
+        , rect [ A.x (f (cx + 0.2)), A.y (f (base - 0.62)), A.width "0.24", A.height "0.62", A.fill "#a82b27" ] []
+        , poly [ ( -0.5, -0.6 ), ( -0.38, -0.86 ), ( 0, -1.04 ), ( 0.38, -0.86 ), ( 0.5, -0.6 ) ] "#5b4b4f"
+        , poly [ ( -0.44, -0.62 ), ( -0.34, -0.84 ), ( 0, -1.0 ), ( 0.34, -0.84 ), ( 0.44, -0.62 ) ] "#e04a42"
+        , Svg.path [ A.d ("M" ++ pt ( -0.44, -0.62 ) ++ " L" ++ pt ( -0.34, -0.84 ) ++ " L" ++ pt ( 0, -1.0 ) ++ " L" ++ pt ( 0.34, -0.84 ) ++ " L" ++ pt ( 0.44, -0.62 )), A.stroke "#ffffff", A.strokeWidth "0.04", A.fill "none", A.strokeLinejoin "round" ] []
+        , rect [ A.x (f (cx - 0.1)), A.y (f (base - 0.84)), A.width "0.2", A.height "0.16", A.fill "#5b3a2a", A.stroke "#ffffff", A.strokeWidth "0.03" ] []
+        , rect [ A.x (f (cx - 0.22)), A.y (f (base - 0.42)), A.width "0.44", A.height "0.42", A.fill "#a82b27", A.stroke "#ffffff", A.strokeWidth "0.04" ] []
+        , Svg.path [ A.d ("M" ++ pt ( -0.22, -0.42 ) ++ " L" ++ pt ( 0.22, 0 ) ++ " M" ++ pt ( 0.22, -0.42 ) ++ " L" ++ pt ( -0.22, 0 ) ++ " M" ++ pt ( 0, -0.42 ) ++ " L" ++ pt ( 0, 0 )), A.stroke "#ffffff", A.strokeWidth "0.035" ] []
+        , rect [ A.x (f (cx - 0.44)), A.y (f (base - 0.64)), A.width "0.88", A.height "0.04", A.fill "#ffffff" ] []
+        ]
+
+
+{-| A tall silo with a domed cap and metal bands.
+-}
+silo : Float -> Float -> Svg msg -> Svg msg
+silo cx base shadow =
+    g [ A.class "silo" ]
+        ([ shadow
+         , rect [ A.x (f (cx - 0.24)), A.y (f (base - 1.08)), A.width "0.48", A.height "1.08", A.fill "#c9d2d9" ] []
+         , rect [ A.x (f (cx + 0.08)), A.y (f (base - 1.08)), A.width "0.16", A.height "1.08", A.fill "#a9b5bf" ] []
+         , rect [ A.x (f (cx - 0.16)), A.y (f (base - 1.08)), A.width "0.06", A.height "1.08", A.fill "rgba(255,255,255,0.5)" ] []
+         ]
+            ++ List.map (\k -> rect [ A.x (f (cx - 0.24)), A.y (f (base - 0.2 - toFloat k * 0.2)), A.width "0.48", A.height "0.025", A.fill "#8f9ba5" ] []) (List.range 0 4)
+            ++ [ Svg.path [ A.d ("M" ++ f (cx - 0.27) ++ " " ++ f (base - 1.06) ++ " q0.27 -0.42 0.54 0 z"), A.fill "#d64541" ] []
+               , Svg.path [ A.d ("M" ++ f (cx - 0.2) ++ " " ++ f (base - 1.12) ++ " q0.08 -0.16 0.2 -0.2"), A.stroke "rgba(255,255,255,0.5)", A.strokeWidth "0.04", A.fill "none", A.strokeLinecap "round" ] []
+               ]
+        )
+
+
+{-| A round hay bale beside a little stack of square ones.
+-}
+hayBales : Float -> Float -> Svg msg -> Svg msg
+hayBales cx base shadow =
+    let
+        square bx by =
+            g []
+                [ rect [ A.x (f bx), A.y (f by), A.width "0.34", A.height "0.22", A.rx "0.04", A.fill "#e6bd4a" ] []
+                , rect [ A.x (f bx), A.y (f by), A.width "0.34", A.height "0.07", A.rx "0.03", A.fill "#f2cf63" ] []
+                , rect [ A.x (f (bx + 0.09)), A.y (f by), A.width "0.025", A.height "0.22", A.fill "#a0763a" ] []
+                , rect [ A.x (f (bx + 0.23)), A.y (f by), A.width "0.025", A.height "0.22", A.fill "#a0763a" ] []
+                ]
+
+        rx =
+            cx - 0.14
+    in
+    g [ A.class "hay" ]
+        [ shadow
+        , square (cx + 0.06) (base - 0.22)
+        , square (cx + 0.1) (base - 0.44)
+        , circle [ A.cx (f rx), A.cy (f (base - 0.3)), A.r "0.3", A.fill "#d9ad3f" ] []
+        , circle [ A.cx (f rx), A.cy (f (base - 0.3)), A.r "0.27", A.fill "#f0c85a" ] []
+        , Svg.path [ A.d ("M" ++ f rx ++ " " ++ f (base - 0.3) ++ " m0.04 0 a0.04 0.04 0 1 0 -0.08 0 a0.1 0.1 0 1 0 0.18 0 a0.17 0.17 0 1 0 -0.32 0"), A.stroke "#c49a35", A.strokeWidth "0.025", A.fill "none" ] []
+        , Svg.path [ A.d ("M" ++ f (rx - 0.27) ++ " " ++ f (base - 0.34) ++ " l-0.06 -0.03 M" ++ f (rx + 0.2) ++ " " ++ f (base - 0.52) ++ " l0.05 -0.05"), A.stroke "#f2cf63", A.strokeWidth "0.025", A.strokeLinecap "round" ] []
+        ]
+
+
+{-| A scarecrow: straw hat, burlap face and a patched plaid shirt.
+-}
+scarecrow : Float -> Float -> Svg msg -> Svg msg
+scarecrow cx base shadow =
+    g [ A.class "scarecrow" ]
+        [ shadow
+        , rect [ A.x (f (cx - 0.035)), A.y (f (base - 0.86)), A.width "0.07", A.height "0.86", A.fill "#7a5232" ] []
+        , rect [ A.x (f (cx - 0.38)), A.y (f (base - 0.6)), A.width "0.76", A.height "0.06", A.fill "#7a5232" ] []
+        , Svg.polygon [ A.points (f (cx - 0.36) ++ "," ++ f (base - 0.62) ++ " " ++ f (cx + 0.36) ++ "," ++ f (base - 0.62) ++ " " ++ f (cx + 0.2) ++ "," ++ f (base - 0.5) ++ " " ++ f (cx + 0.16) ++ "," ++ f (base - 0.24) ++ " " ++ f (cx - 0.16) ++ "," ++ f (base - 0.24) ++ " " ++ f (cx - 0.2) ++ "," ++ f (base - 0.5)), A.fill "#d64541" ] []
+        , Svg.path [ A.d ("M" ++ f (cx - 0.16) ++ " " ++ f (base - 0.44) ++ " h0.32 M" ++ f (cx - 0.16) ++ " " ++ f (base - 0.34) ++ " h0.32 M" ++ f (cx - 0.06) ++ " " ++ f (base - 0.6) ++ " v0.36 M" ++ f (cx + 0.06) ++ " " ++ f (base - 0.6) ++ " v0.36"), A.stroke "rgba(255,255,255,0.35)", A.strokeWidth "0.025" ] []
+        , rect [ A.x (f (cx + 0.02)), A.y (f (base - 0.42)), A.width "0.1", A.height "0.1", A.fill "#3f7fbf" ] []
+        , Svg.path [ A.d ("M" ++ f (cx - 0.36) ++ " " ++ f (base - 0.6) ++ " l-0.07 0.06 m0.07 -0.06 l-0.06 0.1 M" ++ f (cx + 0.36) ++ " " ++ f (base - 0.6) ++ " l0.07 0.06 m-0.07 -0.06 l0.06 0.1 M" ++ f (cx - 0.08) ++ " " ++ f (base - 0.24) ++ " l-0.02 0.1 M" ++ f (cx + 0.08) ++ " " ++ f (base - 0.24) ++ " l0.02 0.1"), A.stroke "#f2cf63", A.strokeWidth "0.03", A.strokeLinecap "round" ] []
+        , circle [ A.cx (f cx), A.cy (f (base - 0.76)), A.r "0.14", A.fill "#e3c99a" ] []
+        , circle [ A.cx (f (cx - 0.05)), A.cy (f (base - 0.78)), A.r "0.022", A.fill "#3b2f2a" ] []
+        , circle [ A.cx (f (cx + 0.05)), A.cy (f (base - 0.78)), A.r "0.022", A.fill "#3b2f2a" ] []
+        , Svg.path [ A.d ("M" ++ f (cx - 0.06) ++ " " ++ f (base - 0.71) ++ " q0.06 0.05 0.12 0"), A.stroke "#3b2f2a", A.strokeWidth "0.02", A.fill "none", A.strokeLinecap "round" ] []
+        , ellipse [ A.cx (f cx), A.cy (f (base - 0.86)), A.rx "0.26", A.ry "0.06", A.fill "#d9ad3f" ] []
+        , Svg.path [ A.d ("M" ++ f (cx - 0.13) ++ " " ++ f (base - 0.86) ++ " q0.01 -0.16 0.13 -0.16 q0.12 0 0.13 0.16 z"), A.fill "#e6bd4a" ] []
+        , rect [ A.x (f (cx - 0.13)), A.y (f (base - 0.91)), A.width "0.26", A.height "0.04", A.fill "#d64541" ] []
+        ]
+
+
+{-| A cow side on, feet at (0, 0), facing `dir`. `step` lifts alternate
+legs as she walks.
+-}
+cowShape : Float -> Float -> List (Svg msg)
+cowShape dir step =
+    let
+        p ( dx, dy ) =
+            f (dir * dx) ++ " " ++ f dy
+
+        leg lx d =
+            g []
+                [ rect [ A.x (f (dir * lx - 0.04)), A.y (f (-0.3 - d)), A.width "0.08", A.height "0.3", A.fill "#f1ede2" ] []
+                , rect [ A.x (f (dir * lx - 0.04)), A.y (f (-0.05 - d)), A.width "0.08", A.height "0.05", A.fill "#4a3c36" ] []
+                ]
+
+        spot ( dx, dy ) rx ry =
+            ellipse [ A.cx (f (dir * dx)), A.cy (f dy), A.rx (f rx), A.ry (f ry), A.fill "#2f2a30" ] []
+    in
+    [ leg 0.2 step
+    , leg -0.2 -step
+    , Svg.path [ A.d ("M" ++ p ( -0.34, -0.5 ) ++ " Q" ++ p ( -0.44, -0.4 ) ++ " " ++ p ( -0.4, -0.24 )), A.stroke "#f1ede2", A.strokeWidth "0.035", A.fill "none", A.strokeLinecap "round" ] []
+    , circle [ A.cx (f (dir * -0.4)), A.cy "-0.23", A.r "0.04", A.fill "#2f2a30" ] []
+    , ellipse [ A.cx "0", A.cy "-0.42", A.rx "0.36", A.ry "0.19", A.fill "#e4dfd2" ] []
+    , ellipse [ A.cx "0", A.cy "-0.44", A.rx "0.35", A.ry "0.17", A.fill "#fbfaf6" ] []
+    , spot ( -0.13, -0.47 ) 0.11 0.07
+    , spot ( 0.12, -0.4 ) 0.08 0.06
+    , spot ( -0.02, -0.33 ) 0.05 0.03
+    , ellipse [ A.cx (f (dir * -0.06)), A.cy "-0.25", A.rx "0.07", A.ry "0.04", A.fill "#f2a3b3" ] []
+    , leg 0.12 -step
+    , leg -0.28 step
+    , ellipse [ A.cx (f (dir * 0.32)), A.cy "-0.62", A.rx "0.07", A.ry "0.035", A.fill "#2f2a30", A.transform ("rotate(" ++ f (dir * -20) ++ " " ++ f (dir * 0.32) ++ " -0.62)") ] []
+    , Svg.path [ A.d ("M" ++ p ( 0.38, -0.64 ) ++ " q" ++ f (dir * -0.02) ++ " -0.08 " ++ f (dir * 0.03) ++ " -0.1 M" ++ p ( 0.48, -0.64 ) ++ " q" ++ f (dir * 0.02) ++ " -0.08 " ++ f (dir * -0.03) ++ " -0.1"), A.stroke "#efe2b8", A.strokeWidth "0.03", A.fill "none", A.strokeLinecap "round" ] []
+    , ellipse [ A.cx (f (dir * 0.43)), A.cy "-0.54", A.rx "0.12", A.ry "0.12", A.fill "#fbfaf6" ] []
+    , ellipse [ A.cx (f (dir * 0.5)), A.cy "-0.47", A.rx "0.09", A.ry "0.065", A.fill "#f2a3b3" ] []
+    , circle [ A.cx (f (dir * 0.47)), A.cy "-0.47", A.r "0.014", A.fill "#b3566b" ] []
+    , circle [ A.cx (f (dir * 0.53)), A.cy "-0.47", A.r "0.014", A.fill "#b3566b" ] []
+    , circle [ A.cx (f (dir * 0.43)), A.cy "-0.58", A.r "0.022", A.fill "#2b2433" ] []
+    ]
+
+
+{-| A pink pig side on, feet at (0, 0), with a curly tail.
+-}
+pigShape : Float -> List (Svg msg)
+pigShape dir =
+    let
+        leg lx =
+            rect [ A.x (f (dir * lx - 0.045)), A.y "-0.16", A.width "0.09", A.height "0.16", A.rx "0.03", A.fill "#e98ea2" ] []
+    in
+    [ leg 0.16
+    , leg -0.18
+    , Svg.path [ A.d ("M" ++ f (dir * -0.3) ++ " -0.32 q" ++ f (dir * -0.1) ++ " -0.02 " ++ f (dir * -0.08) ++ " -0.08 q" ++ f (dir * 0.02) ++ " -0.05 " ++ f (dir * -0.04) ++ " -0.04"), A.stroke "#e98ea2", A.strokeWidth "0.03", A.fill "none", A.strokeLinecap "round" ] []
+    , ellipse [ A.cx "0", A.cy "-0.28", A.rx "0.32", A.ry "0.19", A.fill "#e98ea2" ] []
+    , ellipse [ A.cx "0", A.cy "-0.3", A.rx "0.31", A.ry "0.17", A.fill "#f7b3c2" ] []
+    , ellipse [ A.cx (f (dir * -0.06)), A.cy "-0.38", A.rx "0.14", A.ry "0.05", A.fill "rgba(255,255,255,0.4)" ] []
+    , leg 0.08
+    , leg -0.26
+    , circle [ A.cx (f (dir * 0.32)), A.cy "-0.36", A.r "0.14", A.fill "#f7b3c2" ] []
+    , Svg.polygon [ A.points (f (dir * 0.24) ++ ",-0.46 " ++ f (dir * 0.32) ++ ",-0.56 " ++ f (dir * 0.34) ++ ",-0.46"), A.fill "#e98ea2" ] []
+    , ellipse [ A.cx (f (dir * 0.45)), A.cy "-0.33", A.rx "0.05", A.ry "0.065", A.fill "#ee93a7" ] []
+    , circle [ A.cx (f (dir * 0.45)), A.cy "-0.35", A.r "0.012", A.fill "#b3566b" ] []
+    , circle [ A.cx (f (dir * 0.45)), A.cy "-0.31", A.r "0.012", A.fill "#b3566b" ] []
+    , circle [ A.cx (f (dir * 0.35)), A.cy "-0.41", A.r "0.02", A.fill "#2b2433" ] []
+    ]
+
+
+{-| A fluffy sheep side on, feet at (0, 0), with a dark face.
+-}
+sheepShape : Float -> List (Svg msg)
+sheepShape dir =
+    let
+        leg lx =
+            rect [ A.x (f (dir * lx - 0.03)), A.y "-0.22", A.width "0.06", A.height "0.22", A.fill "#3b3540" ] []
+
+        puff ( dx, dy ) r =
+            circle [ A.cx (f (dir * dx)), A.cy (f dy), A.r (f r), A.fill "#fbf8f1", A.stroke "#e2dccd", A.strokeWidth "0.02" ] []
+    in
+    [ leg 0.16, leg -0.18, leg 0.06, leg -0.26 ]
+        ++ List.map (\( pt, r ) -> puff pt r) [ ( ( -0.22, -0.36 ), 0.13 ), ( ( -0.06, -0.42 ), 0.15 ), ( ( 0.12, -0.38 ), 0.14 ), ( ( -0.12, -0.26 ), 0.12 ), ( ( 0.06, -0.26 ), 0.12 ), ( ( 0.2, -0.28 ), 0.1 ) ]
+        ++ [ ellipse [ A.cx (f (dir * 0.32)), A.cy "-0.4", A.rx "0.09", A.ry "0.12", A.fill "#3b3540" ] []
+           , ellipse [ A.cx (f (dir * 0.25)), A.cy "-0.46", A.rx "0.07", A.ry "0.03", A.fill "#3b3540" ] []
+           , circle [ A.cx (f (dir * 0.29)), A.cy "-0.5", A.r "0.06", A.fill "#fbf8f1" ] []
+           , circle [ A.cx (f (dir * 0.35)), A.cy "-0.42", A.r "0.018", A.fill "#ffffff" ] []
+           ]
+
+
+{-| A white hen, feet at (0, 0).
+-}
+henShape : Float -> List (Svg msg)
+henShape dir =
+    [ Svg.path [ A.d ("M" ++ f (dir * -0.02) ++ " -0.03 v0.03 M" ++ f (dir * 0.04) ++ " -0.03 v0.03"), A.stroke "#f2a516", A.strokeWidth "0.025" ] []
+    , Svg.polygon [ A.points (f (dir * -0.1) ++ ",-0.14 " ++ f (dir * -0.2) ++ ",-0.26 " ++ f (dir * -0.04) ++ ",-0.18"), A.fill "#ece6d8" ] []
+    , ellipse [ A.cx "0", A.cy "-0.12", A.rx "0.13", A.ry "0.1", A.fill "#fbfaf6" ] []
+    , ellipse [ A.cx (f (dir * -0.02)), A.cy "-0.12", A.rx "0.06", A.ry "0.04", A.fill "#ece6d8" ] []
+    , circle [ A.cx (f (dir * 0.1)), A.cy "-0.22", A.r "0.06", A.fill "#fbfaf6" ] []
+    , Svg.path [ A.d ("M" ++ f (dir * 0.07) ++ " -0.27 q" ++ f (dir * 0.02) ++ " -0.05 " ++ f (dir * 0.04) ++ " 0 q" ++ f (dir * 0.02) ++ " -0.05 " ++ f (dir * 0.04) ++ " 0.01"), A.fill "#e0413a" ] []
+    , Svg.polygon [ A.points (f (dir * 0.15) ++ ",-0.23 " ++ f (dir * 0.21) ++ ",-0.21 " ++ f (dir * 0.15) ++ ",-0.19"), A.fill "#f2a516" ] []
+    , ellipse [ A.cx (f (dir * 0.14)), A.cy "-0.17", A.rx "0.018", A.ry "0.028", A.fill "#e0413a" ] []
+    , circle [ A.cx (f (dir * 0.11)), A.cy "-0.23", A.r "0.012", A.fill "#2b2433" ] []
+    ]
+
+
+{-| A fluffy yellow chick, feet at (0, 0).
+-}
+chickShape : Float -> List (Svg msg)
+chickShape dir =
+    [ circle [ A.cx "0", A.cy "-0.06", A.r "0.06", A.fill "#ffd23f" ] []
+    , circle [ A.cx (f (dir * 0.04)), A.cy "-0.12", A.r "0.04", A.fill "#ffdc5c" ] []
+    , Svg.polygon [ A.points (f (dir * 0.075) ++ ",-0.125 " ++ f (dir * 0.11) ++ ",-0.115 " ++ f (dir * 0.075) ++ ",-0.105"), A.fill "#f2a516" ] []
+    , circle [ A.cx (f (dir * 0.05)), A.cy "-0.13", A.r "0.008", A.fill "#2b2433" ] []
+    ]
+
+
+{-| A duck floating on the pond, to hop on: white, or a mallard.
+-}
+duck : Float -> Float -> Int -> Svg msg
+duck cx y c =
+    let
+        mallard =
+            modBy 3 c == 1
+
+        ( body, wing, head ) =
+            if mallard then
+                ( "#b49a7a", "#8f7658", "#2f7d4a" )
+
+            else
+                ( "#fbfaf6", "#e4dfd2", "#fbfaf6" )
+
+        dir =
+            if modBy 2 c == 0 then
+                1
+
+            else
+                -1
+    in
+    g [ A.class "duck" ]
+        ([ ellipse [ A.cx (f cx), A.cy (f (y + 0.7)), A.rx "0.42", A.ry "0.12", A.fill "rgba(255,255,255,0.35)" ] []
+         , Svg.polygon [ A.points (f (cx - dir * 0.28) ++ "," ++ f (y + 0.5) ++ " " ++ f (cx - dir * 0.42) ++ "," ++ f (y + 0.36) ++ " " ++ f (cx - dir * 0.2) ++ "," ++ f (y + 0.44)), A.fill body ] []
+         , ellipse [ A.cx (f cx), A.cy (f (y + 0.56)), A.rx "0.34", A.ry "0.18", A.fill body ] []
+         , ellipse [ A.cx (f (cx - dir * 0.04)), A.cy (f (y + 0.52)), A.rx "0.18", A.ry "0.09", A.fill wing ] []
+         , circle [ A.cx (f (cx + dir * 0.22)), A.cy (f (y + 0.28)), A.r "0.14", A.fill head ] []
+         , ellipse [ A.cx (f (cx + dir * 0.37)), A.cy (f (y + 0.31)), A.rx "0.08", A.ry "0.04", A.fill "#f29a1f" ] []
+         , circle [ A.cx (f (cx + dir * 0.26)), A.cy (f (y + 0.25)), A.r "0.022", A.fill "#2b2433" ] []
+         ]
+            ++ (if mallard then
+                    [ rect [ A.x (f (cx + dir * 0.22 - 0.1)), A.y (f (y + 0.4)), A.width "0.2", A.height "0.03", A.fill "#ffffff" ] [] ]
+
+                else
+                    []
+               )
+        )
+
+
+{-| Hay bales strapped onto a wooden pallet, drifting along the creek.
+-}
+hayRaft : Float -> Float -> World.Mover -> Svg msg
+hayRaft x y m =
+    let
+        n =
+            max 1 (floor (m.len / 0.6))
+
+        w =
+            m.len / toFloat n
+
+        bale i =
+            let
+                bx =
+                    x + toFloat i * w + 0.03
+            in
+            g []
+                [ rect [ A.x (f bx), A.y (f (y + 0.16)), A.width (f (w - 0.06)), A.height "0.56", A.rx "0.08", A.fill (if modBy 2 i == 0 then "#e6bd4a" else "#dcb03f") ] []
+                , rect [ A.x (f bx), A.y (f (y + 0.16)), A.width (f (w - 0.06)), A.height "0.14", A.rx "0.06", A.fill "#f2cf63" ] []
+                , rect [ A.x (f bx), A.y (f (y + 0.34)), A.width (f (w - 0.06)), A.height "0.03", A.fill "#a0763a" ] []
+                , rect [ A.x (f bx), A.y (f (y + 0.54)), A.width (f (w - 0.06)), A.height "0.03", A.fill "#a0763a" ] []
+                , Svg.path [ A.d ("M" ++ f (bx + 0.08) ++ " " ++ f (y + 0.22) ++ " l0.1 0.03 M" ++ f (bx + w - 0.3) ++ " " ++ f (y + 0.46) ++ " l0.12 -0.02"), A.stroke "#f7dd8a", A.strokeWidth "0.025", A.strokeLinecap "round" ] []
+                ]
+    in
+    g [ A.class "hay-raft" ]
+        ([ rect [ A.x (f x), A.y (f (y + 0.6)), A.width (f m.len), A.height "0.3", A.rx "0.06", A.fill "#7a5232" ] []
+         , rect [ A.x (f x), A.y (f (y + 0.6)), A.width (f m.len), A.height "0.08", A.fill "#9b6a3c" ] []
+         ]
+            ++ List.map bale (List.range 0 (n - 1))
+        )
+
+
+{-| A farm pickup: a cab up front and an open bed with a hay bale or
+milk churns in the back.
+-}
+pickupTruck : Float -> Bool -> Float -> Float -> Float -> List (Svg msg)
+pickupTruck at right x y len =
+    let
+        k =
+            round (at * 7)
+
+        ( body, dark ) =
+            pickOf k [ ( "#d64541", "#b23431" ), ( "#3f7fbf", "#2f6399" ), ( "#6aa84f", "#4f8a3a" ), ( "#f4f1e8", "#d6d1c4" ) ] ( "#d64541", "#b23431" )
+
+        cabX =
+            if right then
+                x + len - 0.6
+
+            else
+                x + 0.08
+
+        bedX =
+            if right then
+                x + 0.06
+
+            else
+                x + 0.6
+    in
+    [ rect [ A.x (f x), A.y (f (y + 0.3)), A.width (f len), A.height "0.5", A.rx "0.14", A.fill dark ] []
+    , rect [ A.x (f x), A.y (f (y + 0.3)), A.width (f len), A.height "0.38", A.rx "0.14", A.fill body ] []
+    , rect [ A.x (f cabX), A.y (f (y + 0.0)), A.width "0.52", A.height "0.5", A.rx "0.1", A.fill body ] []
+    , rect [ A.x (f (if right then cabX + 0.28 else cabX + 0.06)), A.y (f (y + 0.07)), A.width "0.18", A.height "0.22", A.rx "0.04", A.fill "#cfe8ff" ] []
+    , rect [ A.x (f bedX), A.y (f (y + 0.22)), A.width "0.62", A.height "0.14", A.rx "0.04", A.fill dark ] []
+    ]
+        ++ (if modBy 2 k == 0 then
+                [ rect [ A.x (f (bedX + 0.1)), A.y (f (y - 0.02)), A.width "0.42", A.height "0.3", A.rx "0.05", A.fill "#e6bd4a" ] []
+                , rect [ A.x (f (bedX + 0.1)), A.y (f (y - 0.02)), A.width "0.42", A.height "0.08", A.rx "0.04", A.fill "#f2cf63" ] []
+                , rect [ A.x (f (bedX + 0.22)), A.y (f (y - 0.02)), A.width "0.025", A.height "0.3", A.fill "#a0763a" ] []
+                , rect [ A.x (f (bedX + 0.38)), A.y (f (y - 0.02)), A.width "0.025", A.height "0.3", A.fill "#a0763a" ] []
+                ]
+
+            else
+                List.concatMap
+                    (\i ->
+                        let
+                            mx =
+                                bedX + 0.1 + toFloat i * 0.22
+                        in
+                        [ rect [ A.x (f mx), A.y (f (y - 0.04)), A.width "0.18", A.height "0.32", A.rx "0.05", A.fill "#c9d2d9" ] []
+                        , rect [ A.x (f (mx + 0.04)), A.y (f (y - 0.1)), A.width "0.1", A.height "0.08", A.rx "0.02", A.fill "#a9b5bf" ] []
+                        , rect [ A.x (f mx), A.y (f (y + 0.08)), A.width "0.18", A.height "0.03", A.fill "#8f9ba5" ] []
+                        ]
+                    )
+                    [ 0, 1 ]
+           )
+
+
+{-| A cow wandering down the farm lane, a bell round her neck.
+-}
+cowWalking : Bool -> Float -> Float -> Float -> Float -> List (Svg msg)
+cowWalking right t x y len =
+    let
+        dir =
+            if right then
+                1
+
+            else
+                -1
+
+        cx =
+            x + len / 2
+
+        step =
+            abs (sin (t * 10 + x * 3)) * 0.06
+    in
+    [ g [ A.transform ("translate(" ++ f cx ++ " " ++ f (y + 0.9) ++ ") scale(1.3)") ]
+        (cowShape dir step
+            ++ [ circle [ A.cx (f (dir * 0.34)), A.cy "-0.4", A.r "0.04", A.fill "#ffd23f", A.stroke "#c49a35", A.strokeWidth "0.015" ] [] ]
+        )
+    ]
+
+
+{-| A combine harvester: a wide yellow header with a turning reel up
+front, a red body, a glass cab and an unloading pipe out the back.
+-}
+combineHarvester : Bool -> Float -> Float -> Float -> Float -> List (Svg msg)
+combineHarvester right t x y len =
+    let
+        headX =
+            if right then
+                x + len - 0.55
+
+            else
+                x
+
+        bodyX =
+            if right then
+                x
+
+            else
+                x + 0.5
+
+        bodyW =
+            len - 0.5
+
+        cabX =
+            if right then
+                bodyX + bodyW - 0.58
+
+            else
+                bodyX + 0.08
+
+        reelX =
+            headX + 0.28
+
+        reelY =
+            y + 0.36
+
+        spoke i =
+            let
+                a =
+                    t * 6 + toFloat i * pi / 3
+            in
+            Svg.path [ A.d ("M" ++ f reelX ++ " " ++ f reelY ++ " l" ++ f (cos a * 0.26) ++ " " ++ f (sin a * 0.26)), A.stroke "#7a6a2a", A.strokeWidth "0.03", A.strokeLinecap "round" ] []
+
+        pipeStart =
+            if right then
+                bodyX + 0.3
+
+            else
+                bodyX + bodyW - 0.3
+
+        back =
+            if right then
+                -1
+
+            else
+                1
+    in
+    [ rect [ A.x (f bodyX), A.y (f (y + 0.12)), A.width (f bodyW), A.height "0.7", A.rx "0.16", A.fill "#a82b27" ] []
+    , rect [ A.x (f bodyX), A.y (f (y + 0.12)), A.width (f bodyW), A.height "0.54", A.rx "0.16", A.fill "#d64541" ] []
+    , rect [ A.x (f (if right then bodyX + 0.12 else bodyX + bodyW - 0.92)), A.y (f (y - 0.1)), A.width "0.8", A.height "0.34", A.rx "0.08", A.fill "#b23431" ] []
+    , rect [ A.x (f (if right then bodyX + 0.16 else bodyX + bodyW - 0.88)), A.y (f (y - 0.14)), A.width "0.72", A.height "0.1", A.rx "0.04", A.fill "#f2cf63" ] []
+    , Svg.path [ A.d ("M" ++ f pipeStart ++ " " ++ f (y + 0.0) ++ " l" ++ f (back * 0.5) ++ " -0.28"), A.stroke "#8f9ba5", A.strokeWidth "0.08", A.strokeLinecap "round" ] []
+    , rect [ A.x (f cabX), A.y (f (y - 0.3)), A.width "0.5", A.height "0.48", A.rx "0.08", A.fill "#b23431" ] []
+    , rect [ A.x (f (cabX + 0.06)), A.y (f (y - 0.24)), A.width "0.38", A.height "0.32", A.rx "0.05", A.fill "#cfe8ff" ] []
+    , rect [ A.x (f (cabX + 0.04)), A.y (f (y - 0.34)), A.width "0.42", A.height "0.06", A.rx "0.03", A.fill "#f4f1e8" ] []
+    , circle [ A.cx (f (bodyX + bodyW / 2)), A.cy (f (y + 0.7)), A.r "0.24", A.fill "#2c2f3a" ] []
+    , circle [ A.cx (f (bodyX + bodyW / 2)), A.cy (f (y + 0.7)), A.r "0.1", A.fill "#f2cf63" ] []
+    , rect [ A.x (f headX), A.y (f (y + 0.38)), A.width "0.55", A.height "0.46", A.rx "0.06", A.fill "#d9a92a" ] []
+    , rect [ A.x (f headX), A.y (f (y + 0.38)), A.width "0.55", A.height "0.12", A.rx "0.05", A.fill "#f2cf63" ] []
+    , Svg.path [ A.d ("M" ++ f headX ++ " " ++ f (y + 0.62) ++ " h0.55 M" ++ f headX ++ " " ++ f (y + 0.74) ++ " h0.55"), A.stroke "#a8801c", A.strokeWidth "0.025" ] []
+    , circle [ A.cx (f reelX), A.cy (f reelY), A.r "0.27", A.fill "none", A.stroke "#e6bd4a", A.strokeWidth "0.04" ] []
+    ]
+        ++ List.map spoke (List.range 0 5)
+        ++ [ circle [ A.cx (f reelX), A.cy (f reelY), A.r "0.05", A.fill "#7a6a2a" ] [] ]

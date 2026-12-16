@@ -47,6 +47,10 @@ module World exposing
     , campground
     , camperVan
     , rv
+    , farm
+    , pickup
+    , cow
+    , combine
     , pirate
     , rollingBarrel
     , treasureWagon
@@ -374,6 +378,31 @@ rv =
     53
 
 
+{-| The Farm (18): red barns, silos, hay bales and farm animals where
+trees would be, ducks for lily pads, hay-bale rafts for logs, and farm
+traffic only: pickups and cows in the car lanes, tractors and combine
+harvesters in the truck lanes.
+-}
+farm : Int
+farm =
+    18
+
+
+pickup : Int
+pickup =
+    54
+
+
+cow : Int
+cow =
+    55
+
+
+combine : Int
+combine =
+    56
+
+
 {-| Pirate Cove (19): wooden docks to hop along, treasure chests,
 barrels, cannons and flag masts where trees would be, a choppy sea with
 little pirate ships for logs and floating barrels for lily pads, and
@@ -619,7 +648,8 @@ planGoal world =
         Just (Array.length world.plan + 1)
 
 
-{-| Every zone, in the order a world goes through them: meadow (0), beach
+{-| Every zone, in the order a world goes through them: meadow (0), the
+Farm (18), beach
 (9), city (10), desert (2), volcano (4), snow (1), night (3), the Ancient
 Graveyard (16), Fourth of
 July (14), sakura (6), the Campground (17), Pirate Cove (19), Crimson Forest (11), North Pole (7), the Moon (12),
@@ -629,7 +659,7 @@ surprise (see `zoneAt`).
 -}
 allZones : List Int
 allZones =
-    [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 19, 11, 7, 12, 15, 13, 5 ]
+    [ 0, 18, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 19, 11, 7, 12, 15, 13, 5 ]
 
 
 {-| The zones on until someone picks their own: everything but the
@@ -869,6 +899,9 @@ nextEndless world =
 
                             17 ->
                                 ( 0.12, 0.52 )
+
+                            18 ->
+                                ( 0.12, 0.55 )
 
                             19 ->
                                 -- Pirates love the sea, and there are no trains.
@@ -1185,6 +1218,11 @@ build seed zoneOf y kind g prev =
             else if z == pirate then
                 -- Barrels roll along the harbour; trucks are treasure wagons.
                 { base | speed = speed * 0.9, movers = spread (r 17) n len (cycleFor len) (\_ -> if truck then treasureWagon else rollingBarrel) (\i -> r (40 + i)) }
+
+            else if z == farm then
+                -- Farm traffic only: pickups and the odd cow in the car
+                -- lanes, tractors and combines in the truck lanes.
+                { base | speed = speed * 0.85, movers = spread (r 17) n len (cycleFor len) (\i -> if truck then (if r (60 + i) < 0.55 then tractor else combine) else if r (60 + i) < 0.6 then pickup else cow) (\i -> r (40 + i)) }
 
             else if z == candy then
                 -- Desserts only: no race cars, no bacon.

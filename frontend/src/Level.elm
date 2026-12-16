@@ -60,11 +60,12 @@ worldOrder =
 {-| Worlds that came after every slot was taken. They're written as a
 repeat token with a count of zero (which a real repeat never uses) and
 then 4 bits: the world's place in this list. Candy World (15) is first,
-then the Ancient Graveyard (16), the Campground (17) and Pirate Cove (19).
+then the Ancient Graveyard (16), the Campground (17) Pirate Cove (19) and
+the Farm (18).
 -}
 moreWorlds : List Int
 moreWorlds =
-    [ 15, 16, 17, 19 ]
+    [ 15, 16, 17, 19, 18 ]
 
 
 {-| The bits that switch to world z.

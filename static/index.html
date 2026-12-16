@@ -61,11 +61,12 @@
       // Worlds that are new since this device last loaded: they start on,
       // even for players who already picked their worlds.
       var seen = parseInt(load("jumpy-worlds-seen", "0"), 10) || 0;
-      var fresh = [14, 15, 16, 17, 19].filter(function (z) { return z > seen || (z === 14 && seen < 15); });
+      // The Farm (18) came after Pirate Cove (19), so "seen" 20 means it's been added.
+      var fresh = [14, 15, 16, 17, 19, 18].filter(function (z) { return z === 18 ? seen < 20 : z > seen || (z === 14 && seen < 15); });
       if (fresh.length) {
         var picked = json("jumpy-biomes", []);
         if (Array.isArray(picked) && picked.length) save("jumpy-biomes", JSON.stringify(picked.concat(fresh.filter(function (z) { return picked.indexOf(z) < 0; }))));
-        save("jumpy-worlds-seen", "19");
+        save("jumpy-worlds-seen", "20");
       }
 
       var app = Elm.Main.init({ flags: {

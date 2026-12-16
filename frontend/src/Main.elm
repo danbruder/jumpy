@@ -3946,6 +3946,9 @@ zoneName z =
         17 ->
             "🏕️ Campground"
 
+        18 ->
+            "🚜 The Farm"
+
         19 ->
             "🏴‍☠️ Pirate Cove"
 
@@ -4824,6 +4827,9 @@ worldPrice z =
 
         17 ->
             45
+
+        18 ->
+            35
 
         19 ->
             75

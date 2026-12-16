@@ -213,6 +213,7 @@ autosave model =
 worlds : List ( Int, String, String )
 worlds =
     [ ( 0, "🌼", "Meadow" )
+    , ( 18, "🚜", "Farm" )
     , ( 9, "🏖️", "Beach" )
     , ( 10, "🏙️", "City" )
     , ( 2, "🌵", "Desert" )

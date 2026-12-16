@@ -177,7 +177,7 @@ suite =
                     )
         , test "city and nature take turns in stretches" <|
             \_ ->
-                Expect.equal [ False, False, False, True, True, False ] (List.map (\y -> World.zone World.allZones y == 10) [ -3, 10, 59, 60, 89, 90 ])
+                Expect.equal [ False, False, False, True, True, False ] (List.map (\y -> World.zone World.allZones y == 10) [ -3, 10, 89, 90, 119, 120 ])
         , test "zones come in a fixed order and last 30 rows" <|
             \_ ->
                 let
@@ -207,10 +207,10 @@ suite =
                     lengthsOk =
                         List.all (\( _, n ) -> n == 30) middle && List.length middle > 10
                 in
-                Expect.equal ( [ 0, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 19, 11, 7, 12, 15, 13, 5, 0 ], True, True )
-                    ( List.map Tuple.first runs |> List.take 19
+                Expect.equal ( [ 0, 18, 9, 10, 2, 4, 1, 3, 16, 14, 6, 17, 19, 11, 7, 12, 15, 13, 5, 0 ], True, True )
+                    ( List.map Tuple.first runs |> List.take 20
                     , lengthsOk
-                    , World.zone World.allZones 29 == 0 && World.zone World.allZones 30 == 9
+                    , World.zone World.allZones 29 == 0 && World.zone World.allZones 30 == 18
                     )
         , test "Candy World: desserts only on its roads, and it's on by default" <|
             \_ ->
