@@ -1240,3 +1240,36 @@ a.chip-btn { text-decoration: none; }
 .invite-label { font-weight: 800; font-size: 14px; margin-bottom: 6px; }
 .invite-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; font-weight: 700; }
 .invite-row .online-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #46d3a4; margin-right: 8px; vertical-align: middle; }
+
+/* ----------------------------------------------------------- video calls */
+
+/* Piper's embed.js draws the call outside <body> and says on <html> how it's
+   shown (data-piper) and what it takes (--piper-top, --piper-right). For a
+   strip or a split, <body> becomes a smaller window: the transform makes
+   everything `fixed` in the game fixed to it instead. */
+html:is([data-piper="strip"], [data-piper="split"]) { --safe-t: 0px; }
+html:is([data-piper="strip"], [data-piper="split"]) body {
+  transform: translate(0);
+  margin-top: var(--piper-top, 0px);
+  width: calc(100% - var(--piper-right, 0px));
+  height: calc(100% - var(--piper-top, 0px));
+}
+.hud > .play-lane { position: fixed; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); max-width: 100%; pointer-events: none; }
+.call-icon {
+  flex: none; width: 20px; height: 20px; background: currentColor;
+  --cam: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 13 5.22 3.48a.5.5 0 0 0 .78-.42V7.87a.5.5 0 0 0-.75-.43L16 10.5M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z'/%3E%3C/svg%3E");
+  -webkit-mask: var(--cam) center / contain no-repeat; mask: var(--cam) center / contain no-repeat;
+}
+.call-btn { position: fixed; top: calc(62px + var(--safe-t)); left: 12px; z-index: 2; }
+.call-btn.ringing { width: auto; display: flex; align-items: center; gap: 7px; padding: 0 13px; font-size: 15px; font-weight: 800; }
+.ringing, .btn.ringing { background: var(--mint); color: #fff; }
+.call-btn.ringing { animation: ring 1.6s infinite; }
+.btn.ringing { box-shadow: 0 4px 0 #25ae82; }
+@keyframes ring { from { box-shadow: 0 0 0 0 rgba(70, 211, 164, 0.6); } to { box-shadow: 0 0 0 12px rgba(70, 211, 164, 0); } }
+.call-card { gap: 8px; max-width: 100%; margin: 10px 0 4px; }
+.call-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-note {
+  position: fixed; left: 50%; top: calc(86px + var(--safe-t)); transform: translateX(-50%); z-index: 7;
+  width: max-content; max-width: calc(100% - 24px); padding: 10px 16px; border-radius: 14px; text-align: center;
+  background: var(--paper); font-weight: 700; font-size: 14px; box-shadow: var(--shadow); pointer-events: none;
+}

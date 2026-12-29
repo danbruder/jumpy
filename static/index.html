@@ -21,6 +21,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap">
   <meta name="jumpy-build" content="__BUILD__">
+  <meta name="piper" content="__PIPER__">
   <link rel="stylesheet" href="/assets/app.css?v=__BUILD__">
   <script src="/assets/main.js?v=__BUILD__" defer></script>
 </head>
@@ -87,6 +88,7 @@
         save("jumpy-worlds-seen", "20");
       }
 
+      var PIPER = document.querySelector('meta[name="piper"]').content;
       var app = Elm.Main.init({ flags: {
         name: load("jumpy-name", ""), best: parseInt(load("jumpy-best", "0"), 10) || 0, pid: pid,
         runs: (json("jumpy-runs", {}).runs | 0), total: (json("jumpy-runs", {}).total | 0),
@@ -97,7 +99,7 @@
         muted: muted, today: today, dailyBest: daily.date === today ? daily.best | 0 : 0, install: installHint,
         favs: (function () { var f = json("jumpy-favs", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.seed === "number" && Array.isArray(v.zones); }).map(function (v) { return { seed: v.seed | 0, zones: v.zones.filter(function (z) { return typeof z === "number"; }).map(function (z) { return z | 0; }), at: +v.at || 0 }; }).slice(0, 200) : []; })(),
         levels: (function () { var f = json("jumpy-levels", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.code === "string" && typeof v.name === "string"; }).map(function (v) { return { code: v.code, name: v.name, at: +v.at || 0 }; }).slice(0, 200) : []; })(),
-        token: load("jumpy-token", ""), account: load("jumpy-account", ""), fresh: fresh
+        token: load("jumpy-token", ""), account: load("jumpy-account", ""), fresh: fresh, calls: !!PIPER
       } });
       app.ports.saveAccount.subscribe(function (a) { save("jumpy-token", a.token); save("jumpy-account", a.name); here(); });
       app.ports.saveWallet.subscribe(function (w) { save("jumpy-wallet", JSON.stringify(w)); });
@@ -182,7 +184,7 @@
       // ---- Touch: a tap hops forward, a swipe hops that way.
       var start = null;
       document.addEventListener("pointerdown", function (e) {
-        if (e.target.closest && e.target.closest("button, input, a, .card, .builder-page, .watch-bar")) { start = null; return; }
+        if (e.target.closest && e.target.closest("button, input, a, .card, .builder-page, .watch-bar, #piper-call")) { start = null; return; }
         start = { x: e.clientX, y: e.clientY, id: e.pointerId };
         unlockAudio();
       });
@@ -219,6 +221,7 @@
               save("jumpy-arrival", JSON.stringify(arrival));
             }
             app.ports.wsMessage.send(m);
+            if (m.type === "room" && m.you !== null) { seated = m.id; resumeCall(); }
           } catch (err) {}
         };
         s.onclose = function () {
@@ -246,6 +249,67 @@
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState === "visible" && wanted && !socket) { clearTimeout(timer); retry = 0; connect(); }
       });
+
+      // ---- Video calls with the room, by Piper's embed.js: a bubble beside
+      // the road, a strip above it on a phone, or half or all of the screen.
+      // Loaded on its own, so the game never waits for Piper.
+      function openCall(room, mode) {
+        if (!window.PiperCall) {
+          app.ports.callChanged.send({ id: null, error: "Can't reach the video call right now. Try again in a moment." });
+          loadPiper();
+          return;
+        }
+        PiperCall.open({
+          id: room,
+          mode: mode,
+          corner: "left", // the scores are on the right
+          keepClear: [".play-lane", ".card", ".watch-bar", ".roster"],
+          // No room for a bubble beside the road (Main.playLane)? Then the
+          // strip, and the road moves down.
+          strip: function (w, h) { return w - 11 * Math.min(72, w / 9, h / 11) < 2 * 175; },
+          ticket: function () {
+            return fetch("/rpc/callTicket", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ room: room, pid: pid }) })
+              .then(function (r) { return r.json().then(function (v) { if (!r.ok) throw new Error(v.error); return v.ticket; }); });
+          }
+        });
+      }
+      function loadPiper() {
+        if (loadPiper.busy) return;
+        loadPiper.busy = true;
+        var s = document.createElement("script");
+        s.src = PIPER + "/embed.js";
+        s.onerror = function () { loadPiper.busy = false; s.remove(); };
+        s.onload = function () {
+          PiperCall.on("joined", function (c) { app.ports.callChanged.send({ id: c.id, error: null }); });
+          PiperCall.on("left", function (c) {
+            var why = c.reason === "error" ? c.message || "The video call didn't connect. Try again." : c.reason === "replaced" ? "You joined the call somewhere else." : null;
+            app.ports.callChanged.send({ id: null, error: why });
+          });
+          interrupted = PiperCall.interrupted;
+          resumeCall();
+        };
+        document.head.appendChild(s);
+      }
+      // Reloaded mid-call: straight back in, once we have our seat again.
+      var interrupted = null, seated = null;
+      function resumeCall() {
+        if (!interrupted || !seated || !window.PiperCall) return;
+        var before = interrupted;
+        interrupted = null;
+        if (before.id === seated && wanted === seated && !PiperCall.current) openCall(before.id, before.mode);
+      }
+      if (PIPER) loadPiper();
+      app.ports.callOpen.subscribe(function (c) { openCall(c.room, "bubble"); });
+      app.ports.callClose.subscribe(function () { if (window.PiperCall) PiperCall.close(); });
+
+      // The game's share of the window. app.css makes <body> smaller when a
+      // call takes the top or a side.
+      function area() {
+        var how = document.documentElement.dataset.piper, b = document.body;
+        app.ports.gameArea.send(how === "strip" || how === "split" ? { w: b.clientWidth, h: b.clientHeight } : { w: innerWidth, h: innerHeight });
+      }
+      addEventListener("resize", area);
+      if (window.ResizeObserver) new ResizeObserver(area).observe(document.body);
 
       app.ports.copyText.subscribe(function (text) {
         if (navigator.share && /^https?:/.test(text) && matchMedia("(pointer: coarse)").matches) {
@@ -304,18 +368,19 @@
         else if (kind === "zone") { [523, 659, 784, 1047, 784, 1047].forEach(function (f, i) { sweep(t + i * 0.09, f, f, 0.06, 0.25, "triangle"); }); }
         else if (kind === "fog") { sweep(t, 500, 180, 0.08, 0.6); }
         else if (kind === "coin20") { [784, 988, 1175, 1568, 1976, 2349].forEach(function (f, i) { sweep(t + i * 0.06, f, f, 0.06, 0.2, "square"); }); [1568, 1976, 2349].forEach(function (f, i) { sweep(t + 0.42 + i * 0.02, f, f, 0.045, 0.5, "triangle"); }); }
+        else if (kind === "call") { [0, 0.18, 0.5, 0.68].forEach(function (d) { sweep(t + d, 740, 740, 0.06, 0.14, "triangle"); }); }
         else if (kind === "coin5") { [988, 1175, 1319, 1568, 1976].forEach(function (f, i) { sweep(t + i * 0.055, f, f, 0.055, 0.16, "square"); }); }
         else if (kind === "coin") { sweep(t, 988, 988, 0.06, 0.07, "square"); sweep(t + 0.06, 1319, 1319, 0.06, 0.18, "square"); }
         else if (kind === "best") { [523, 659, 784, 1047].forEach(function (f, i) { sweep(t + i * 0.07, f, f, 0.07, 0.22, "triangle"); }); }
         else if (kind === "start") { sweep(t, 523, 523, 0.07, 0.15); sweep(t + 0.1, 659, 659, 0.07, 0.15); sweep(t + 0.2, 784, 784, 0.07, 0.3); }
       });
 
-      // ---- New deploy? Reload, but never in the middle of a run.
+      // ---- New deploy? Reload, but never in the middle of a run or a call.
       var BUILD = document.querySelector('meta[name="jumpy-build"]').content;
       var busy = false, checking = false;
       app.ports.busy.subscribe(function (b) { busy = b; });
       function checkVersion() {
-        if (checking || busy || BUILD === "dev" || navigator.onLine === false) return;
+        if (checking || busy || (window.PiperCall && PiperCall.current) || BUILD === "dev" || navigator.onLine === false) return;
         checking = true;
         fetch("/version", { cache: "no-store" })
           .then(function (r) { return r.ok ? r.text() : null; })

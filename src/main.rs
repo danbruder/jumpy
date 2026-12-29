@@ -13,6 +13,7 @@ mod levels;
 mod limits;
 mod moderation;
 mod names;
+mod piper;
 mod presence;
 mod rooms;
 mod scores;
@@ -49,7 +50,14 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let path = env("DATABASE_PATH").unwrap_or_else(|| "data/jumpy.db".into());
     let db = db::Db::open(&path)?;
-    let app = App::new(db);
+    let piper = match (env("PIPER_URL"), env("PIPER_KEY")) {
+        (Some(url), Some(key)) => Some(piper::Piper { url: url.trim_end_matches('/').into(), key }),
+        _ => {
+            tracing::info!("PIPER_URL and PIPER_KEY aren't both set: no video calls");
+            None
+        }
+    };
+    let app = App::new(db, piper);
     let sweeper = app.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
@@ -722,12 +730,13 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-fn page(title: &str, description: &str) -> Response {
+fn page(app: &App, title: &str, description: &str) -> Response {
     let Some(html) = files::get("index.html") else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let html = String::from_utf8_lossy(&html)
         .replace("__BUILD__", BUILD)
+        .replace("__PIPER__", &escape(app.piper.as_ref().map(|p| p.url.as_str()).unwrap_or_default()))
         .replace("__TITLE__", &escape(title))
         .replace("__DESCRIPTION__", &escape(description));
     let mut res = html.into_response();
@@ -738,14 +747,14 @@ fn page(title: &str, description: &str) -> Response {
 
 const TAGLINE: &str = "Hop across roads, rivers and rails. Play alone, even offline, or with up to three friends.";
 
-async fn index() -> Response {
-    page("Jump! · hop across everything", TAGLINE)
+async fn index(State(app): State<App>) -> Response {
+    page(&app, "Jump! · hop across everything", TAGLINE)
 }
 
 /// The admin page: the Elm app's `/admin` route. Everything on it comes
 /// from admin RPCs, which check the signed-in name.
-async fn admin_page() -> Response {
-    let mut res = page("Admin · Jump!", "Jump! admin");
+async fn admin_page(State(app): State<App>) -> Response {
+    let mut res = page(&app, "Admin · Jump!", "Jump! admin");
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
@@ -754,8 +763,8 @@ async fn admin_page() -> Response {
     res
 }
 
-async fn room_page(Path(_id): Path<String>) -> Response {
-    page("Hop with me · Jump!", "Tap to join the room. Up to four hoppers, one road.")
+async fn room_page(State(app): State<App>) -> Response {
+    page(&app, "Hop with me · Jump!", "Tap to join the room. Up to four hoppers, one road.")
 }
 
 #[cfg(test)]
@@ -766,7 +775,7 @@ mod tests {
     use tower::ServiceExt;
 
     fn app() -> App {
-        App::new(db::Db::temp())
+        App::new(db::Db::temp(), Some(piper::Piper { url: "https://piper.example".into(), key: "a-key".into() }))
     }
 
     async fn send(app: &App, req: Request<Body>) -> (StatusCode, Value) {
@@ -1191,6 +1200,23 @@ mod tests {
         let mut b = connect().await;
         b.send(M::Text(r#"{"type":"join","pid":"bbb","name":"Bo"}"#.into())).await.unwrap();
         next(&mut b, "room", |v| v["you"] == 1).await;
+
+        // The room's video call: everyone hears who's in it, and a ticket
+        // needs a seat.
+        a.send(M::Text(r#"{"type":"call","on":true}"#.into())).await.unwrap();
+        let r = next(&mut b, "room", |v| v["seats"][0]["calling"] == true).await;
+        assert_eq!(r["seats"][1]["calling"], false);
+        let (s, v) = send(&app, rpc_req("callTicket", json!({"room": "party1", "pid": "bbb"}))).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let ticket = v["ticket"].as_str().unwrap();
+        let claims = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, ticket.split('.').nth(1).unwrap()).unwrap();
+        let claims: Value = serde_json::from_slice(&claims).unwrap();
+        assert_eq!((claims["iss"].as_str(), claims["room"].as_str(), claims["name"].as_str()), (Some("jumpy"), Some("party1"), Some("Bo")));
+        assert!(!claims["sub"].as_str().unwrap().contains("bbb"), "the pid holds a seat: nobody else may see it");
+        for (room, pid) in [("party1", "ccc"), ("party2", "bbb")] {
+            let (s, _) = send(&app, rpc_req("callTicket", json!({"room": room, "pid": pid}))).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST);
+        }
 
         b.send(M::Text(r#"{"type":"start"}"#.into())).await.unwrap();
         let ra = next(&mut a, "room", |v| v["phase"] == "playing").await;
