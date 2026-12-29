@@ -15,6 +15,10 @@ Backend (`src/`):
 - `rooms.rs`: party rooms in memory: seats (max 4), rounds (seed + start
   time), relaying `pos`, recording `out`, friends knocking to be let in
   (the host answers). The server never simulates.
+- `piper.rs`: signs tickets for a party room's video call. Piper
+  (github.com/danbruder/piper, its `docs/embedding.md`) does the rest. The
+  room only knows whose page says they're in it (`Action::Call`), so the
+  others hear about it. Jumpy must play the same without Piper.
 - `limits.rs`: rate limits per IP (login, claims, room codes, RPC),
   socket caps and per-socket message budgets. Behind Cloudflare, set env
   `CLIENT_IP_HEADER=cf-connecting-ip`.
@@ -46,7 +50,9 @@ Frontend (`frontend/src/`):
   death), party snapshots and clock offset, HUD and cards.
 - `static/index.html`: ports (socket, swipes, sounds, score queue, version
   polling); `static/sw.js` keeps the app offline; `static/app.css` is the
-  whole design system.
+  whole design system. Its last section makes room for a call: `<body>`
+  becomes a smaller window, and the `gameArea` port tells Elm its size. A
+  call must never cover the road (`Main.playLane`).
 
 ## Rules
 

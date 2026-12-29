@@ -140,6 +140,26 @@ port saveLevels : List Level.Saved -> Cmd msg
 port busy : Bool -> Cmd msg
 
 
+{-| Join this room's video call (static/index.html hands it to Piper).
+-}
+port callOpen : { room : String, pid : String } -> Cmd msg
+
+
+{-| Hang up, if we're in one.
+-}
+port callClose : () -> Cmd msg
+
+
+{-| The call this page is in: `{ id, error }`, both nullable.
+-}
+port callChanged : (D.Value -> msg) -> Sub msg
+
+
+{-| How much of the window the game has: a call can take the top or a side.
+-}
+port gameArea : ({ w : Float, h : Float } -> msg) -> Sub msg
+
+
 
 -- MODEL
 
@@ -202,6 +222,7 @@ type alias Flags =
     , token : String
     , account : String
     , fresh : List Int
+    , calls : Bool
     }
 
 
@@ -255,6 +276,7 @@ type alias Seat =
     , how : Maybe String
     , skin : String
     , wins : Int
+    , calling : Bool
     }
 
 
@@ -415,6 +437,12 @@ type alias Model =
     , levelTimes : Maybe (List ( String, Int ))
     , levelBack : String
     , codeBox : Bool
+
+    -- Whether there are video calls here, the room whose call this page is
+    -- in, and why the last one ended.
+    , calls : Bool
+    , call : Maybe String
+    , callNote : Maybe ( String, Float )
     }
 
 
@@ -683,6 +711,9 @@ init flags url key =
             , levelTimes = Nothing
             , levelBack = "/"
             , codeBox = False
+            , calls = flags.calls
+            , call = Nothing
+            , callNote = Nothing
             }
 
         ( routed, cmd ) =
@@ -722,7 +753,8 @@ route url model =
         leaving =
             case model.page of
                 Party _ ->
-                    wsClose ()
+                    -- The call is the room's: it ends for you with the room.
+                    Cmd.batch [ wsClose (), callClose () ]
 
                 Solo ->
                     soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
@@ -1036,7 +1068,9 @@ type Msg
     = Frame Time.Posix
     | Key String
     | Swipe String
-    | Resized Int Int
+    | Resized { w : Float, h : Float }
+    | StartCall
+    | CallChanged D.Value
     | LinkClicked Browser.UrlRequest
     | UrlChanged Url
     | Go String
@@ -1161,8 +1195,35 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
-        Resized w h ->
-            ( { model | w = toFloat w, h = toFloat h }, Cmd.none )
+        Resized to ->
+            ( { model | w = to.w, h = to.h }, Cmd.none )
+
+        StartCall ->
+            case model.page of
+                Party id ->
+                    ( { model | callNote = Nothing }, callOpen { room = id, pid = model.pid } )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        CallChanged v ->
+            let
+                now =
+                    D.decodeValue (D.field "id" D.string) v |> Result.toMaybe
+
+                next =
+                    { model
+                        | call = now
+                        , callNote = D.decodeValue (D.field "error" D.string) v |> Result.toMaybe |> Maybe.map (\why -> ( why, model.now ))
+                    }
+            in
+            ( next
+            , if model.call /= Nothing && now == Nothing then
+                inCall False
+
+              else
+                tellCall next
+            )
 
         AdminMsg m ->
             let
@@ -1432,7 +1493,11 @@ update msg model =
                     in
                     if String.contains "is claimed" message then
                         -- A guest under someone's claimed name: ask for another.
-                        ( { model | notice = Just message, name = "", draft = "", joined = False }, saveName "" )
+                        ( { model | notice = Just message, name = "", draft = "", joined = False }, Cmd.batch [ saveName "", callClose () ] )
+
+                    else if String.contains "full" message then
+                        -- No seat (any more): the call is for the room's hoppers.
+                        ( { model | notice = Just message }, callClose () )
 
                     else
                         ( { model | notice = Just message }, Cmd.none )
@@ -2187,6 +2252,18 @@ gotRoom room recvAt model =
                 , draft = if renamed then Maybe.withDefault model.draft serverName else model.draft
             }
 
+        -- Someone's in the call who wasn't, and we aren't.
+        ringing =
+            model.calls
+                && model.call
+                == Nothing
+                && room.you
+                /= Nothing
+                && model.room
+                /= Nothing
+                && not (List.isEmpty (callers room))
+                && List.isEmpty (model.room |> Maybe.map callers |> Maybe.withDefault [])
+
         fresh =
             room.phase /= "lobby" && Maybe.map .round model.run /= Just room.round
 
@@ -2213,8 +2290,43 @@ gotRoom room recvAt model =
 
           else
             Cmd.none
+        , if ringing then
+            sound "call"
+
+          else
+            Cmd.none
+        , tellCall started
         ]
     )
+
+
+{-| The others in the room's video call.
+-}
+callers : Room -> List Seat
+callers room =
+    List.filter (\s -> s.calling && Just s.slot /= room.you) room.seats
+
+
+inCall : Bool -> Cmd Msg
+inCall on =
+    wsSend (JE.object [ ( "type", JE.string "call" ), ( "on", JE.bool on ) ])
+
+
+{-| Let the room know we're in its call, if it doesn't have it: we just
+joined, or the socket is new.
+-}
+tellCall : Model -> Cmd Msg
+tellCall model =
+    case model.room of
+        Just room ->
+            if model.call == Just room.id && List.any (\s -> Just s.slot == room.you && not s.calling) room.seats then
+                inCall True
+
+            else
+                Cmd.none
+
+        Nothing ->
+            Cmd.none
 
 
 soloPage : Page -> Bool
@@ -5286,6 +5398,58 @@ partyWatching model =
             False
 
 
+{-| The columns hoppers use, for a call's bubble to keep off (`keepClear` in
+static/index.html), and a little more: `.stage` is 12px bigger all round.
+`strip` there does the same sums.
+-}
+playLane : Model -> Html msg
+playLane model =
+    div [ class "play-lane", A.attribute "aria-hidden" "true", A.style "width" (String.fromFloat (toFloat World.cols * tileSize model + 24) ++ "px") ] []
+
+
+{-| Join the room's video call, or start it. In it, the call has its own
+buttons. `big` is the one on a card, and the other floats over the game.
+-}
+callButton : Bool -> Model -> Html Msg
+callButton big model =
+    case model.room of
+        Just room ->
+            if not model.calls || room.you == Nothing || model.call /= Nothing then
+                text ""
+
+            else
+                let
+                    there =
+                        callers room |> List.map .name
+
+                    label =
+                        if List.isEmpty there then
+                            "Video call"
+
+                        else
+                            "Join " ++ String.join ", " there ++ " on video"
+                in
+                button
+                    [ classList [ ( "btn small call-card", big ), ( "icon-btn call-btn", not big ), ( "ringing", not (List.isEmpty there) ) ]
+                    , E.onClick StartCall
+                    , A.attribute "aria-label" label
+                    , A.title label
+                    ]
+                    [ span [ class "call-icon", A.attribute "aria-hidden" "true" ] []
+                    , if big then
+                        span [ class "call-label" ] [ text label ]
+
+                      else if List.isEmpty there then
+                        text ""
+
+                      else
+                        span [ class "call-label" ] [ text "Join" ]
+                    ]
+
+        Nothing ->
+            text ""
+
+
 partyHud : String -> Model -> Html Msg
 partyHud id model =
     let
@@ -5388,8 +5552,24 @@ partyHud id model =
             model.room |> Maybe.map .full |> Maybe.withDefault False
     in
     div [ class "hud" ]
-        [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Leave room" ] [ text "←" ]
+        [ playLane model
+        , a [ class "home-link", A.href "/", A.attribute "aria-label" "Leave room" ] [ text "←" ]
         , muteButton model
+        , if phase == "playing" then
+            callButton False model
+
+          else
+            text ""
+        , case model.callNote of
+            Just ( why, at ) ->
+                if model.now - at < 6000 then
+                    div [ class "call-note", A.attribute "role" "status" ] [ text why ]
+
+                else
+                    text ""
+
+            Nothing ->
+                text ""
         , case model.toast of
             Just ( m, _ ) ->
                 div [ class "toast" ] [ text m ]
@@ -5454,6 +5634,7 @@ partyHud id model =
                                     )
                                     (List.range 0 3)
                                 )
+                            , callButton True model
                             , modePicker
                             , inviteList seats model
                             , notice model
@@ -5559,6 +5740,7 @@ partyHud id model =
 
                               else
                                 text ""
+                            , callButton True model
                             , share
                             ]
                         ]
@@ -5776,6 +5958,7 @@ seatDecoder =
         (D.field "how" (D.nullable D.string))
         (D.oneOf [ D.field "skin" D.string, D.succeed "pip" ])
         |> D.andThen (\mk -> D.map mk (D.oneOf [ D.field "wins" D.int, D.succeed 0 ]))
+        |> D.andThen (\mk -> D.map mk (D.oneOf [ D.field "calling" D.bool, D.succeed False ]))
 
 
 roomDecoder : D.Decoder Room
@@ -5811,7 +5994,8 @@ subscriptions model =
     Sub.batch
         [ Browser.Events.onAnimationFrame Frame
         , Browser.Events.onKeyDown (D.map Key (D.field "key" D.string))
-        , Browser.Events.onResize Resized
+        , gameArea Resized
+        , callChanged CallChanged
         , swipe Swipe
         , wsMessage WsMessage
         , wsStatus WsStatus

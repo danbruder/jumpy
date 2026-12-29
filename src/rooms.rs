@@ -84,6 +84,8 @@ struct Seat {
     /// Where they're connecting from (see `moderation`), for the admin page.
     net: String,
     country: String,
+    /// Their page says they're in the room's video call.
+    calling: bool,
 }
 
 /// Hoppers a page may play as; anything else shows as the default.
@@ -152,6 +154,8 @@ pub enum Action {
     Emote { e: u8 },
     /// A spectator's message (out of the round, or waiting for the next).
     Say { text: String },
+    /// You're in the room's video call now, or out of it.
+    Call { on: bool },
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -240,6 +244,13 @@ impl Hub {
                 return Some(code);
             }
         }
+    }
+
+    /// The name of whoever sits in this open room as `pid`, if they're here.
+    pub fn seated(&self, id: &str, pid: &str) -> Option<String> {
+        let room = self.rooms.lock().unwrap().get(id).cloned()?;
+        let s = room.state.lock().unwrap();
+        s.seats.iter().find(|x| x.pid == pid && x.conns > 0).map(|x| x.name.clone())
     }
 
     /// Whether a room with this id is open.
@@ -354,7 +365,7 @@ impl Hub {
             "seats": seats.iter().map(|x| json!({
                 "slot": x.slot, "name": x.name, "online": x.conns > 0,
                 "playing": x.playing, "alive": x.alive, "best": x.best, "how": x.how,
-                "skin": x.skin, "wins": x.wins,
+                "skin": x.skin, "wins": x.wins, "calling": x.calling,
             })).collect::<Vec<_>>(),
         })
     }
@@ -414,7 +425,7 @@ impl Hub {
                     return Err(oops("This room is full (four hoppers). You can watch."));
                 } else {
                     let slot = (0..MAX_PLAYERS as u8).find(|i| s.seats.iter().all(|x| x.slot != *i)).unwrap_or(0);
-                    s.seats.push(Seat { pid: pid.to_string(), slot, name, conns: 1, playing: false, alive: false, best: 0, how: None, skin, wins: 0, last_emote: 0, last_say: 0, account, net: String::new(), country: String::new() });
+                    s.seats.push(Seat { pid: pid.to_string(), slot, name, conns: 1, playing: false, alive: false, best: 0, how: None, skin, wins: 0, last_emote: 0, last_say: 0, account, net: String::new(), country: String::new(), calling: false });
                 }
                 s.empty_since = None;
                 drop(s);
@@ -492,6 +503,10 @@ impl Hub {
                 return Ok(());
             }
             Action::Say { .. } => return Ok(()),
+            Action::Call { on } => {
+                let Some(seat) = s.seats.iter_mut().find(|x| x.pid == pid && x.calling != on) else { return Ok(()) };
+                seat.calling = on;
+            }
             Action::Out { best, how } => {
                 // Racers respawn on their own page; nobody goes out.
                 if s.race {
@@ -524,6 +539,7 @@ impl Hub {
         if seat.conns == 0 {
             let race = s.race;
             let seat = &mut s.seats[i];
+            seat.calling = false;
             if phase == Phase::Playing && seat.playing {
                 if seat.alive {
                     seat.alive = false;

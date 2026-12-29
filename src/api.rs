@@ -137,6 +137,13 @@ struct CodeIn {
 }
 
 #[derive(Deserialize)]
+struct CallIn {
+    room: String,
+    /// The browser's id: what holds its seat.
+    pid: String,
+}
+
+#[derive(Deserialize)]
 struct ScoreIn {
     #[serde(default)]
     token: String,
@@ -329,6 +336,13 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
                 return Err(oops("Their room is full (four hoppers). Try again when someone leaves."));
             }
             Ok(json!({"room": room}))
+        }
+        // Into the video call with the others in your room.
+        "callTicket" => {
+            let b: CallIn = parse(body)?;
+            let piper = app.piper.as_ref().ok_or_else(|| oops("Video calls aren't set up here."))?;
+            let name = app.hub.seated(&b.room, &b.pid).ok_or_else(|| oops("Only hoppers in the room can join its video call."))?;
+            Ok(json!({"ticket": piper.ticket(&b.room, &b.pid, &name)}))
         }
         // A typed join code: the room's id, if it's open.
         "findRoom" => {
