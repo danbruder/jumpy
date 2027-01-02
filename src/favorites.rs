@@ -8,9 +8,10 @@ use serde_json::{json, Value};
 /// Most favorites one name keeps.
 pub const MAX: i64 = 200;
 
-/// A seed from a page: a whole number that fits the world's 31 bits.
+/// A seed from a page: a whole number of up to 32 bits (a daily's
+/// often needs all of them).
 pub fn clean_seed(v: &Value) -> Option<i64> {
-    v.as_i64().filter(|s| (0..=2_147_483_647).contains(s))
+    v.as_i64().filter(|s| (0..=i64::from(u32::MAX)).contains(s))
 }
 
 /// Star a level (again is fine). `at` is when it was starred, in ms.
@@ -64,5 +65,8 @@ mod tests {
         assert_eq!(list(&w, "ada").unwrap().len(), 1);
         assert_eq!(clean_seed(&json!(-1)), None);
         assert_eq!(clean_seed(&json!(12)), Some(12));
+        // 2 January 2027's daily.
+        assert_eq!(clean_seed(&json!(3_003_944_041_i64)), Some(3_003_944_041));
+        assert_eq!(clean_seed(&json!(4_294_967_296_i64)), None);
     }
 }

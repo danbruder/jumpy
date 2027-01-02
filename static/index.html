@@ -97,7 +97,8 @@
         coins: wallet.coins | 0, owned: Array.isArray(wallet.owned) ? wallet.owned : [], skin: typeof wallet.skin === "string" ? wallet.skin : "pip",
         biomes: (function () { var b = json("jumpy-biomes", []); return Array.isArray(b) ? b.filter(function (z) { return typeof z === "number"; }) : []; })(),
         muted: muted, today: today, dailyBest: daily.date === today ? daily.best | 0 : 0, install: installHint,
-        favs: (function () { var f = json("jumpy-favs", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.seed === "number" && Array.isArray(v.zones); }).map(function (v) { return { seed: v.seed | 0, zones: v.zones.filter(function (z) { return typeof z === "number"; }).map(function (z) { return z | 0; }), at: +v.at || 0 }; }).slice(0, 200) : []; })(),
+        // Seeds are 32 bits with no sign (a daily's often needs all of them).
+        favs: (function () { var f = json("jumpy-favs", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.seed === "number" && Array.isArray(v.zones); }).map(function (v) { return { seed: v.seed >>> 0, zones: v.zones.filter(function (z) { return typeof z === "number"; }).map(function (z) { return z | 0; }), at: +v.at || 0 }; }).slice(0, 200) : []; })(),
         levels: (function () { var f = json("jumpy-levels", []); return Array.isArray(f) ? f.filter(function (v) { return v && typeof v.code === "string" && typeof v.name === "string"; }).map(function (v) { return { code: v.code, name: v.name, at: +v.at || 0 }; }).slice(0, 200) : []; })(),
         token: load("jumpy-token", ""), account: load("jumpy-account", ""), fresh: fresh, calls: !!PIPER
       } });

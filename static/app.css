@@ -532,6 +532,12 @@ input {
 .daily-text b { font-family: var(--display); font-size: 19px; line-height: 1.1; }
 .daily-text span { font-size: 13px; font-weight: 700; color: var(--muted); }
 .daily-go { font-size: 30px; font-weight: 800; color: var(--sky); }
+/* The star sits on the daily card, beside its button rather than in it. */
+.daily-wrap { position: relative; width: min(420px, 100%); }
+.daily-wrap .daily-card { width: 100%; padding-right: 66px; }
+.daily-wrap .daily-go { display: none; }
+.daily-star { position: absolute; right: 14px; top: 50%; margin-top: -22px; width: 44px; height: 44px; color: #d99a00; font-size: 24px; }
+.daily-star.on, .star-course.on { background: #fff4cf; }
 
 /* ------------------------------------------------------------ zone banner */
 
@@ -609,7 +615,7 @@ input {
    left; the daily, the leaderboard and friends on the right. */
 .home-col { display: contents; }
 .home-main .hero { order: 1; }
-.home-main .daily-card { order: 2; }
+.home-main .daily-wrap { order: 2; }
 .home-main .board { order: 3; }
 .home-main .friends-card { order: 4; }
 .home-main .me-card { order: 5; }

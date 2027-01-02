@@ -10,6 +10,7 @@ import Browser
 import Builder
 import Browser.Events
 import Browser.Navigation as Nav
+import Daily
 import Dict exposing (Dict)
 import Draw
 import Html exposing (..)
@@ -930,7 +931,7 @@ startSolo model =
                 { world =
                     case ( model.page, Maybe.andThen Level.parse (builtCode model) ) of
                       ( Daily, _ ) ->
-                        World.initWith World.dailyZones (dailySeed model.today)
+                        World.initWith World.dailyZones (Daily.seed model.today)
 
                       ( LevelPlay _, Just rows ) ->
                         Level.world rows
@@ -974,13 +975,6 @@ builtCode model =
 
         _ ->
             Nothing
-
-
-{-| Everyone gets the same world on the same day.
--}
-dailySeed : String -> Int
-dailySeed day =
-    String.foldl (\c acc -> World.hash acc (Char.toCode c)) 2026 day
 
 
 {-| Where each seat starts on the line.
@@ -1141,6 +1135,7 @@ type Msg
     | DismissInvite
     | NewDay String
     | ToggleFav
+    | ToggleFavDaily
     | GotFavs (Result String (List Fav))
     | FavSeedInput String
     | AddSeed
@@ -1972,14 +1967,13 @@ update msg model =
                         fav =
                             { seed = run.world.seed, zones = run.world.zones, at = model.now }
                     in
-                    if isFav model fav then
-                        unfav fav model
-
-                    else
-                        addFav fav model
+                    toggleFav fav model
 
                 Nothing ->
                     ( model, Cmd.none )
+
+        ToggleFavDaily ->
+            toggleFav (todaysFav model) model
 
         GotFavs (Ok l) ->
             ( { model | favs = l }, saveFavs l )
@@ -2146,7 +2140,12 @@ update msg model =
                     ( { model | levelNote = Just "That isn't a built level's code. Check it and try again." }, Cmd.none )
 
         PlayFav fav ->
-            ( { model | level = Just fav }, Nav.pushUrl model.key "/play" )
+            if sameLevel fav (todaysFav model) then
+                -- Today's daily still counts for today's board.
+                ( model, Nav.pushUrl model.key "/daily" )
+
+            else
+                ( { model | level = Just fav }, Nav.pushUrl model.key "/play" )
 
         Unfav fav ->
             unfav fav model
@@ -4529,7 +4528,8 @@ home model =
                 , installHint model
                 ]
             , div [ class "home-col home-side" ]
-                [ button [ class "card daily-card", E.onClick (Go "/daily") ]
+                [ div [ class "daily-wrap" ]
+                  [ button [ class "card daily-card", E.onClick (Go "/daily") ]
                     [ span [ class "daily-icon", A.attribute "aria-hidden" "true" ] [ text "📅" ]
                     , span [ class "daily-text" ]
                         [ b [] [ text "Daily challenge" ]
@@ -4547,6 +4547,8 @@ home model =
                         ]
                     , span [ class "daily-go", A.attribute "aria-hidden" "true" ] [ text "›" ]
                     ]
+                  , starButton "daily-star" ToggleFavDaily (isFav model (todaysFav model)) "today's daily"
+                  ]
                 , div [ class "card board" ]
                     [ div [ class "tabs" ]
                         [ button [ classList [ ( "tab", True ), ( "on", model.board == "daily" ) ], E.onClick (ShowBoard "daily") ] [ text "Today's daily" ]
@@ -5173,6 +5175,20 @@ soloHud model =
                                         text ""
                                     , div [ class "actions" ]
                                         [ button [ class "btn primary big", E.onClick Again, A.autofocus True ] [ text "Hop again" ]
+                                        , if model.page == Daily then
+                                            let
+                                                on =
+                                                    isFav model (runFav run)
+                                            in
+                                            button
+                                                [ classList [ ( "btn star-course", True ), ( "on", on ) ]
+                                                , E.onClick ToggleFav
+                                                , A.attribute "aria-pressed" (if on then "true" else "false")
+                                                ]
+                                                [ text (if on then "★ Starred" else "☆ Star this course") ]
+
+                                          else
+                                            text ""
                                         , a [ class "btn", A.href "/" ] [ text "Home" ]
                                         ]
                                     ]
@@ -6044,6 +6060,22 @@ addFav fav model =
     ( { model | favs = l }, Cmd.batch [ saveFavs l, syncFavs model [ fav ], sound "coin" ] )
 
 
+toggleFav : Fav -> Model -> ( Model, Cmd Msg )
+toggleFav fav model =
+    if isFav model fav then
+        unfav fav model
+
+    else
+        addFav fav model
+
+
+{-| Today's daily challenge, as a favorite.
+-}
+todaysFav : Model -> Fav
+todaysFav model =
+    { seed = Daily.seed model.today, zones = World.dailyZones, at = model.now }
+
+
 unfav : Fav -> Model -> ( Model, Cmd Msg )
 unfav fav model =
     let
@@ -6098,16 +6130,23 @@ zoneIcons zones =
 
 favButton : Model -> Run -> Html Msg
 favButton model run =
-    let
-        on =
-            isFav model { seed = run.world.seed, zones = run.world.zones, at = 0 }
-    in
+    starButton "fav-btn" ToggleFav (isFav model (runFav run)) "this level"
+
+
+{-| The level being played, as a favorite. -}
+runFav : Run -> Fav
+runFav run =
+    { seed = run.world.seed, zones = run.world.zones, at = 0 }
+
+
+starButton : String -> Msg -> Bool -> String -> Html Msg
+starButton cls msg on what =
     button
-        [ classList [ ( "icon-btn fav-btn", True ), ( "on", on ) ]
-        , E.onClick ToggleFav
+        [ classList [ ( "icon-btn " ++ cls, True ), ( "on", on ) ]
+        , E.onClick msg
         , A.attribute "aria-pressed" (if on then "true" else "false")
-        , A.attribute "aria-label" (if on then "Unfavorite this level" else "Favorite this level")
-        , A.title (if on then "In your favorites" else "Save this level to your favorites")
+        , A.attribute "aria-label" ("Favorite " ++ what)
+        , A.title (if on then "In your favorites" else "Save " ++ what ++ " to your favorites")
         ]
         [ text (if on then "★" else "☆") ]
 
@@ -6152,10 +6191,26 @@ levelTile icons name sub buttons =
 
 
 favRow : Model -> Fav -> Html Msg
-favRow _ fav =
-    levelTile (zoneIcons fav.zones)
-        (zoneWords fav.zones)
-        ""
+favRow model fav =
+    let
+        ( icon, name, sub ) =
+            case Daily.dayOf model.today fav.seed of
+                Just day ->
+                    ( "📅"
+                    , if day == model.today then
+                        "Today's daily"
+
+                      else
+                        "Daily challenge"
+                    , Daily.label day
+                    )
+
+                Nothing ->
+                    ( zoneIcons fav.zones, zoneWords fav.zones, "" )
+    in
+    levelTile icon
+        name
+        sub
         [ button [ class "icon-btn lv-x", E.onClick (Unfav fav), A.attribute "aria-label" "Take out of favorites", A.title "Take out of favorites" ] [ text "✕" ]
         , button [ class "btn primary small", E.onClick (PlayFav fav) ] [ text "▶ Play" ]
         ]
@@ -6245,7 +6300,7 @@ favoritesPage model =
             case model.levelTab of
                 FavTab ->
                     [ if List.isEmpty model.favs then
-                        empty "⭐" "No favorites yet. While you play, tap the ☆ at the top to keep that level here." []
+                        empty "⭐" "No favorites yet. While you play, tap the ☆ at the top to keep that level here. The daily challenge has one too." []
 
                       else
                         ul [ class "lv-list" ] (List.map (favRow model) model.favs)
