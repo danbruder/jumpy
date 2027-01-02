@@ -109,6 +109,14 @@ fn friends_json(app: &App, me: &str) -> Result<Vec<Value>> {
         .collect())
 }
 
+/// The video call around a player's solo runs, as `me` (the player, or a
+/// friend watching) sees it. Null when there are no video calls here.
+pub fn solo_call(app: &App, them: &str, me: &str) -> Value {
+    let Some(piper) = &app.piper else { return Value::Null };
+    let (names, inside) = app.solos.in_call(them, me);
+    json!({"id": piper.solo_call(them), "who": them, "names": names, "in": inside})
+}
+
 /// What a home screen shows live: how many are playing, which claimed
 /// names are online, your friends, and the scores' version.
 pub fn live_view(app: &App, me: Option<&accounts::Account>) -> Result<Value> {
@@ -123,6 +131,7 @@ pub fn live_view(app: &App, me: Option<&accounts::Account>) -> Result<Value> {
         "signedIn": me.is_some(),
         "watchers": me.map_or(0, |a| app.solos.watching(&a.key)),
         "watcherNames": me.map_or_else(Vec::new, |a| app.solos.watcher_names(&a.key)),
+        "call": me.map(|a| solo_call(app, &a.key, &a.key)),
         "scores": app.scores.load(std::sync::atomic::Ordering::Relaxed),
     }))
 }
@@ -343,6 +352,18 @@ pub async fn dispatch(app: &App, method: &str, body: &Value, ip: &str) -> Result
             let piper = app.piper.as_ref().ok_or_else(|| oops("Video calls aren't set up here."))?;
             let name = app.hub.seated(&b.room, &b.pid).ok_or_else(|| oops("Only hoppers in the room can join its video call."))?;
             Ok(json!({"ticket": piper.ticket(&b.room, &b.pid, &name)}))
+        }
+        // Into the video call around a player's solo runs: theirs, and for
+        // the friends who may watch them.
+        "soloCallTicket" => {
+            let b: FriendIn = parse(body)?;
+            let me = signed_in(app, &b.token)?;
+            let piper = app.piper.as_ref().ok_or_else(|| oops("Video calls aren't set up here."))?;
+            let them = accounts::key_of(&b.name);
+            if me.key != them && !accounts::are_friends(&app.db.read(), &me.key, &them)? {
+                return Err(oops("You can only video call your friends."));
+            }
+            Ok(json!({"ticket": piper.ticket(&piper.solo_call(&them), &me.key, &me.name)}))
         }
         // A typed join code: the room's id, if it's open.
         "findRoom" => {

@@ -237,6 +237,7 @@ async fn live_loop(app: App, socket: WebSocket, origin: moderation::Origin) {
     let mut pulse = app.presence.pulse.subscribe();
     let mut cheers = app.solos.cheers.subscribe();
     let tab = app.presence.arrive();
+    let socket_id = app.solos.socket_id();
     let mut me: Option<accounts::Account> = None;
     let mut last = String::new();
     let mut beat = Heartbeat::new();
@@ -287,6 +288,13 @@ async fn live_loop(app: App, socket: WebSocket, origin: moderation::Origin) {
                             app.presence.pulse.bump();
                         }
                     }
+                    // In the video call with whoever's watching, or out of it.
+                    (Some("soloCall"), Some(a)) => {
+                        let caller = (v["on"] == true).then(|| solo::Caller { them: a.key.clone(), key: a.key.clone(), name: a.name.clone() });
+                        if app.solos.call(socket_id, caller) {
+                            app.presence.pulse.bump();
+                        }
+                    }
                     // The level they're building, for friends to watch.
                     (Some("buildState"), Some(a)) => {
                         let Some(code) = levels::clean_code(&v["code"]) else { continue };
@@ -307,6 +315,7 @@ async fn live_loop(app: App, socket: WebSocket, origin: moderation::Origin) {
                         if let Some(old) = me.as_ref().filter(|o| now.as_ref().map(|n| &n.key) != Some(&o.key)) {
                             app.solos.end(&old.key);
                             app.solos.end_build(&old.key);
+                            app.solos.call(socket_id, None);
                         }
                         if let Some(a) = &now {
                             let arrival = moderation::clean_arrival(&v["arrival"]);
@@ -346,6 +355,7 @@ async fn live_loop(app: App, socket: WebSocket, origin: moderation::Origin) {
             }
         }
     }
+    app.solos.call(socket_id, None);
     if let Some(a) = me {
         app.solos.end(&a.key);
         if app.solos.end_build(&a.key) {
@@ -353,6 +363,13 @@ async fn live_loop(app: App, socket: WebSocket, origin: moderation::Origin) {
         }
     }
     app.presence.leave(tab);
+}
+
+/// What a watcher's page shows: the run, and the video call around it.
+fn watch_view(app: &App, them: &str, id: &str, me: &str) -> String {
+    let mut v = app.solos.view(them, id);
+    v["call"] = api::solo_call(app, them, me);
+    v.to_string()
 }
 
 /// Watching a friend's solo run. The page talks to it like a room socket:
@@ -375,6 +392,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
     let id = format!("watch/{them}");
     let mut allowed = false;
     let mut who = String::new();
+    let mut my_key = String::new();
     let mut note = None;
     let mut last_cheer = 0;
     let mut last_say = 0;
@@ -399,6 +417,14 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                     }
                     continue;
                 }
+                if let (true, Some(note)) = (v["type"] == "call", note) {
+                    // In the video call with the player, or out of it.
+                    let caller = (v["on"] == true).then(|| solo::Caller { them: them.clone(), key: my_key.clone(), name: who.clone() });
+                    if app.solos.call(note, caller) {
+                        app.presence.pulse.bump();
+                    }
+                    continue;
+                }
                 if v["type"] == "say" && allowed {
                     // A short message, one every 3 seconds, checked here.
                     let now = db::now_ms();
@@ -420,6 +446,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                 }
                 let me = accounts::by_token(&app.db.read(), v["token"].as_str().unwrap_or("")).ok().flatten();
                 who = me.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+                my_key = me.as_ref().map(|a| a.key.clone()).unwrap_or_default();
                 allowed = match &me {
                     Some(a) => a.key == them || accounts::are_friends(&app.db.read(), &a.key, &them).unwrap_or(false),
                     None => false,
@@ -428,7 +455,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                     note = Some(app.solos.note(&who, &them));
                     app.solos.watch(&them);
                     app.presence.pulse.bump();
-                    app.solos.view(&them, &id).to_string()
+                    watch_view(&app, &them, &id, &my_key)
                 } else {
                     json!({"type": "error", "message": "You can only watch your friends. Claim a name and add them first."}).to_string()
                 }
@@ -442,7 +469,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
                         if !allowed {
                             continue;
                         }
-                        app.solos.view(&them, &id).to_string()
+                        watch_view(&app, &them, &id, &my_key)
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
@@ -460,6 +487,7 @@ async fn watch_loop(app: App, them: String, socket: WebSocket) {
     }
     if let Some(id) = note {
         app.solos.unnote(id);
+        app.solos.call(id, None);
     }
     if allowed {
         app.solos.unwatch(&them);
@@ -1232,5 +1260,81 @@ mod tests {
         drop(b);
         let over = next(&mut a, "room", |v| v["phase"] == "over").await;
         assert_eq!(over["seats"][0]["how"], "splash");
+    }
+
+    /// A friend watching a solo run calls, and the player hears about it.
+    #[tokio::test]
+    async fn a_watcher_starts_a_video_call() {
+        use tokio_tungstenite::tungstenite::Message as M;
+        type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+        let app = app();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(std::future::IntoFuture::into_future(axum::serve(listener, router(app.clone()))));
+        let mut tokens = vec![];
+        for name in ["Pip", "Bo", "Zed"] {
+            let (_, v) = send(&app, rpc_req("claim", json!({"name": name, "password": "hopper123"}))).await;
+            tokens.push(v["token"].as_str().unwrap().to_string());
+        }
+        for (who, whom) in [(0, "bo"), (1, "pip")] {
+            let (s, _) = send(&app, rpc_req("addFriend", json!({"token": tokens[who], "name": whom}))).await;
+            assert_eq!(s, StatusCode::OK);
+        }
+        async fn until(ws: &mut Ws, ok: impl Fn(&Value) -> bool) -> Value {
+            let look = async {
+                loop {
+                    let Some(Ok(M::Text(t))) = ws.next().await else { continue };
+                    let v: Value = serde_json::from_str(&t).unwrap();
+                    if ok(&v) {
+                        return v;
+                    }
+                }
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(5), look).await.expect("heard in time")
+        }
+        let mut pip = tokio_tungstenite::connect_async(format!("ws://{addr}/live")).await.unwrap().0;
+        pip.send(M::Text(json!({"token": tokens[0]}).to_string().into())).await.unwrap();
+        let v = until(&mut pip, |v| v["signedIn"] == true).await;
+        assert_eq!((&v["call"]["names"], &v["call"]["in"]), (&json!([]), &json!(false)));
+        pip.send(M::Text(r#"{"type":"soloPos","seed":1,"t":0,"x":5,"y":1,"best":1}"#.into())).await.unwrap();
+
+        // A stranger can't watch, call, or get a ticket.
+        let mut zed = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/watch/pip")).await.unwrap().0;
+        zed.send(M::Text(json!({"type": "join", "token": tokens[2]}).to_string().into())).await.unwrap();
+        until(&mut zed, |v| v["type"] == "error").await;
+        zed.send(M::Text(r#"{"type":"call","on":true}"#.into())).await.unwrap();
+        let (s, _) = send(&app, rpc_req("soloCallTicket", json!({"token": tokens[2], "name": "pip"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        let (s, _) = send(&app, rpc_req("soloCallTicket", json!({"token": "", "name": "pip"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+
+        let mut bo = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/watch/pip")).await.unwrap().0;
+        bo.send(M::Text(json!({"type": "join", "token": tokens[1]}).to_string().into())).await.unwrap();
+        let v = until(&mut bo, |v| v["type"] == "room").await;
+        let id = v["call"]["id"].as_str().unwrap().to_string();
+        assert!(id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "an id Piper takes: {id}");
+        bo.send(M::Text(r#"{"type":"call","on":true}"#.into())).await.unwrap();
+        let v = until(&mut pip, |v| v["call"]["names"][0].is_string()).await;
+        assert_eq!(v["call"], json!({"id": id, "who": "pip", "names": ["Bo"], "in": false}));
+
+        // Tickets to the same call for both, as different people.
+        let mut subs = vec![];
+        for token in &tokens[..2] {
+            let (s, v) = send(&app, rpc_req("soloCallTicket", json!({"token": token, "name": "pip"}))).await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            let claims = v["ticket"].as_str().unwrap().split('.').nth(1).unwrap();
+            let claims = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, claims).unwrap();
+            let claims: Value = serde_json::from_slice(&claims).unwrap();
+            assert_eq!(claims["room"], id.as_str());
+            subs.push(claims["sub"].clone());
+        }
+        assert_ne!(subs[0], subs[1]);
+
+        pip.send(M::Text(r#"{"type":"soloCall","on":true}"#.into())).await.unwrap();
+        until(&mut bo, |v| v["call"]["names"] == json!(["Pip"])).await;
+        // Closing the page is leaving the call.
+        drop(bo);
+        let v = until(&mut pip, |v| v["call"]["names"] == json!([])).await;
+        assert_eq!(v["call"]["in"], true);
     }
 }

@@ -19,6 +19,10 @@ Backend (`src/`):
   (github.com/danbruder/piper, its `docs/embedding.md`) does the rest. The
   room only knows whose page says they're in it (`Action::Call`), so the
   others hear about it. Jumpy must play the same without Piper.
+  A solo run has a call too, for the player and the friends watching: any
+  watcher can start it, and the player gets a Join button. `solo.rs` knows
+  who's in (`soloCall` on the live socket, `call` on the watch socket), and
+  `soloCallTicket` lets in the player and their friends.
 - `limits.rs`: rate limits per IP (login, claims, room codes, RPC),
   socket caps and per-socket message budgets. Behind Cloudflare, set env
   `CLIENT_IP_HEADER=cf-connecting-ip`.

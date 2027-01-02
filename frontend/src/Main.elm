@@ -141,9 +141,10 @@ port saveLevels : List Level.Saved -> Cmd msg
 port busy : Bool -> Cmd msg
 
 
-{-| Join this room's video call (static/index.html hands it to Piper).
+{-| Join a video call (static/index.html hands it to Piper): this room's, or
+with `who` the one around that player's solo runs.
 -}
-port callOpen : { room : String, pid : String } -> Cmd msg
+port callOpen : { room : String, pid : String, who : Maybe String } -> Cmd msg
 
 
 {-| Hang up, if we're in one.
@@ -295,7 +296,17 @@ type alias Room =
     , zones : List Int
     , level : Maybe String
     , goal : Int
+
+    -- Only when watching a solo run.
+    , call : Maybe SoloCall
     }
+
+
+{-| The video call around someone's solo runs: its id, whose runs, who else is
+in it, and whether the server knows we are.
+-}
+type alias SoloCall =
+    { id : String, who : String, names : List String, inside : Bool }
 
 
 type alias Other =
@@ -444,6 +455,9 @@ type alias Model =
     , calls : Bool
     , call : Maybe String
     , callNote : Maybe ( String, Float )
+
+    -- The call around our own solo runs.
+    , soloCall : Maybe SoloCall
     }
 
 
@@ -479,26 +493,42 @@ gotLive v model =
             let
                 newScores =
                     model.scoresVersion /= Nothing && model.scoresVersion /= Just l.scores
+
+                next =
+                    syncWatch
+                        { model
+                            | live = Just ( l.players, l.rooms )
+                            , onlineNames = l.online
+                            , friends =
+                                if l.signedIn then
+                                    l.friends
+
+                                else
+                                    model.friends
+                            , scoresVersion = Just l.scores
+                            , watchers = l.watchers
+                            , watcherNames = l.watcherNames
+                            , soloCall = l.call
+                        }
             in
-            ( { model
-                | live = Just ( l.players, l.rooms )
-                , onlineNames = l.online
-                , friends =
-                    if l.signedIn then
-                        l.friends
+            ( next
+            , Cmd.batch
+                [ if newScores then
+                    Cmd.batch [ fetchScores, fetchDaily model.today ]
 
-                    else
-                        model.friends
-                , scoresVersion = Just l.scores
-                , watchers = l.watchers
-                , watcherNames = l.watcherNames
-              }
-                |> syncWatch
-            , if newScores then
-                Cmd.batch [ fetchScores, fetchDaily model.today ]
+                  else
+                    Cmd.none
+                , if isSoloRun model.page && rings model model.soloCall l.call then
+                    sound "call"
 
-              else
-                Cmd.none
+                  else
+                    Cmd.none
+                , if isSoloRun model.page then
+                    tellCall next
+
+                  else
+                    Cmd.none
+                ]
             )
 
         Err _ ->
@@ -715,6 +745,7 @@ init flags url key =
             , calls = flags.calls
             , call = Nothing
             , callNote = Nothing
+            , soloCall = Nothing
             }
 
         ( routed, cmd ) =
@@ -751,6 +782,25 @@ route url model =
         left =
             { model | run = Nothing, room = Nothing, others = Dict.empty, joined = False, connected = False, notice = Nothing, offset = Nothing, level = Nothing, favNote = Nothing, copiedSeed = Nothing }
 
+        -- The call with your watchers carries on into your next run, and ends
+        -- when you stop playing.
+        soloLeaving =
+            Cmd.batch
+                [ soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
+                , case String.split "/" (String.dropLeft 1 url.path) of
+                    [ "play" ] ->
+                        Cmd.none
+
+                    [ "daily" ] ->
+                        Cmd.none
+
+                    [ "level", _ ] ->
+                        Cmd.none
+
+                    _ ->
+                        callClose ()
+                ]
+
         leaving =
             case model.page of
                 Party _ ->
@@ -758,13 +808,13 @@ route url model =
                     Cmd.batch [ wsClose (), callClose () ]
 
                 Solo ->
-                    soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
+                    soloLeaving
 
                 Daily ->
-                    soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
+                    soloLeaving
 
                 LevelPlay _ ->
-                    soloSend (JE.object [ ( "type", JE.string "soloEnd" ) ])
+                    soloLeaving
 
                 BuilderPage ->
                     soloSend (JE.object [ ( "type", JE.string "buildEnd" ) ])
@@ -1194,9 +1244,12 @@ update msg model =
             ( { model | w = to.w, h = to.h }, Cmd.none )
 
         StartCall ->
-            case model.page of
-                Party id ->
-                    ( { model | callNote = Nothing }, callOpen { room = id, pid = model.pid } )
+            case ( soloCallHere model, model.page ) of
+                ( Just c, _ ) ->
+                    ( { model | callNote = Nothing }, callOpen { room = c.id, pid = model.pid, who = Just c.who } )
+
+                ( Nothing, Party id ) ->
+                    ( { model | callNote = Nothing }, callOpen { room = id, pid = model.pid, who = Nothing } )
 
                 _ ->
                     ( model, Cmd.none )
@@ -1214,7 +1267,9 @@ update msg model =
             in
             ( next
             , if model.call /= Nothing && now == Nothing then
-                inCall False
+                -- We may have left the page the call was on, so both sockets
+                -- hear it.
+                Cmd.batch [ inCall False, soloCalling False ]
 
               else
                 tellCall next
@@ -2262,6 +2317,7 @@ gotRoom room recvAt model =
                 /= Nothing
                 && not (List.isEmpty (callers room))
                 && List.isEmpty (model.room |> Maybe.map callers |> Maybe.withDefault [])
+                || rings model (Maybe.andThen .call model.room) room.call
 
         fresh =
             room.phase /= "lobby" && Maybe.map .round model.run /= Just room.round
@@ -2311,20 +2367,76 @@ inCall on =
     wsSend (JE.object [ ( "type", JE.string "call" ), ( "on", JE.bool on ) ])
 
 
-{-| Let the room know we're in its call, if it doesn't have it: we just
-joined, or the socket is new.
+{-| The same for the call with the friends watching us.
+-}
+soloCalling : Bool -> Cmd Msg
+soloCalling on =
+    soloSend (JE.object [ ( "type", JE.string "soloCall" ), ( "on", JE.bool on ) ])
+
+
+isSoloRun : Page -> Bool
+isSoloRun page =
+    case page of
+        Solo ->
+            True
+
+        Daily ->
+            True
+
+        LevelPlay _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| The call around the solo run on screen: ours, or the one we're watching.
+-}
+soloCallHere : Model -> Maybe SoloCall
+soloCallHere model =
+    if isSoloRun model.page then
+        model.soloCall
+
+    else
+        Maybe.andThen .call model.room
+
+
+{-| Someone started a call around a solo run, and we aren't in it.
+-}
+rings : Model -> Maybe SoloCall -> Maybe SoloCall -> Bool
+rings model before now =
+    case ( before, now ) of
+        ( Just b, Just c ) ->
+            model.calls && model.call == Nothing && List.isEmpty b.names && not (List.isEmpty c.names)
+
+        _ ->
+            False
+
+
+{-| Let the others know we're in the call, if the server doesn't have it: we
+just joined, or the socket is new.
 -}
 tellCall : Model -> Cmd Msg
 tellCall model =
-    case model.room of
-        Just room ->
+    case ( soloCallHere model, model.room ) of
+        ( Just c, _ ) ->
+            if model.call /= Just c.id || c.inside then
+                Cmd.none
+
+            else if isSoloRun model.page then
+                soloCalling True
+
+            else
+                inCall True
+
+        ( Nothing, Just room ) ->
             if model.call == Just room.id && List.any (\s -> Just s.slot == room.you && not s.calling) room.seats then
                 inCall True
 
             else
                 Cmd.none
 
-        Nothing ->
+        _ ->
             Cmd.none
 
 
@@ -3811,7 +3923,7 @@ panelView panel model =
 
 
 type alias LiveView =
-    { players : Int, rooms : Int, online : List String, friends : List Friend, signedIn : Bool, scores : Int, watchers : Int, watcherNames : List String }
+    { players : Int, rooms : Int, online : List String, friends : List Friend, signedIn : Bool, scores : Int, watchers : Int, watcherNames : List String, call : Maybe SoloCall }
 
 
 liveDecoder : D.Decoder LiveView
@@ -3824,7 +3936,22 @@ liveDecoder =
         (D.field "signedIn" D.bool)
         (D.field "scores" D.int)
         (D.oneOf [ D.field "watchers" D.int, D.succeed 0 ])
-        |> D.andThen (\f -> D.map f (D.oneOf [ D.field "watcherNames" (D.list D.string), D.succeed [] ]))
+        |> D.andThen (\f -> D.map2 f (D.oneOf [ D.field "watcherNames" (D.list D.string), D.succeed [] ]) soloCallDecoder)
+
+
+{-| Nothing in a party room, for a guest, and where there are no calls.
+-}
+soloCallDecoder : D.Decoder (Maybe SoloCall)
+soloCallDecoder =
+    D.maybe
+        (D.field "call"
+            (D.map4 SoloCall
+                (D.field "id" D.string)
+                (D.field "who" D.string)
+                (D.field "names" (D.list D.string))
+                (D.field "in" D.bool)
+            )
+        )
 
 
 {-| Whether a claimed name has the game open (the live view lists their
@@ -5076,9 +5203,12 @@ soloHud model =
                             True
             in
             div [ class "hud" ]
-                [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
+                [ playLane model
+                , a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
                 , muteButton model
                 , favButton model run
+                , answerButton model
+                , callNoteView model
                 , score run
                 , div [ class "chips" ]
                     [ if model.page == Solo then
@@ -5292,18 +5422,26 @@ watchHud model =
                 ]
     in
     div [ class "hud" ]
-        [ a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
+        [ playLane model
+        , a [ class "home-link", A.href "/", A.attribute "aria-label" "Home" ] [ text "←" ]
         , if model.connected && model.notice == Nothing && seat /= Nothing then
             -- One tidy bar along the bottom: cheers on top, the message box under them.
             watchBar who model
 
           else
             text ""
+        , case ( model.connected, model.room |> Maybe.andThen .call ) of
+            ( True, Just c ) ->
+                callButtonFor False True c.names model
+
+            _ ->
+                text ""
+        , callNoteView model
         , case seat of
             Just s ->
                 div [ class "watch-pill" ]
                     [ span [ class "live-dot" ] []
-                    , text ("Watching " ++ s.name)
+                    , span [ class "watch-who" ] [ text ("Watching " ++ s.name) ]
                     , b [] [ text (String.fromInt (liveBest model s)) ]
                     ]
 
@@ -5430,37 +5568,74 @@ callButton : Bool -> Model -> Html Msg
 callButton big model =
     case model.room of
         Just room ->
-            if not model.calls || room.you == Nothing || model.call /= Nothing then
+            if room.you == Nothing then
                 text ""
 
             else
-                let
-                    there =
-                        callers room |> List.map .name
+                callButtonFor big False (callers room |> List.map .name) model
 
-                    label =
-                        if List.isEmpty there then
-                            "Video call"
+        Nothing ->
+            text ""
 
-                        else
-                            "Join " ++ String.join ", " there ++ " on video"
-                in
-                button
-                    [ classList [ ( "btn small call-card", big ), ( "icon-btn call-btn", not big ), ( "ringing", not (List.isEmpty there) ) ]
-                    , E.onClick StartCall
-                    , A.attribute "aria-label" label
-                    , A.title label
-                    ]
-                    [ span [ class "call-icon", A.attribute "aria-hidden" "true" ] []
-                    , if big then
-                        span [ class "call-label" ] [ text label ]
 
-                      else if List.isEmpty there then
-                        text ""
+{-| On our own solo run: only there once a friend who's watching has called.
+-}
+answerButton : Model -> Html Msg
+answerButton model =
+    case model.soloCall |> Maybe.map .names |> Maybe.withDefault [] of
+        [] ->
+            text ""
 
-                      else
-                        span [ class "call-label" ] [ text "Join" ]
-                    ]
+        names ->
+            callButtonFor False False names model
+
+
+{-| `there` are the others in the call. `wordy`: say what it is, even before
+anyone's in it.
+-}
+callButtonFor : Bool -> Bool -> List String -> Model -> Html Msg
+callButtonFor big wordy there model =
+    if not model.calls || model.call /= Nothing then
+        text ""
+
+    else
+        let
+            label =
+                if List.isEmpty there then
+                    "Video call"
+
+                else
+                    "Join " ++ String.join ", " there ++ " on video"
+        in
+        button
+            [ classList [ ( "btn small call-card", big ), ( "icon-btn call-btn", not big ), ( "wordy", wordy ), ( "ringing", not (List.isEmpty there) ) ]
+            , E.onClick StartCall
+            , A.attribute "aria-label" label
+            , A.title label
+            ]
+            [ span [ class "call-icon", A.attribute "aria-hidden" "true" ] []
+            , if big || (wordy && List.isEmpty there) then
+                span [ class "call-label" ] [ text label ]
+
+              else if List.isEmpty there then
+                text ""
+
+              else
+                span [ class "call-label" ] [ text "Join" ]
+            ]
+
+
+{-| Why the call ended, for a few seconds.
+-}
+callNoteView : Model -> Html msg
+callNoteView model =
+    case model.callNote of
+        Just ( why, at ) ->
+            if model.now - at < 6000 then
+                div [ class "call-note", A.attribute "role" "status" ] [ text why ]
+
+            else
+                text ""
 
         Nothing ->
             text ""
@@ -5576,16 +5751,7 @@ partyHud id model =
 
           else
             text ""
-        , case model.callNote of
-            Just ( why, at ) ->
-                if model.now - at < 6000 then
-                    div [ class "call-note", A.attribute "role" "status" ] [ text why ]
-
-                else
-                    text ""
-
-            Nothing ->
-                text ""
+        , callNoteView model
         , case model.toast of
             Just ( m, _ ) ->
                 div [ class "toast" ] [ text m ]
@@ -5989,7 +6155,7 @@ roomDecoder =
         (D.field "you" (D.nullable D.int))
         (D.field "full" D.bool)
         |> D.andThen (\f -> D.map3 (\seats mode zones -> f seats mode zones) (D.field "seats" (D.list seatDecoder)) (D.oneOf [ D.field "mode" D.string, D.succeed "normal" ]) (D.oneOf [ D.field "zones" (D.list D.int), D.succeed [] ]))
-        |> D.andThen (\f -> D.map2 f (D.oneOf [ D.field "level" (D.nullable D.string), D.succeed Nothing ]) (D.oneOf [ D.field "goal" D.int, D.succeed raceGoal ]))
+        |> D.andThen (\f -> D.map3 f (D.oneOf [ D.field "level" (D.nullable D.string), D.succeed Nothing ]) (D.oneOf [ D.field "goal" D.int, D.succeed raceGoal ]) soloCallDecoder)
 
 
 posDecoder : D.Decoder ( Int, ( Float, Int ), Int )
@@ -6618,8 +6784,11 @@ levelHud c model =
                         button [ class "btn", E.onClick (RemixLevel c (model.friendLevels |> List.filter (\l -> l.code == c) |> List.head |> Maybe.map .name |> Maybe.withDefault "Level")) ] [ text "🎨 Remix" ]
             in
             div [ class "hud" ]
-                [ a [ class "home-link", A.href model.levelBack, A.attribute "aria-label" "Back" ] [ text "←" ]
+                [ playLane model
+                , a [ class "home-link", A.href model.levelBack, A.attribute "aria-label" "Back" ] [ text "←" ]
                 , muteButton model
+                , answerButton model
+                , callNoteView model
                 , div [ class "score" ] [ b [] [ text (String.fromInt (min goal run.me.best) ++ "/" ++ String.fromInt goal) ] ]
                 , div [ class "chips" ] [ div [ class "best-chip" ] [ text ("🛠️ " ++ name) ] ]
                 , if not run.moved then
