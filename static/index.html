@@ -154,7 +154,13 @@
         var s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/live");
         liveSock = s;
         s.onopen = function () { liveRetry = 0; s.send(hello()); };
-        s.onmessage = function (e) { try { app.ports.live.send(JSON.parse(e.data)); } catch (err) {} };
+        s.onmessage = function (e) { 
+          try {
+            var m = JSON.parse(e.data);
+            app.ports.live.send(m);
+            if (m.call && /^\/(play|daily|level)\b/.test(location.pathname)) mayCall(m.call.id, m.call.who);
+          } catch (err) {}
+        };
         s.onclose = function () {
           if (liveSock === s) liveSock = null;
           liveTimer = setTimeout(liveConnect, Math.min(30000, 1000 * Math.pow(2, liveRetry++)));
@@ -221,7 +227,8 @@
               save("jumpy-arrival", JSON.stringify(arrival));
             }
             app.ports.wsMessage.send(m);
-            if (m.type === "room" && m.you !== null) { seated = m.id; resumeCall(); }
+            if (m.type === "room" && m.you !== null) mayCall(m.id, null);
+            else if (m.type === "room" && m.call) mayCall(m.call.id, m.call.who);
           } catch (err) {}
         };
         s.onclose = function () {
@@ -250,10 +257,11 @@
         if (document.visibilityState === "visible" && wanted && !socket) { clearTimeout(timer); retry = 0; connect(); }
       });
 
-      // ---- Video calls with the room, by Piper's embed.js: a bubble beside
+      // ---- Video calls, with the room or between a player and the friends
+      // watching (`who` is then the player), by Piper's embed.js: a bubble beside
       // the road, a strip above it on a phone, or half or all of the screen.
       // Loaded on its own, so the game never waits for Piper.
-      function openCall(room, mode) {
+      function openCall(room, who, mode) {
         if (!window.PiperCall) {
           app.ports.callChanged.send({ id: null, error: "Can't reach the video call right now. Try again in a moment." });
           loadPiper();
@@ -268,7 +276,8 @@
           // strip, and the road moves down.
           strip: function (w, h) { return w - 11 * Math.min(72, w / 9, h / 11) < 2 * 175; },
           ticket: function () {
-            return fetch("/rpc/callTicket", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ room: room, pid: pid }) })
+            var ask = who ? { token: load("jumpy-token", ""), name: who } : { room: room, pid: pid };
+            return fetch(who ? "/rpc/soloCallTicket" : "/rpc/callTicket", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ask) })
               .then(function (r) { return r.json().then(function (v) { if (!r.ok) throw new Error(v.error); return v.ticket; }); });
           }
         });
@@ -290,16 +299,18 @@
         };
         document.head.appendChild(s);
       }
-      // Reloaded mid-call: straight back in, once we have our seat again.
+      // Reloaded mid-call: straight back in, once we have our seat again (or
+      // our run, or the one we watch).
       var interrupted = null, seated = null;
+      function mayCall(id, who) { seated = { id: id, who: who, at: location.pathname }; resumeCall(); }
       function resumeCall() {
         if (!interrupted || !seated || !window.PiperCall) return;
         var before = interrupted;
         interrupted = null;
-        if (before.id === seated && wanted === seated && !PiperCall.current) openCall(before.id, before.mode);
+        if (before.id === seated.id && location.pathname === seated.at && !PiperCall.current) openCall(before.id, seated.who, before.mode);
       }
       if (PIPER) loadPiper();
-      app.ports.callOpen.subscribe(function (c) { openCall(c.room, "bubble"); });
+      app.ports.callOpen.subscribe(function (c) { openCall(c.room, c.who, "bubble"); });
       app.ports.callClose.subscribe(function () { if (window.PiperCall) PiperCall.close(); });
 
       // The game's share of the window. app.css makes <body> smaller when a

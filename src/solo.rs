@@ -44,11 +44,22 @@ pub struct Solos {
     pub cheers: broadcast::Sender<(String, String)>,
     /// Levels being built right now, for friends to watch: key -> (code, name).
     builds: Arc<Mutex<HashMap<String, (String, String)>>>,
+    /// Whose pages say they're in the video call around a player's runs, by
+    /// socket (`socket_id`).
+    callers: Arc<Mutex<HashMap<u64, Caller>>>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Caller {
+    /// The player whose runs the call is around.
+    pub them: String,
+    pub key: String,
+    pub name: String,
 }
 
 impl Default for Solos {
     fn default() -> Solos {
-        Solos { runs: Arc::default(), watchers: Arc::default(), pairs: Arc::default(), next_pair: Arc::default(), tx: broadcast::channel(512).0, cheers: broadcast::channel(128).0, builds: Arc::default() }
+        Solos { runs: Arc::default(), watchers: Arc::default(), pairs: Arc::default(), next_pair: Arc::default(), tx: broadcast::channel(512).0, cheers: broadcast::channel(128).0, builds: Arc::default(), callers: Arc::default() }
     }
 }
 
@@ -147,9 +158,43 @@ impl Solos {
         *self.watchers.lock().unwrap().entry(key.into()).or_default() += 1;
     }
 
+    /// An id for a socket, its own among players' and watchers'.
+    pub fn socket_id(&self) -> u64 {
+        self.next_pair.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// This socket's page is in a player's video call now, or in none.
+    /// Returns whether that's news.
+    pub fn call(&self, socket: u64, caller: Option<Caller>) -> bool {
+        let mut callers = self.callers.lock().unwrap();
+        let before = match &caller {
+            Some(c) => callers.insert(socket, c.clone()),
+            None => callers.remove(&socket),
+        };
+        drop(callers);
+        if before == caller {
+            return false;
+        }
+        for c in before.iter().chain(&caller) {
+            let _ = self.tx.send((c.them.clone(), Event::Changed));
+        }
+        true
+    }
+
+    /// Who's in this player's video call as `me` sees it: the others' names,
+    /// and whether `me` is in it.
+    pub fn in_call(&self, them: &str, me: &str) -> (Vec<String>, bool) {
+        let callers = self.callers.lock().unwrap();
+        let (mine, others): (Vec<&Caller>, Vec<&Caller>) = callers.values().filter(|c| c.them == them).partition(|c| c.key == me);
+        let mut names: Vec<String> = others.into_iter().map(|c| c.name.clone()).collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        names.dedup();
+        (names, !mine.is_empty())
+    }
+
     /// Note that `who` is watching `key`; returns the note's id for `unnote`.
     pub fn note(&self, who: &str, key: &str) -> u64 {
-        let id = self.next_pair.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = self.socket_id();
         self.pairs.lock().unwrap().insert(id, (who.to_string(), key.to_string()));
         id
     }
@@ -287,5 +332,21 @@ mod tests {
         assert!(s.end("dan"));
         assert_eq!(s.view("dan", "x")["phase"], "lobby");
         assert!(matches!(rx.try_recv().unwrap(), (k, Event::Changed) if k == "dan"));
+    }
+
+    #[test]
+    fn calls_around_a_run() {
+        let s = Solos::default();
+        let caller = |key: &str, name: &str| Some(Caller { them: "dan".into(), key: key.into(), name: name.into() });
+        let (ann, dan) = (s.socket_id(), s.socket_id());
+        assert!(s.call(ann, caller("ann", "Ann")));
+        assert!(!s.call(ann, caller("ann", "Ann")), "no news");
+        assert_eq!(s.in_call("dan", "dan"), (vec!["Ann".to_string()], false));
+        assert_eq!(s.in_call("dan", "ann"), (vec![], true));
+        assert_eq!(s.in_call("bo", "ann"), (vec![], false));
+        assert!(s.call(dan, caller("dan", "Dan")));
+        assert!(s.call(ann, None));
+        assert!(!s.call(ann, None));
+        assert_eq!(s.in_call("dan", "ann"), (vec!["Dan".to_string()], false));
     }
 }

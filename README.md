@@ -30,11 +30,13 @@ Elm app. Deployed on litehouse.
   The room relays positions, keeps seats, rounds and results, and saves
   each run's score. Rooms live in memory; an old link opens a fresh room.
 - **Video calls.** The hoppers in a party room can see each other while they
-  play: a bubble beside the road, a strip above it on a phone, or half or all
-  of the screen. [Piper](https://github.com/danbruder/piper) carries the
-  call; the server only signs a ticket for each seated hopper
-  (`src/piper.rs`). It carries on from round to round and ends for you when
-  you leave the room. Without Piper, everything else works as ever.
+  play, and so can someone on a solo run and the friends watching: any of
+  them can start a call, and the player gets a button to join. It's a bubble
+  beside the road, a strip above it on a phone, or half or all of the screen.
+  [Piper](https://github.com/danbruder/piper) carries the call; the server
+  only signs a ticket for each person allowed in (`src/piper.rs`). It carries
+  on from round to round and ends for you when you leave the room, stop
+  playing or stop watching. Without Piper, everything else works as ever.
 - **Look.** Plain SVG: things with height have a lit top and a darker
   front face, drawn back to front. Sounds are made on the fly with Web Audio.
 

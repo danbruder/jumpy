@@ -1,7 +1,8 @@
-//! Video calls between a party room's hoppers, by Piper
+//! Video calls between a party room's hoppers, or between someone on a solo
+//! run and the friends watching, by Piper
 //! (github.com/danbruder/piper, docs/embedding.md). The page shows the call
-//! with Piper's `embed.js`; all we do is sign a ticket for each seated
-//! hopper who wants in. Piper has the same key, so the servers never talk.
+//! with Piper's `embed.js`; all we do is sign a ticket for each person we'd
+//! let in who wants in. Piper has the same key, so the servers never talk.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::{Hmac, Mac};
@@ -25,6 +26,12 @@ impl Piper {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.key.as_bytes()).expect("hmac takes any key");
         mac.update(text.as_bytes());
         mac.finalize().into_bytes().to_vec()
+    }
+
+    /// The call around this player's solo runs. Made from their key, which may
+    /// have letters Piper doesn't take in an id.
+    pub fn solo_call(&self, key: &str) -> String {
+        format!("solo-{}", URL_SAFE_NO_PAD.encode(&self.sign(&format!("solo {key}"))[..12]))
     }
 
     /// `pid` is what holds a browser's seat, so the others in the call, who
